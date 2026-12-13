@@ -1,0 +1,100 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #c9c4b4; font: 13px/1.4 system-ui, sans-serif; color: #222; }
+canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+#topbar, #panel, #help, #log, #attribution, #tooltip, #loading, #cursorInfo { position: fixed; background: rgba(250,248,240,.92); border: 1px solid #8a8470; border-radius: 4px; padding: 6px 10px; }
+#topbar { top: 8px; left: 8px; display: flex; gap: 12px; align-items: center; }
+#topbar button, #panel button { font: inherit; padding: 2px 8px; cursor: pointer; }
+#speed button.on, #topbar button.on, #touchBar button.on { background: #44607a; color: #fff; }
+#status { font-weight: bold; }
+#panel { bottom: 8px; left: 8px; min-width: 260px; max-width: 360px; }
+#panel .u { display: flex; justify-content: space-between; gap: 8px; }
+#panel .hp { display: inline-block; width: 50px; height: 6px; background: #ddd; vertical-align: middle; }
+#panel .hp i { display: block; height: 100%; background: #3a8a3a; }
+#floorCtl { margin-top: 6px; display: flex; gap: 6px; }
+#floorCtl[hidden], #stopBtn[hidden] { display: none; }
+#stopBtn { margin-top: 6px; }
+#help { top: 8px; right: 8px; max-width: 330px; font-size: 12px; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin: 0 3px 0 8px; vertical-align: middle; }
+.legend i.b { background: #8d7f6e; } .legend i.h { background: #3f7a2c; } .legend i.t { background: #2e6b2e; border-radius: 50%; }
+#log { bottom: 8px; right: 8px; max-width: 320px; font-size: 12px; max-height: 120px; overflow: hidden; }
+#log:empty { display: none; }
+#attribution { bottom: 8px; left: 50%; transform: translateX(-50%); font-size: 11px; padding: 2px 8px; }
+#tooltip { pointer-events: none; font-size: 12px; }
+#loading { top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 15px; }
+#loading[hidden] { display: none; }
+
+canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
+#touchBar, #touchHelp { display: none; }
+@media (pointer: coarse) {
+  #help { display: none; }
+  #touchBar { display: flex; position: fixed; bottom: 8px; right: 8px; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; }
+  #touchBar button { font: inherit; font-size: 16px; padding: 12px 14px; border-radius: 8px; border: 1px solid #5d5a4a; background: #fbf9f1; }
+  #touchBar button:active { background: #ffd23a; }
+  #touchHelp { display: block; position: fixed; top: 56px; left: 8px; max-width: 360px; font-size: 12px; background: rgba(250,248,240,.92); border: 1px solid #8a8470; border-radius: 4px; padding: 6px 10px; }
+  #topbar button { font-size: 15px; padding: 8px 12px; }
+  #speed button { padding: 8px 12px; }
+  #panel { bottom: 8px; left: 8px; }
+  #attribution { top: 66px; bottom: auto; right: 8px; left: auto; transform: none; max-width: 40vw; font-size: 10px; }
+  #log { bottom: 170px; }
+}
+
+.key { margin-top: 4px; line-height: 1.9; font-size: 11px; }
+.key i { display: inline-block; width: 11px; height: 11px; margin: 0 3px 0 6px; vertical-align: middle; border-radius: 2px; }
+
+#cursorInfo { bottom: 40px; left: 50%; transform: translateX(-50%); font-size: 12px; font-variant-numeric: tabular-nums; padding: 3px 8px; }
+#formCtl { margin-top: 6px; font-size: 12px; }
+#formCtl button.on, #teamCtl button.on, #moveCtl button.on { background: #2a5cb8; color: #fff; }
+#teamCtl { margin-top: 6px; font-size: 12px; }
+#formCtl > div { margin-top: 4px; }
+.ft { display: inline-block; width: 14px; height: 14px; line-height: 14px; text-align: center; border-radius: 50%; background: #2a5cb8; color: #fff; font-style: normal; font-size: 10px; font-weight: bold; }
+@media (pointer: coarse) { #cursorInfo { bottom: 136px; } }
+
+.ud { color: #555; font-size: 11px; margin: -1px 0 3px 20px; }
+#panel .u { margin-top: 1px; }
+#moveCtl, #focusCtl { margin-top: 6px; font-size: 12px; }
+#focusHint { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); background: #2a5cb8; color: #fff; padding: 6px 12px; border-radius: 4px; font-size: 14px; }
+
+/* The defender's shop: buy the force before the game starts */
+#shop { position: fixed; inset: 0; z-index: 50; background: rgba(40,44,38,.55); display: flex; align-items: center; justify-content: center; }
+#shop[hidden] { display: none; }
+#shop .box { background: #faf8f0; border: 1px solid #8a8470; border-radius: 8px; width: min(760px, 96vw); max-height: 94vh; display: flex; flex-direction: column; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+#shop header { padding: 12px 16px 8px; border-bottom: 1px solid #ddd6c2; }
+#shop header h2 { margin: 0 0 4px; font-size: 18px; }
+#shop .money { display: flex; gap: 18px; font-size: 15px; align-items: center; flex-wrap: wrap; }
+#shop .money b { font-size: 17px; }
+#shop .bar { flex: 1; min-width: 120px; height: 10px; background: #e2dccb; border-radius: 5px; overflow: hidden; }
+#shop .bar i { display: block; height: 100%; background: #44607a; }
+#shop .list { overflow-y: auto; padding: 4px 16px 10px; -webkit-overflow-scrolling: touch; }
+#shop h3 { margin: 12px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #5b5640; }
+#shop .item { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 7px 4px; border-top: 1px solid #ece6d4; }
+#shop .item .nm { font-weight: 600; }
+#shop .item small { grid-column: 1; color: #555; }
+#shop .item .cost { font-weight: 600; color: #3b5a2b; white-space: nowrap; margin-left: 6px; }
+#shop .qty { display: flex; align-items: center; gap: 6px; grid-row: span 2; grid-column: 2; }
+#shop .qty button { font: inherit; font-size: 18px; width: 40px; height: 40px; border-radius: 8px; border: 1px solid #8a8470; background: #fff; cursor: pointer; }
+#shop .qty button:disabled { opacity: .35; cursor: default; }
+#shop .qty span { min-width: 22px; text-align: center; font-size: 17px; font-weight: 700; }
+#shop .item.has { background: #eef3e6; }
+#shop footer { padding: 10px 16px 14px; border-top: 1px solid #ddd6c2; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+#shop footer button { font: inherit; font-size: 15px; padding: 10px 14px; border-radius: 8px; border: 1px solid #8a8470; background: #fff; cursor: pointer; }
+#shop footer button.go { background: #44607a; color: #fff; border-color: #34495d; font-weight: 600; }
+#shop footer button:disabled { opacity: .4; cursor: default; }
+#shop footer .note { flex-basis: 100%; font-size: 12px; color: #555; }
+
+/* The first screen: play alone, or two players online */
+#lobby { position: fixed; inset: 0; z-index: 60; background: #3a3d31; display: flex; align-items: center; justify-content: center; }
+#lobby .box { background: #faf8f0; border: 1px solid #8a8470; border-radius: 8px; width: min(460px, 94vw); max-height: 94vh; overflow-y: auto; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+#lobby header { padding: 14px 18px 8px; border-bottom: 1px solid #ddd6c2; }
+#lobby header h2 { margin: 0; font-size: 20px; }
+#lobby .body { padding: 12px 18px 18px; display: flex; flex-direction: column; gap: 10px; }
+#lobby h3 { margin: 10px 0 0; font-size: 15px; }
+#lobby p { margin: 0; color: #444; font-size: 15px; }
+#lobby p.err { color: #a3301f; font-weight: 600; }
+#lobby button { font: inherit; font-size: 16px; padding: 12px 14px; border-radius: 8px; border: 1px solid #8a8470; background: #fff; cursor: pointer; min-height: 46px; }
+#lobby button.go { background: #44607a; color: #fff; border-color: #34495d; font-weight: 600; }
+#lobby button.go.red { background: #a8432f; border-color: #82301f; }
+#lobby .row { display: flex; gap: 8px; }
+#lobby .row input { flex: 1; min-width: 0; font: inherit; font-size: 20px; letter-spacing: .2em; text-transform: uppercase; padding: 8px 12px; border-radius: 8px; border: 1px solid #8a8470; }
+#lobby .code { font-size: 48px; font-weight: 700; letter-spacing: .25em; text-align: center; color: #1f2a36; padding: 8px 0; }
+#net { position: fixed; top: 52px; left: 8px; z-index: 5; background: rgba(250,248,240,.92); border: 1px solid #8a8470; border-radius: 4px; padding: 4px 10px; font-size: 13px; }
+#net[hidden] { display: none; }
+#net .bad { color: #a3301f; }

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Lancaster Firefight (prototype)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="map"></canvas>
+<div id="topbar">
+  <b>Lancaster Firefight</b>
+  <button id="pauseBtn">Pause (Space)</button>
+  <span id="clock">0:00</span>
+  <span id="speed">Speed: <button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button></span>
+  <button id="contoursBtn">Contours (C)</button>
+  <button id="gridBtn" class="on">Grid (G)</button>
+  <button id="soundBtn">Sound: on (M)</button>
+  <span id="status"></span>
+</div>
+<div id="panel">
+  <div id="selection">No squad selected.</div>
+  <div id="teamCtl" hidden>Command:
+    <button data-team="">Whole squad</button><button data-team="A">Alpha team</button><button data-team="B">Bravo team</button> <small>(Tab)</small>
+  </div>
+  <div id="formCtl" hidden>Formation:
+    <button data-form="line">Line (1)</button><button data-form="column">Column (2)</button><button data-form="double">Double column (3)</button><button data-form="arrow">Arrowhead (4)</button>
+  </div>
+  <div id="moveCtl" hidden>Move:
+    <button data-mode="sneak">Sneak (Z)</button><button data-mode="normal">Normal (N)</button><button data-mode="hurry">Hurry (H)</button>
+  </div>
+  <div id="focusCtl" hidden>Focus:
+    <button id="watchBtn">Watch area (T)</button><button id="supBtn">Suppress area (F)</button><button id="smokeBtn">Throw smoke (K)</button> <small id="smokeLeft"></small><button id="clearFocusBtn" hidden>Clear</button> <small id="focusState"></small>
+  </div>
+  <div id="artyCtl" hidden>Artillery:
+    <button id="fireBtn">Fire mission (R)</button> Shells: <button data-ammo="he" class="on">HE</button><button data-ammo="smoke">Smoke</button> Rounds: <button data-rounds="3">3</button><button data-rounds="6" class="on">6</button><button data-rounds="12">12</button>
+    <button id="ceaseBtn" hidden>Cease fire</button> <small id="artyState"></small>
+  </div>
+  <div id="supplyCtl" hidden>Supply run:
+    <button id="supplyHe">Fetch HE pallet (L)</button><button id="supplySmoke">Fetch smoke pallet</button> <small id="supplyState"></small>
+  </div>
+  <div id="floorCtl" hidden>
+    <button id="floorDown">▼ Floor down (Q)</button>
+    <button id="floorUp">▲ Floor up (E)</button>
+  </div>
+  <button id="stopBtn" hidden>Stop (X)</button>
+</div>
+<div id="help">
+  <b>Controls</b><br>
+  You defend: before the game you spend $100M on your force (rifle squads, anti-tank or marksman teams, combat engineers, howitzers and mortars, supply trucks, medics, tanks). Each rifle squad is Alpha team (squad leader, team leader, automatic rifleman with the M249, grenadier with the M320, marksman) and Bravo team (team leader, automatic rifleman, grenadier, rifleman). Left-click a soldier to select the squad; click him again for just his fire team (Tab or the panel buttons switch). Shift adds.<br>
+  Formation: 1 line, 2 column, 3 double column, 4 arrowhead.<br>
+  Right-click and drag: place the formation where you press, drag to face it; release to go. A plain right-click moves them facing the way they walk.
+  The placed band stays on the map while the group is selected: drag its middle to move it, its arrow to turn it, either end to stretch or shorten it (and swing it round). On the way they go in two files along the sides of a road (one file where it is narrow or on a bridge) and only use your formation in open fields and woods, then they take their places.
+  If the band lies over buildings (highlighted) they go inside, spread along the buildings it covers.<br>
+  Tank: its route shows as a line of dots. Drag any dot to bend the route through that point (drag the big dot again to move it, click it to remove it). Red means the tank can't go there (woods, water, buildings) and it keeps its old route.<br>
+  Howitzers and heavy mortars (towed by Humvees, each with a driver and an 8-man crew who shoot back but take no attack orders): drive them like the tank; Shift-select both to fire together. When it stops the crew needs about 20 s to set the gun up (10 s to hitch it up again before it can move). R (or Fire mission), then click the target area and drag to widen it; pick 3, 6 or 12 rounds. It must be at least 200 m from the gun. Shells land anywhere in the area, kill and wound around them, pin everyone in a house they hit, and leave craters (mud, flattened trees, broken concrete, holed roofs). Moving the gun cancels its mission. Supply trucks: Fetch HE / smoke pallet, then click where the crate goes (within 40 m of a gun); an empty truck drives to the supply base first. The crew carry shells from a crate within 60 m to the gun, up to 10 of each kind ready. A truck that is shot up loses its load. If one of your soldiers can see the target the rounds land in your circle; with no spotter they spread over the much bigger outer ring.<br>
+  Light (60 mm) and medium (81 mm) mortars are carried by their 9-man section: move them like a squad; when they stop they set the mortar up (8-12 s) and take fire missions the same way (R). Trucks bring each weapon its own rounds. Anti-tank gunners (Carl Gustaf, Javelin) fire by themselves at enemy vehicles, or at enemies holding a building. Snipers see and hit much further. Medics go to wounded men within 40 m and patch them up. Combat engineers fight as infantry for now.<br>
+  Move: Z sneak (slow, hard to hear), N normal, H hurry (fast, noisy: nearby enemies hear you). Focus: T watch an area (ambush: they hold fire until the enemy enters it, then shoot harder and straighter), F suppress an area (steady fire into it; enemies there shoot badly); Backspace clears. K throws smoke on a spot (drag out for 2 or 3 grenades), up to 35 m; it blocks sight for about a minute and a half. Windows show only on a house you click and buildings your troops are in. Soldiers see only ahead (the light zones); hit them from the side or behind and they take much more and are slow to turn. Zoom out for team pins.<br>
+  E / Q or PageUp / PageDown: up / down a storey<br>
+  C: contour lines (elevation). G: map grid (1 km squares numbered along the edges, finer lines as you zoom in). M: sound. Space: pause. WASD / arrows / middle-drag (or right-drag with nothing selected): pan. Wheel: zoom.
+  The box at the bottom right shows the grid reference and the height of the ground under the mouse.<br>
+  <div class="key">
+    <i style="background:#9d968a"></i>industrial <i style="background:#c3c0b5"></i>residential <i style="background:#bcbab2"></i>commercial<br>
+    <i style="background:#d3c576"></i><i style="background:#8a6a4a"></i>farmland (hedged fields) <i style="background:#9fc27c"></i>park/grass <i style="background:#8db57a"></i>wood<br>
+    <i style="background:#8fb5d6"></i>river <i style="background:#a49c8e;border:1px solid #333"></i>railway <i style="background:#b3b1aa;border:2px solid #3d3b37"></i>bridge <i style="background:#55585c;border:1px solid #fff"></i>M6 <i style="background:#9a9a98"></i>university<br>
+    <i style="background:#9dbd78;border:1px solid #7a5a3a"></i>gardens and yards (fenced) <i style="background:#cdcabf"></i>across the river (plain)<br>
+    Zoom in to see doors (brown) and windows (blue). Soldiers enter buildings by the doors, climb garden and railway fences slowly, and can only get on or off a bridge at its ends.
+  </div>
+</div>
+<div id="touchBar">
+  <button id="tAll">Select all</button><button id="tForm">Formation</button><button id="tNone">Deselect</button>
+  <button id="tUp">▲ Floor</button><button id="tDown">▼ Floor</button>
+  <button id="tContours">Contours</button><button id="tGrid" class="on">Grid</button><button id="tSound">Sound on</button>
+  <button id="tStop">Stop</button><button id="tPause">Pause / Go</button>
+</div>
+<div id="touchHelp"><b>Touch:</b> tap a soldier (or a team pin when zoomed out) to select his squad, tap him again for his fire team. Tap the map to send them, or touch and hold, then drag, to place the formation. The band stays: drag its middle, arrow or ends. Panel: Sneak / Normal / Hurry, and Watch or Suppress an area or Throw smoke (then tap the area). Tap a house to see its windows. Tank: drag a dot on its route to bend it; tap a big dot to remove it; red means impossible. Gun: tap Fire mission, pick the rounds, then tap the target area (drag to widen it). One finger drags the map, two fingers zoom.</div>
+<div id="tooltip" hidden></div>
+<div id="cursorInfo">Grid —</div>
+<div id="focusHint" hidden></div>
+<div id="net" hidden></div>
+<div id="log"></div>
+<div id="loading">Loading Lancaster map data…</div>
+<div id="attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL). Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Mapzen/AWS Terrain Tiles</a> (SRTM and other sources)</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

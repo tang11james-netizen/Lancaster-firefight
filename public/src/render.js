@@ -1,0 +1,663 @@
+// Top-down canvas renderer. Reads game state, never changes it.
+import { centroid, isPinned } from './sim/game.js';
+import { contourSegments } from './sim/dem.js';
+import { offsetChain } from './sim/osm.js';
+
+const COLOURS = {
+  ground: '#aebf8d', water: '#8fb5d6', roadEdge: '#8f8a7c', hedge: '#3f7a2c', tree: 'rgba(46,107,46,.75)', treeEdge: '#24521f',
+  blue: '#2a5cb8', red: '#c0392b', offmap: '#56605c', farSide: '#cdcabf', garden: '#9dbd78', fence: '#86623d',
+  window: '#a9cfe6', door: '#5a3a22', roller: '#7c8287',
+  road: { motorway: '#7e8aa6', trunk: '#8aa07a', primary: '#d9b66a', secondary: '#dcc58b', default: '#a8a8a2', footway: '#cfc9b8' },
+};
+// Land-use fills. Towns are paved (concrete), industry is darker, green only where OSM says green.
+export const AREA_STYLE = {
+  residential: ['#c3c0b5', 'Residential'], commercial: ['#bcbab2', 'Commercial / retail'], industrial: ['#9d968a', 'Industrial'],
+  institutional: ['#c4c6bd', 'Education / institution'], railway: ['#9a9186', 'Railway land'], parking: ['#9b9c9c', 'Parking'],
+  brownfield: ['#b3a58a', 'Brownfield / construction'], farmyard: ['#b8aa8c', 'Farmyard'], quarry: ['#b5a98f', 'Quarry'],
+  farmland: ['#c2b66c', 'Farmland'], meadow: ['#a9c585', 'Meadow / pasture'], grass: ['#9fc27c', 'Park / grass'], orchard: ['#9bba74', 'Orchard'],
+  cemetery: ['#a5bf8e', 'Cemetery'], allotments: ['#9db36f', 'Allotments'], pitch: ['#85b86a', 'Sports pitch'], heath: ['#a99b75', 'Heath / scrub'],
+  university: ['#9a9a98', 'University'], sand: ['#e0d4a8', 'Sand / beach'],
+};
+const FIELD_FLAT = ['#d3c576', '#8a6a4a', '#7d5e43', '#c9bd74', '#b8ab82', '#93704c'];
+const FIELD_TEX = [0, 1, 2, 4, 5, 6];  // indexes into assets.fields: wheat, ploughed, ploughed, wheat, dry, ploughed
+// Labels the map does not show (railway line names, streets that are not river crossings).
+export const HIDDEN_LABELS = /west coast main line|penny street/i;
+const URBAN = new Set(['residential', 'commercial', 'industrial', 'institutional', 'railway', 'parking', 'brownfield', 'farmyard', 'quarry']);
+
+// Optional textures (public/assets). Every one is optional: missing files fall back to plain shapes.
+function loadImg(src) { return new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; }); }
+export async function loadAssets(base = 'assets/') {
+  const A = { trees: [], roofs: [], hedge: null, tarmac: null, paving: null, grass: null, units: {}, sounds: {}, fields: [] };
+  let man; try { const r = await fetch(base + 'manifest.json'); if (!r.ok) return A; man = await r.json(); } catch { return A; }
+  // Tree sprites are no longer used (Dec 12: simple round trees load and draw faster).
+  A.fields = (await Promise.all((man.fields || []).map(f => loadImg(base + f)))).filter(Boolean);
+  for (const k of ['hedge', 'tarmac', 'paving', 'grass']) if (man[k]) A[k] = await loadImg(base + man[k]);
+  for (const [team, f] of Object.entries(man.units || {})) { const i = await loadImg(base + f); if (i) A.units[team] = i; }
+  A.vehicles = {}; for (const [k, v] of Object.entries(man.vehicles || {})) { const hull = await loadImg(base + v.hull), turret = await loadImg(base + v.turret); if (hull && turret) A.vehicles[k] = { hull, turret }; }
+  A.craters = {}; for (const [k, list] of Object.entries(man.craters || {})) A.craters[k] = (await Promise.all(list.map(f => loadImg(base + f)))).filter(Boolean);
+  A.soundFiles = Object.fromEntries(Object.entries(man.sounds || {}).map(([k, f]) => [k, base + f]));
+  return A;
+}
+const TANK_LEN = 7.7, TANK_WID = 3.7;   // the M1A2's hull (matches TANK in sim/game.js)
+const HUMVEE_LEN = 4.9, HUMVEE_WID = 2.2, GUN_LEN = 6.1;   // M1152 Humvee and the M119A3 behind it (matches GUN in sim/game.js)
+// A small seeded random generator, so each crater always looks the same.
+const seeded = seed => { let a = (seed * 2654435761) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+const hash = id => { let h = 2166136261; for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
+const M_PER_PX = { tree: 0.085, hedge: 0.2, tarmac: 0.1, paving: 0.1, grass: 0.12, field: 0.16 };
+
+
+export function makeRenderer(canvas, map, assets = {}) {
+  let ctx = canvas.getContext('2d'); const mainCtx = ctx; let worldCanvas = null, worldKey = '';
+  const cam = { x: 0, y: 0, zoom: 1.4 };
+  const path = (pts, close) => { const p = new Path2D(); pts.forEach(([x, y], i) => i ? p.lineTo(x, y) : p.moveTo(x, y)); if (close) p.closePath(); return p; };
+  // Vehicle roads are drawn as gentle curves through the OSM nodes (quadratic through midpoints).
+  const smooth = pts => { const p = new Path2D(); if (pts.length < 3) { pts.forEach(([x, y], i) => i ? p.lineTo(x, y) : p.moveTo(x, y)); return p; }
+    p.moveTo(...pts[0]); p.lineTo((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2);
+    for (let i = 1; i < pts.length - 1; i++) p.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
+    p.lineTo(...pts[pts.length - 1]); return p; };
+  const bbox = pts => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const [x, y] of pts) { if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y; } return [a, b, c, d]; };
+  const withBB = (items, get, build) => items.map(o => ({ o, bb: bbox(get(o)), p: build(o) }));
+  const FOOT = new Set(['footway', 'path', 'cycleway', 'steps', 'pedestrian', 'track', 'bridleway']);
+  // Pre-build Path2D objects once (map is static). bb = [minX, minY, maxX, maxY] for culling.
+  const P = {
+    areas: withBB(map.areas.slice().sort((a, b) => b.area - a.area), a => a.poly, a => path(a.poly, true)),
+    woods: withBB(map.woods, w => w.poly, w => path(w.poly, true)), water: withBB(map.water, w => w.poly, w => path(w.poly, true)),
+    rivers: withBB(map.rivers.filter(r => r.kind !== 'drain' || true), r => r.line, r => path(r.line)),
+    platforms: withBB(map.platforms, a => a.poly, a => path(a.poly, true)),
+    bridgeAreas: withBB(map.bridgeAreas, a => a.poly, a => path(a.poly, true)),
+    roads: withBB(map.roads.filter(r => !r.area).sort((a, b) => (a.layer || 0) - (b.layer || 0) || a.width - b.width), r => r.line, r => path(r.line)),   // exact OSM geometry, no smoothing
+    roadAreas: withBB(map.roads.filter(r => r.area && r.line.length > 3), r => r.line, r => path(r.line, true)),
+    rails: withBB(map.rails.slice().sort((a, b) => (a.layer || 0) - (b.layer || 0)), r => r.line, r => path(r.line)),
+    hedges: withBB(map.hedges, h => h.line, h => path(h.line)),
+    buildings: withBB(map.buildings, b => b.poly, b => path(b.poly, true)),
+  };
+  P.buildings.forEach(q => { q.c = centroid(q.o.poly); });
+  // Gardens and yards (plain green), terrace party walls, doors and windows.
+  P.gardens = withBB(map.gardens || [], g => g.poly, g => path(g.poly, true));
+  for (const q of P.buildings) {
+    const b = q.o, o = b.open || [];
+    if (b.split && b.split.length) { const p = new Path2D(); for (let k = 0; k < b.split.length; k += 4) { p.moveTo(b.split[k], b.split[k + 1]); p.lineTo(b.split[k + 2], b.split[k + 3]); } q.split = p; }
+    if (!o.length) continue;
+    const pw = new Path2D(), pd = new Path2D(), pr = new Path2D(); let nd = 0, nr = 0;
+    for (let k = 0; k < o.length; k += 4) { const x = o[k], y = o[k + 1], a = o[k + 2], kind = o[k + 3], half = kind === 2 ? 1.5 : kind === 1 ? 0.45 : 0.55;
+      const ex = -Math.sin(a) * half, ey = Math.cos(a) * half, tgt = kind === 2 ? pr : kind === 1 ? pd : pw;
+      tgt.moveTo(x - ex, y - ey); tgt.lineTo(x + ex, y + ey); if (kind === 1) nd++; if (kind === 2) nr++; }
+    q.win = pw; q.door = nd ? pd : null; q.roller = nr ? pr : null;
+  }
+  // Railway: two running rails 1.435 m apart, sleepers, overhead-line masts where electrified, lineside fences.
+  const railDetail = r => { const g = { left: path(offsetChain(r.line, -0.72)), right: path(offsetChain(r.line, 0.72)), masts: null };
+    if (r.electrified) { const m = new Path2D(); let acc = 25;
+      for (let i = 1; i < r.line.length; i++) { const [ax, ay] = r.line[i - 1], [bx, by] = r.line[i], L = Math.hypot(bx - ax, by - ay); if (!L) continue; const nx = -(by - ay) / L, ny = (bx - ax) / L;
+        while (acc < L) { const x = ax + (bx - ax) * acc / L, y = ay + (by - ay) * acc / L; m.rect(x + nx * 3 - 0.3, y + ny * 3 - 0.3, 0.6, 0.6); m.moveTo(x + nx * 3, y + ny * 3); m.lineTo(x - nx * 0.8, y - ny * 0.8); acc += 55; }
+        acc -= L; }
+      g.masts = m; }
+    return g; };
+  for (const q of P.rails) q.d = railDetail(q.o);
+  P.railFences = withBB(map.railFences || [], f => f.line, f => path(f.line));
+  // The M6: dark asphalt, hard shoulder, lane lines, edge lines and the central barrier, drawn over the off-map mask.
+  P.motorways = P.roads.filter(q => q.o.kind === 'motorway' || q.o.kind === 'motorway_link' || q.o.m6);
+  for (const q of P.motorways) { const r = q.o, W = r.width, link = r.kind === 'motorway_link', lanes = Math.max(1, Math.min(r.lanes || 3, Math.floor((W - 3.3) / 3.65) || 1));
+    const at = x => path(offsetChain(r.line, x - W / 2));          // x metres from the nearside (left, hard shoulder) edge
+    if (link || !r.oneway) { q.solid = [at(0.3), at(W - 0.3)]; q.dashed = []; q.barrier = null; continue; }
+    q.solid = [at(3.3), at(3.3 + lanes * 3.65 + 0.15)];
+    q.dashed = []; for (let k = 1; k < lanes; k++) q.dashed.push(at(3.3 + k * 3.65));
+    q.barrier = at(W + 1.3); }
+  // Across the river: one plain fill (outside the river's strict line).
+  const farPaths = (map.boundary || []).filter(b => b.void === false).map(bd => { const p = new Path2D(), B = map.bounds; p.rect(B.minX - 5000, B.minY - 5000, B.maxX - B.minX + 10000, B.maxY - B.minY + 10000); bd.strict.forEach(([x, y], i) => i ? p.lineTo(x, y) : p.moveTo(x, y)); p.closePath(); return p; });
+  // the far bank as found by the flood fill (follows the real river where the polygon cuts a corner)
+  let farImg = null;
+  if (map.farGrid && typeof document !== 'undefined') {
+    const G = map.farGrid, c = document.createElement('canvas'); c.width = G.w; c.height = G.h; const g = c.getContext('2d'), img = g.createImageData(G.w, G.h);
+    const col = [0xcd, 0xca, 0xbf]; let k = 0, far = 0;
+    for (const n of G.runs) { if (far) for (let i = k; i < k + n; i++) { img.data[i * 4] = col[0]; img.data[i * 4 + 1] = col[1]; img.data[i * 4 + 2] = col[2]; img.data[i * 4 + 3] = 255; } k += n; far ^= 1; }
+    g.putImageData(img, 0, 0); farImg = c;
+  }
+  const urbanApron = P.buildings.map(q => q.o.zone == null || URBAN.has(q.o.zone));
+  // Labels for big land-use areas (zoomed out): industrial, farmland and so on.
+  const labels = P.areas.filter(a => a.o.area > 40000 && AREA_STYLE[a.o.kind]).map(a => ({ text: AREA_STYLE[a.o.kind][1].toUpperCase(), x: (a.bb[0] + a.bb[2]) / 2, y: (a.bb[1] + a.bb[3]) / 2, size: Math.sqrt(a.o.area), kind: a.o.kind }));
+  // Textures as repeating patterns scaled to metres.
+  const mkPat = (img, k, rot = 0) => { if (!img) return null; const p = ctx.createPattern(img, 'repeat'); p.setTransform(new DOMMatrix().rotate(rot).scale(M_PER_PX[k])); return p; };
+  const pat = { grass: mkPat(assets.grass, 'grass'), tarmac: mkPat(assets.tarmac, 'tarmac'), paving: mkPat(assets.paving, 'paving') };
+  const fieldImgs = assets.fields || [];
+  const fieldPats = fieldImgs.map(i => mkPat(i, 'field'));
+  const visibleBB = (bb, v) => bb[2] >= v[0] && bb[0] <= v[2] && bb[3] >= v[1] && bb[1] <= v[3];
+  // Trees (Dec 12, simpler for a faster load): plain round canopies, no sprites. Woods are filled with trees about
+  // every 7 m (jittered so it never looks like a plantation grid), only inside the generated map.
+  const treeList = map.trees.map(t => ({ x: t.x, y: t.y, r: t.r }));
+  { const B = map.bounds, S = 7;
+    const rnd = (a, b, c) => { let h = Math.imul(a | 0, 73856093) ^ Math.imul(b | 0, 19349663) ^ Math.imul(c, 83492791); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+    for (const w of map.woods) {
+      const [x0, y0, x1, y1] = bbox(w.poly), P0 = w.poly, n = P0.length;
+      for (let y = Math.max(y0, B.minY); y < Math.min(y1, B.maxY); y += S) {
+        const xs = []; for (let i = 0, j = n - 1; i < n; j = i++) { const [xi, yi] = P0[i], [xj, yj] = P0[j]; if ((yi > y) !== (yj > y)) xs.push((xj - xi) * (y - yi) / (yj - yi) + xi); }
+        xs.sort((a, c) => a - c);
+        for (let k = 0; k + 1 < xs.length; k += 2) for (let x = Math.max(B.minX, Math.ceil(xs[k] / S) * S); x < Math.min(xs[k + 1], x1, B.maxX); x += S) {
+          if (treeList.length >= 150000) break;
+          treeList.push({ x: x + (rnd(x, y, 1) - 0.5) * 4.5, y: y + (rnd(x, y, 2) - 0.5) * 4.5, r: 3.3 + rnd(x, y, 3) * 1.8 }); }
+      }
+    }
+  }
+  // Elevation layers: hillshaded colour tint (offscreen image) and contour lines.
+  const dem = map.dem;
+  let shade = null, contours = [];
+  if (dem) {
+    // Hill shading: light from the north-west, drawn as a faint grey veil on slopes facing away from it.
+    const c = document.createElement('canvas'); c.width = dem.w; c.height = dem.h; const g = c.getContext('2d'); const img = g.createImageData(dem.w, dem.h);
+    const at = (i, j) => dem.data[Math.max(0, Math.min(dem.h - 1, j)) * dem.w + Math.max(0, Math.min(dem.w - 1, i))];
+    const L = [-0.5, -0.5, 0.707];
+    for (let j = 0; j < dem.h; j++) for (let i = 0; i < dem.w; i++) {
+      const dzdx = (at(i + 1, j) - at(i - 1, j)) / (2 * dem.spacing) * 2.5, dzdy = (at(i, j + 1) - at(i, j - 1)) / (2 * dem.spacing) * 2.5;
+      const n = Math.hypot(dzdx, dzdy, 1), lit = (-dzdx * L[0] - dzdy * L[1] + L[2]) / n;    // 0.707 on flat ground
+      const o = (j * dem.w + i) * 4, d = Math.max(-1, Math.min(1, (0.707 - lit) * 3));
+      if (d > 0) { img.data[o] = img.data[o + 1] = img.data[o + 2] = 20; img.data[o + 3] = Math.round(d * 70); }
+      else { img.data[o] = img.data[o + 1] = img.data[o + 2] = 255; img.data[o + 3] = Math.round(-d * 35); }
+    }
+    g.putImageData(img, 0, 0); shade = c;
+    const interval = dem.max - dem.min > 40 ? 5 : 2;
+    contours = contourSegments(dem, interval).map(c => { const p = new Path2D(); for (const [x1, y1, x2, y2] of c.segs) { p.moveTo(x1, y1); p.lineTo(x2, y2); }
+      const labels = c.segs.filter((_, i) => i % 40 === 20).map(([x1, y1, x2, y2]) => [(x1 + x2) / 2, (y1 + y2) / 2]);
+      return { level: c.level, major: Math.abs(c.level % (interval * 5)) < 1e-6, p, labels }; });
+  }
+  const roadCol = k => COLOURS.road[k] || (FOOT.has(k) ? COLOURS.road.footway : COLOURS.road.default);
+
+  function resize() { canvas.width = canvas.clientWidth * devicePixelRatio; canvas.height = canvas.clientHeight * devicePixelRatio; }
+  const screenToWorld = (sx, sy) => [(sx - canvas.clientWidth / 2) / cam.zoom + cam.x, (sy - canvas.clientHeight / 2) / cam.zoom + cam.y];
+  const worldToScreen = (x, y) => [(x - cam.x) * cam.zoom + canvas.clientWidth / 2, (y - cam.y) * cam.zoom + canvas.clientHeight / 2];
+
+  function drawWater() {
+    ctx.fillStyle = COLOURS.water; for (const q of P.water) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
+    ctx.strokeStyle = COLOURS.water; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const q of P.rivers) if (visibleBB(q.bb, vb)) { ctx.lineWidth = Math.max(q.o.width, 1.2); ctx.stroke(q.p); }
+  }
+  let vb = [0, 0, 0, 0]; // visible world box
+  // Bridges: a dark casing and a light deck, never thinner than ~4 px on screen, so every crossing stands out at any zoom.
+  function drawBridges() {
+    const z = cam.zoom, minW = 4 / z;
+    const bridgeRoads = P.roads.filter(q => q.o.bridge && !q.solid && visibleBB(q.bb, vb)), bridgeRails = P.rails.filter(q => q.o.bridge && visibleBB(q.bb, vb));
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+    ctx.fillStyle = '#7d7a72'; for (const q of P.bridgeAreas) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
+    for (const { o: r, p } of bridgeRoads) { ctx.strokeStyle = '#2f2d2a'; ctx.lineWidth = Math.max(r.width + 2.4, minW + 2 / z); ctx.stroke(p); }
+    for (const { p } of bridgeRails) { ctx.strokeStyle = '#2f2d2a'; ctx.lineWidth = Math.max(7, minW + 2 / z); ctx.stroke(p); }
+    for (const { o: r, p } of bridgeRoads) { ctx.strokeStyle = r.foot ? '#e2dccb' : '#bdbbb4'; ctx.lineWidth = Math.max(r.width + 0.4, minW); ctx.stroke(p); if (pat.tarmac && !r.foot && z > 0.55) { ctx.globalAlpha = .7; ctx.strokeStyle = pat.tarmac; ctx.stroke(p); ctx.globalAlpha = 1; } }
+    for (const { p, d } of bridgeRails) { ctx.strokeStyle = '#a49c8e'; ctx.lineWidth = Math.max(4.2, minW); ctx.stroke(p);
+      if (z > 0.9) { ctx.lineCap = 'butt'; ctx.setLineDash([0.26, 0.36]); ctx.strokeStyle = '#6e5c49'; ctx.lineWidth = 2.6; ctx.stroke(p); ctx.setLineDash([]); ctx.lineCap = 'round'; }
+      ctx.strokeStyle = '#2f2f31'; ctx.lineWidth = Math.max(0.13, 0.45 / z); if (z > 0.9) { ctx.stroke(d.left); ctx.stroke(d.right); } else ctx.stroke(p); }
+    ctx.lineCap = 'round';
+  }
+
+  function drawMotorways() {
+    const z = cam.zoom, list = P.motorways.filter(q => visibleBB(q.bb, vb));
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#2f2d2a'; for (const q of list) if (q.o.bridge) { ctx.lineWidth = Math.max(q.o.width + 2.6, 5 / z); ctx.stroke(q.p); }   // bridge parapets
+    ctx.strokeStyle = '#3e4043'; for (const q of list) { ctx.lineWidth = Math.max(q.o.width + 0.8, 3 / z); ctx.stroke(q.p); }
+    for (const q of list) { ctx.strokeStyle = '#55585c'; ctx.lineWidth = Math.max(q.o.width, 2 / z); ctx.stroke(q.p);
+      if (pat.tarmac && z > 0.55) { ctx.globalAlpha = .45; ctx.strokeStyle = pat.tarmac; ctx.stroke(q.p); ctx.globalAlpha = 1; } }
+    if (z > 0.45) {
+      ctx.strokeStyle = '#a9adb1'; ctx.lineWidth = 0.5; for (const q of list) if (q.barrier) ctx.stroke(q.barrier);          // central crash barrier
+      ctx.strokeStyle = '#f2f2ee'; ctx.lineWidth = Math.max(0.2, 0.35 / z); for (const q of list) for (const p of q.solid) ctx.stroke(p);
+      ctx.setLineDash([2, 7]); ctx.lineWidth = Math.max(0.15, 0.3 / z); for (const q of list) for (const p of q.dashed) ctx.stroke(p); ctx.setLineDash([]);
+    }
+    ctx.lineCap = 'round';
+  }
+
+  function drawWorld(view) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = COLOURS.offmap; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const s = cam.zoom * devicePixelRatio;
+    ctx.setTransform(s, 0, 0, s, (-cam.x * cam.zoom + canvas.clientWidth / 2) * devicePixelRatio, (-cam.y * cam.zoom + canvas.clientHeight / 2) * devicePixelRatio);
+    const [vx0, vy0] = screenToWorld(0, 0), [vx1, vy1] = screenToWorld(canvas.clientWidth, canvas.clientHeight);
+    vb = [vx0 - 30, vy0 - 30, vx1 + 30, vy1 + 30];
+    const z = cam.zoom, detail = z > 0.55, fine = z > 1.2;
+    const b = map.bounds; ctx.save(); ctx.beginPath(); ctx.rect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY); ctx.clip();   // nothing is drawn outside the generated area
+    ctx.fillStyle = pat.grass || COLOURS.ground; ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
+    if (pat.grass) { ctx.fillStyle = 'rgba(190,200,150,.5)'; ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY); }
+    // Land use: biggest first so small areas sit on top. Fields get textures with a random furrow direction.
+    for (const q of P.areas) {
+      if (!visibleBB(q.bb, vb)) continue; const a = q.o, st = AREA_STYLE[a.kind]; if (!st) continue;
+      if (a.kind === 'farmland' && fieldPats.length && detail) {
+        const k = a.field % FIELD_TEX.length, base = fieldPats[FIELD_TEX[k] % fieldPats.length];
+        base.setTransform(new DOMMatrix().rotate(hash(a.id) * 180).scale(M_PER_PX.field)); ctx.fillStyle = base; ctx.fill(q.p);
+      } else { ctx.fillStyle = a.kind === 'farmland' ? FIELD_FLAT[a.field % FIELD_FLAT.length] : (a.kind === 'meadow' ? ['#a9c585', '#9cbb7c', '#b4c98f'][a.field % 3] : st[0]); ctx.fill(q.p);
+        if (detail && pat.paving && URBAN.has(a.kind)) { ctx.globalAlpha = a.kind === 'industrial' ? 0.5 : 0.35; ctx.fillStyle = pat.paving; ctx.fill(q.p); ctx.globalAlpha = 1; } }
+    }
+    ctx.fillStyle = '#8db57a'; for (const q of P.woods) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
+    ctx.fillStyle = COLOURS.farSide; for (const p of farPaths) ctx.fill(p, 'evenodd');
+    if (farImg) { const G = map.farGrid, sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.drawImage(farImg, G.x0, G.y0, G.w * G.cell, G.h * G.cell); ctx.imageSmoothingEnabled = sm; }                 // Skerton / far bank: plain
+    // Hill shading (light, grey only: it never changes the map colours).
+    if (shade && view.contours) { ctx.imageSmoothingEnabled = true; ctx.drawImage(shade, dem.minX - dem.spacing / 2, dem.minY - dem.spacing / 2, dem.w * dem.spacing, dem.h * dem.spacing); }
+    // Gardens and yards: plain green plots (no fences since Dec 12).
+    if (z > 0.3) { ctx.fillStyle = COLOURS.garden; for (const q of P.gardens) if (visibleBB(q.bb, vb)) ctx.fill(q.p); }
+    drawWater();
+    // Railway land / platforms
+    ctx.fillStyle = '#b7b2a6'; for (const q of P.platforms) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
+    ctx.fillStyle = COLOURS.road.footway; for (const q of P.roadAreas) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // Pavements, kerb line, road surface (OSM width / lanes) with tarmac texture. Bridges are drawn separately below.
+    const roads = P.roads.filter(q => visibleBB(q.bb, vb) && !q.o.bridge && !q.solid);
+    for (const { o: r, p } of roads) if (r.sidewalk && !r.far) { ctx.strokeStyle = '#cdc7b5'; ctx.lineWidth = r.width + (r.sidewalk === 2 ? 3.6 : 1.8); ctx.stroke(p); }
+    ctx.strokeStyle = COLOURS.roadEdge; for (const { o: r, p } of roads) { ctx.lineWidth = r.width + 0.7; ctx.stroke(p); }
+    for (const { o: r, p } of roads) {
+      const tex = r.foot ? pat.paving : pat.tarmac;
+      ctx.strokeStyle = roadCol(r.kind); ctx.lineWidth = r.width; ctx.stroke(p);
+      if (tex && detail && !r.far) { ctx.globalAlpha = r.foot ? 0.8 : 0.9; ctx.strokeStyle = tex; ctx.stroke(p); ctx.globalAlpha = 1; }
+    }
+    if (z > 1.6) { ctx.lineCap = 'butt'; ctx.setLineDash([2.5, 4]); ctx.strokeStyle = 'rgba(245,245,235,.8)'; ctx.lineWidth = 0.25;
+      for (const { o: r, p } of roads) if (!r.foot && !r.oneway && r.lanes >= 2 && r.width >= 5 && r.kind !== 'service') ctx.stroke(p);
+      ctx.setLineDash([]); ctx.lineCap = 'round'; }
+    // Railways: ballast bed, sleepers, two running rails, overhead-line masts; lineside fences. (Bridges: bridge pass.)
+    const rails = P.rails.filter(q => visibleBB(q.bb, vb) && !q.o.bridge);
+    const drawRails = list => { for (const q of list) { const r = q.o, p = q.p, w = r.kind === 'tram' ? 2.2 : r.service ? 3.0 : 3.8;
+      ctx.strokeStyle = '#857e73'; ctx.lineWidth = w + 0.8; ctx.stroke(p);
+      ctx.strokeStyle = '#a59d90'; ctx.lineWidth = w; ctx.stroke(p);
+      if (z > 0.9) { ctx.lineCap = 'butt'; ctx.setLineDash([0.26, 0.36]); ctx.strokeStyle = '#6e5c49'; ctx.lineWidth = 2.6; ctx.stroke(p); ctx.setLineDash([]);
+        ctx.strokeStyle = '#38393c'; ctx.lineWidth = Math.max(0.13, 0.45 / z); ctx.stroke(q.d.left); ctx.stroke(q.d.right); ctx.lineCap = 'round'; }
+      else { ctx.strokeStyle = '#3d3d40'; ctx.lineWidth = Math.max(0.6, 1.1 / z); ctx.stroke(p); }
+      if (q.d.masts && z > 1.1) { ctx.fillStyle = '#4a4c50'; ctx.strokeStyle = '#4a4c50'; ctx.lineWidth = 0.15; ctx.fill(q.d.masts); ctx.stroke(q.d.masts); } } };
+    drawRails(rails);
+    if (z > 0.6) { ctx.strokeStyle = '#5f6264'; ctx.lineWidth = Math.max(0.15, 0.5 / z); for (const q of P.railFences) if (visibleBB(q.bb, vb)) ctx.stroke(q.p);
+      if (z > 1.5) { ctx.setLineDash([0.12, 2.4]); ctx.lineWidth = 0.45; ctx.lineCap = 'butt'; for (const q of P.railFences) if (visibleBB(q.bb, vb)) ctx.stroke(q.p); ctx.setLineDash([]); ctx.lineCap = 'round'; } }
+    drawBridges();
+    if (view.contours) {
+      ctx.lineCap = 'round'; for (const c of contours) { ctx.strokeStyle = c.major ? 'rgba(200,30,25,.7)' : 'rgba(210,45,35,.42)'; ctx.lineWidth = (c.major ? 1.3 : 0.8) / cam.zoom; ctx.stroke(c.p); }
+    }
+    // Hedges (real and field hedgerows)
+    if (detail) {
+      ctx.strokeStyle = COLOURS.hedge; ctx.lineWidth = 1.6; for (const q of P.hedges) if (visibleBB(q.bb, vb)) ctx.stroke(q.p);
+      if (assets.hedge && fine) {
+        const hw = assets.hedge.width * M_PER_PX.hedge, hh = assets.hedge.height * M_PER_PX.hedge * 1.6;
+        for (const q of P.hedges) { if (!visibleBB(q.bb, vb)) continue; const hd = q.o;
+          for (let i = 1; i < hd.line.length; i++) {
+            const [ax, ay] = hd.line[i - 1], [bx, by] = hd.line[i]; const len = Math.hypot(bx - ax, by - ay), ang = Math.atan2(by - ay, bx - ax);
+            const n = Math.max(1, Math.ceil(len / (hw * 0.8)));
+            for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; ctx.save(); ctx.translate(ax + (bx - ax) * t, ay + (by - ay) * t); ctx.rotate(ang); ctx.drawImage(assets.hedge, -len / n * 0.6, -hh / 2, len / n * 1.2, hh); ctx.restore(); }
+          } }
+      }
+    }
+    // Buildings: paved surround in towns, a height shadow, then the roof in its real-life colour.
+    const vis = []; P.buildings.forEach((q, i) => { if (visibleBB(q.bb, vb)) vis.push(i); });
+    if (fine) { ctx.fillStyle = 'rgba(30,25,20,.22)'; for (const i of vis) { const q = P.buildings[i]; if (q.o.far) continue; const k = Math.min(q.o.levels, 8) * 0.45; ctx.save(); ctx.translate(k, k); ctx.fill(q.p); ctx.restore(); } }
+    for (const i of vis) {
+      const { o: b, p } = P.buildings[i];
+      ctx.fillStyle = b.roof || '#7d7d7a'; ctx.fill(p);
+      if (detail && !b.far) { ctx.strokeStyle = 'rgba(40,35,30,.8)'; ctx.lineWidth = 0.5; ctx.stroke(p); }
+    }
+    // Terraces: the party walls between houses, then doors on the walls (zoomed in).
+    if (z > 0.9) { ctx.strokeStyle = 'rgba(35,30,28,.75)'; ctx.lineWidth = 0.3; for (const i of vis) { const q = P.buildings[i]; if (q.split) ctx.stroke(q.split); } }
+    if (z > 1.5) { ctx.lineCap = 'butt';
+      // windows are not drawn on the map: only on a house you tapped or one your troops are in (see draw)
+      ctx.strokeStyle = COLOURS.door; ctx.lineWidth = 0.7; for (const i of vis) { const q = P.buildings[i]; if (q.door) ctx.stroke(q.door); }
+      ctx.strokeStyle = COLOURS.roller; for (const i of vis) { const q = P.buildings[i]; if (q.roller) ctx.stroke(q.roller); }
+      ctx.lineCap = 'round'; }
+    // Trees on top (canopies overhang): simple round canopies, an edge line when zoomed in.
+    ctx.fillStyle = COLOURS.tree; ctx.strokeStyle = COLOURS.treeEdge; ctx.lineWidth = 0.3;
+    if (z > 0.35) {
+      const blob = new Path2D(), k = fine ? 1 : 1.4;
+      for (const t of treeList) {
+        if (t.x < vb[0] || t.x > vb[2] || t.y < vb[1] || t.y > vb[3]) continue;
+        const rr = t.r * k; blob.moveTo(t.x + rr, t.y); blob.arc(t.x, t.y, rr, 0, 6.2832);
+      }
+      ctx.fill(blob); if (fine) ctx.stroke(blob);
+    }
+    // Off-map: beyond the river and the M6 (mask everything outside the playable boundary), then the river on top.
+    for (const bd of (map.boundary || []).filter(x => x.void !== false)) { ctx.beginPath(); ctx.rect(b.minX - 5000, b.minY - 5000, (b.maxX - b.minX) + 10000, (b.maxY - b.minY) + 10000); bd.poly.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fillStyle = COLOURS.offmap; ctx.fill('evenodd'); }
+    ctx.save(); ctx.beginPath(); ctx.rect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY); ctx.clip();
+    drawMotorways(); drawBridges();   // the M6 is drawn whole, top to bottom of the map, on top of the blank side
+    ctx.restore(); ctx.restore();
+    // No map labels (by request): names show in the hover tooltip only.
+  }
+
+  // Map grid: 1 km squares numbered from the map's south-west corner (like an OS map), finer lines as you zoom in.
+  function drawGrid() {
+    const B0 = map.bounds, G0 = map.grid || { x0: B0.minX, y0: B0.maxY }, B = { minX: G0.x0, maxY: G0.y0 }, z = cam.zoom, W = canvas.clientWidth, H = canvas.clientHeight;
+    const minor = [25, 50, 100, 250, 500, 1000].find(sp => sp * z >= 70) || 1000, major = minor >= 1000 ? 5000 : 1000;
+    const [wx0, wy0] = screenToWorld(0, 0), [wx1, wy1] = screenToWorld(W, H);
+    const x0 = Math.max(B0.minX, wx0), x1 = Math.min(B0.maxX, wx1), y0 = Math.max(B0.minY, wy0), y1 = Math.min(B0.maxY, wy1);   // B = grid origin (full map's south-west corner)
+    if (x0 >= x1 || y0 >= y1) return;
+    ctx.save(); ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    const lines = (isMajor) => { ctx.beginPath();
+      for (let gx = Math.ceil((x0 - B.minX) / minor) * minor; B.minX + gx <= x1; gx += minor) { if ((Math.abs(gx % major) < 1e-6) !== isMajor) continue; const sx = Math.round(worldToScreen(B.minX + gx, 0)[0]) + 0.5; ctx.moveTo(sx, worldToScreen(0, y0)[1]); ctx.lineTo(sx, worldToScreen(0, y1)[1]); }
+      for (let gy = Math.ceil((B.maxY - y1) / minor) * minor; B.maxY - gy >= y0; gy += minor) { if ((Math.abs(gy % major) < 1e-6) !== isMajor) continue; const sy = Math.round(worldToScreen(0, B.maxY - gy)[1]) + 0.5; ctx.moveTo(worldToScreen(x0, 0)[0], sy); ctx.lineTo(worldToScreen(x1, 0)[0], sy); }
+      ctx.stroke(); };
+    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(25,35,50,.16)'; lines(false);
+    ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(25,35,50,.38)'; lines(true);
+    // Grid numbers along the left and bottom of the screen: km east and north of the map's south-west corner.
+    const fmt = m => minor >= 1000 ? String(Math.round(m / 1000)).padStart(2, '0') : (m / 1000).toFixed(minor % 100 === 0 ? 1 : minor % 50 === 0 ? 2 : 3) + (Math.abs(m % 1000) < 1e-6 ? ' km' : '');
+    ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+    const tag = (text, x, y, align) => { ctx.textAlign = align; const w = ctx.measureText(text).width + 6; ctx.fillStyle = 'rgba(245,243,235,.85)'; ctx.fillRect(align === 'center' ? x - w / 2 : x, y - 8, w, 16); ctx.fillStyle = '#26303a'; ctx.fillText(text, align === 'center' ? x : x + 3, y); };
+    const by = Math.min(H - 60, worldToScreen(0, y1)[1] - 12), lx = Math.max(4, worldToScreen(x0, 0)[0] + 4);
+    for (let gx = Math.ceil((x0 - B.minX) / minor) * minor; B.minX + gx <= x1; gx += minor) tag(fmt(gx), worldToScreen(B.minX + gx, 0)[0], by, 'center');
+    for (let gy = Math.ceil((B.maxY - y1) / minor) * minor; B.maxY - gy >= y0; gy += minor) { const sy = worldToScreen(0, B.maxY - gy)[1]; if (sy > 60 && sy < by - 18) tag(fmt(gy), lx, sy, 'left'); }
+    ctx.restore();
+  }
+
+  // The map itself is drawn into a cached picture and only redrawn when the camera moves; units, shots and
+  // highlights are drawn on top every frame. (Redrawing 20,000 buildings 60 times a second would not keep up.)
+  function draw(state, view) {
+    const { selected, visible, hoverBuilding, box, team, seenDead } = view;
+    const key = [cam.x.toFixed(2), cam.y.toFixed(2), cam.zoom.toFixed(4), canvas.width, canvas.height, !!view.contours].join();
+    if (key !== worldKey || !worldCanvas) {
+      if (!worldCanvas) worldCanvas = document.createElement('canvas');
+      if (worldCanvas.width !== canvas.width || worldCanvas.height !== canvas.height) { worldCanvas.width = canvas.width; worldCanvas.height = canvas.height; }
+      ctx = worldCanvas.getContext('2d'); drawWorld(view); ctx = mainCtx; worldKey = key;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.drawImage(worldCanvas, 0, 0);
+    const sc = cam.zoom * devicePixelRatio;
+    ctx.setTransform(sc, 0, 0, sc, (-cam.x * cam.zoom + canvas.clientWidth / 2) * devicePixelRatio, (-cam.y * cam.zoom + canvas.clientHeight / 2) * devicePixelRatio);
+    // Highlights: building under the cursor, and buildings holding a selected soldier.
+    const occupied = new Set(state.units.filter(u => selected.has(u.id) && u.alive && u.building != null).map(u => u.building));
+    for (const i of occupied) { const q = P.buildings[i]; if (!q) continue; ctx.fillStyle = 'rgba(240,230,205,.8)'; ctx.fill(q.p); ctx.strokeStyle = '#2a5cb8'; ctx.lineWidth = 1.6 / cam.zoom * 2; ctx.stroke(q.p); }
+    if (view.house != null && P.buildings[view.house]) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.min(0.4, 2.4 / cam.zoom); ctx.stroke(P.buildings[view.house].p); }
+    // Windows (and doors) only on the house you tapped and the buildings your own troops are in.
+    const showWin = new Set(state.units.filter(u => u.team === team && u.alive && u.building != null).map(u => u.building));
+    if (view.house != null) showWin.add(view.house);
+    if (cam.zoom > 0.9 && showWin.size) { ctx.lineCap = 'butt';
+      for (const i of showWin) { const q = P.buildings[i]; if (!q) continue;
+        if (q.win) { ctx.strokeStyle = COLOURS.window; ctx.lineWidth = 0.6; ctx.stroke(q.win); }
+        if (q.door) { ctx.strokeStyle = COLOURS.door; ctx.lineWidth = 0.8; ctx.stroke(q.door); }
+        if (q.roller) { ctx.strokeStyle = COLOURS.roller; ctx.lineWidth = 0.8; ctx.stroke(q.roller); } }
+      ctx.lineCap = 'round'; }
+    if (hoverBuilding != null && P.buildings[hoverBuilding]) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 1.6 / cam.zoom * 2; ctx.stroke(P.buildings[hoverBuilding].p); }
+    drawCraters(state.craters || []);
+    drawBases(state, team); drawCrates(state.crates || []);
+    if (view.grid) drawGrid();
+    // Shots.
+    for (const e of state.effects) {
+      if (e.kind === 'toss') continue;   // drawn with the smoke, further down
+      if (e.kind === 'cannon') { const t = 1 - e.ttl / 0.3; ctx.fillStyle = `rgba(255,230,140,${0.9 * (1 - t)})`; ctx.beginPath(); ctx.arc(e.ax, e.ay, 1.5 + t * 3, 0, 7); ctx.fill();   // muzzle flash and the round's track
+        ctx.strokeStyle = `rgba(255,220,120,${0.8 * (1 - t)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); continue; }
+      if (e.kind === 'blast') { if (e.ttl > e.show) continue; const t = 1 - e.ttl / e.show, sc = e.scale || (e.big ? 2 : 1), r = (1.5 + t * 6) * sc;   // grenade burst (a tank round: twice the size, a 105 mm shell: three times)
+        if (sc >= 3) { const g = ctx.createRadialGradient(e.ax, e.ay, 0, e.ax, e.ay, r * 1.5), dust = e.water ? '220,235,245' : '120,105,85';   // a shell: dust (or spray) thrown up round the flash
+          g.addColorStop(0, `rgba(${dust},${0.7 * (1 - t)})`); g.addColorStop(1, `rgba(${dust},0)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(e.ax, e.ay, r * 1.5, 0, 7); ctx.fill(); }
+        ctx.fillStyle = e.water ? `rgba(235,245,255,${0.85 * (1 - t)})` : `rgba(255,${Math.round(200 - t * 120)},60,${0.85 * (1 - t) * (sc >= 3 ? Math.max(0, 1 - t * 2) : 1)})`; ctx.beginPath(); ctx.arc(e.ax, e.ay, sc >= 3 ? r * 0.6 : r, 0, 7); ctx.fill();
+        ctx.strokeStyle = `rgba(60,50,40,${0.6 * (1 - t)})`; ctx.lineWidth = 0.6; ctx.stroke(); continue; }
+      if (e.kind === 'howitzer') { const t = 1 - e.ttl / 0.6, d = e.dir || 0, k = e.scale || 1;   // the gun firing: muzzle flash and a puff of smoke (a mortar: up, smaller)
+        ctx.fillStyle = `rgba(255,225,130,${Math.max(0, 0.95 - t * 3)})`; ctx.beginPath(); ctx.arc(e.ax + Math.cos(d) * 1.5 * k, e.ay + Math.sin(d) * 1.5 * k, 2.2 * k, 0, 7); ctx.fill();
+        ctx.fillStyle = `rgba(200,200,195,${0.6 * (1 - t)})`; ctx.beginPath(); ctx.arc(e.ax + Math.cos(d) * (2 + t * 5) * k, e.ay + Math.sin(d) * (2 + t * 5) * k, (2 + t * 4) * k, 0, 7); ctx.fill(); continue; }
+      if (e.kind === 'launch') { ctx.setLineDash([1, 1.5]); ctx.strokeStyle = 'rgba(255,240,200,.7)'; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); ctx.setLineDash([]); continue; }
+      ctx.strokeStyle = e.team === 'blue' ? 'rgba(255,240,120,.9)' : 'rgba(255,120,80,.9)'; ctx.lineWidth = 0.4;
+      ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke();
+    }
+    // Orders for selected units.
+    ctx.setLineDash([2, 2]); ctx.strokeStyle = 'rgba(42,92,184,.8)'; ctx.lineWidth = 0.5;
+    for (const u of state.units) if (selected.has(u.id) && u.path.length && u.kind !== 'tank') { ctx.beginPath(); ctx.moveTo(u.x, u.y); for (const [x, y] of u.path) ctx.lineTo(x, y); ctx.stroke(); }
+    ctx.setLineDash([]);
+    // View zones of teams that have finished moving (each man's 120 degree arc, cut short by what blocks his view).
+    for (const c of view.cones || []) { ctx.fillStyle = c.sel ? 'rgba(255,248,200,.16)' : 'rgba(255,248,200,.08)'; ctx.beginPath(); c.poly.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill();
+      if (c.sel) { ctx.strokeStyle = 'rgba(255,240,170,.35)'; ctx.lineWidth = 1 / cam.zoom; ctx.stroke(); } }
+    // Focus areas: watch (ambush) in blue, suppress in red, with a line from the team.
+    // While placing smoke: how far each man with a smoke grenade can throw.
+    if ((view.throwRings || []).length) { const k = 1 / cam.zoom; ctx.strokeStyle = 'rgba(90,90,90,.55)'; ctx.lineWidth = 1.2 * k; ctx.setLineDash([3 * k, 3 * k]);
+      for (const [x, y, rr] of view.throwRings) { ctx.beginPath(); ctx.arc(x, y, rr || view.smokeR, 0, 7); ctx.stroke(); } ctx.setLineDash([]); }
+    for (const f of view.focus || []) { const k = 1 / cam.zoom, col = f.bad ? '210,40,30' : f.mode === 'fire' ? '225,115,20' : f.mode === 'supply' ? '130,95,40' : f.mode === 'smoke' ? '95,95,95' : f.mode === 'suppress' ? '200,50,30' : '40,110,210';
+      ctx.fillStyle = `rgba(${col},${f.sel ? 0.18 : 0.08})`; ctx.strokeStyle = `rgba(${col},${f.sel ? 0.9 : 0.5})`; ctx.lineWidth = 2 * k; ctx.setLineDash([6 * k, 4 * k]);
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill(); ctx.stroke();
+      if (f.mode === 'fire' && f.spread > f.r + 1) { ctx.fillStyle = `rgba(${col},${f.sel ? 0.07 : 0.04})`; ctx.lineWidth = 1.2 * k; ctx.setLineDash([3 * k, 5 * k]); ctx.beginPath(); ctx.arc(f.x, f.y, f.spread, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([6 * k, 4 * k]); ctx.lineWidth = 2 * k; }   // where rounds may fall with nobody watching
+      if (f.c) { ctx.lineWidth = 1.2 * k; ctx.beginPath(); ctx.moveTo(f.c[0], f.c[1]); ctx.lineTo(f.x, f.y); ctx.stroke(); }
+      ctx.setLineDash([]);
+      ctx.fillStyle = `rgba(${col},1)`; ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(f.mode === 'supply' ? (f.bad ? `TOO FAR FROM A GUN` : `DROP CRATE (${f.ammo === 'smoke' ? 'SMOKE' : 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `FIRE MISSION · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
+      if (f.mode === 'fire' && !f.bad) { ctx.font = `bold ${10 * k}px system-ui`; ctx.fillText(f.spotter ? `OBSERVED: ${f.spotter}` : 'NO SPOTTER: wide spread (outer ring)', f.x, f.y - 14 * k);
+        if (f.danger) ctx.fillText('DANGER CLOSE: own troops near', f.x, f.y + 14 * k); } }
+    // The tank's route: a line of dots (drag one to bend the route), bigger dots for the player's own route points; red if impossible.
+    for (const rt of view.routes || []) { const k = 1 / cam.zoom, col = rt.bad ? '210,40,30' : '40,100,200';
+      for (const [x, y] of rt.dots) { ctx.fillStyle = `rgba(${col},.9)`; ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.2 * k; ctx.beginPath(); ctx.arc(x, y, 3.5 * k, 0, 7); ctx.fill(); ctx.stroke(); }
+      for (const [x, y] of rt.via) { ctx.fillStyle = '#fff'; ctx.strokeStyle = `rgba(${col},1)`; ctx.lineWidth = 2.5 * k; ctx.beginPath(); ctx.arc(x, y, 7 * k, 0, 7); ctx.fill(); ctx.stroke(); } }
+    // Placement markers (Firefight-style): a blue band through the formation, the buildings it puts men into,
+    // each man's place, end handles (drag to stretch / swing), a middle handle (drag to move) and a facing arrow.
+    for (const m of view.marks || []) {
+      const k = 1 / cam.zoom, fx = Math.cos(m.facing), fy = Math.sin(m.facing), a = m.active ? 1 : 0.75;
+      ctx.fillStyle = `rgba(70,140,230,${0.42 * a})`; ctx.strokeStyle = `rgba(40,100,200,${0.9 * a})`; ctx.lineWidth = 1.5 * k;
+      for (const bi of m.buildings || []) { const poly = map.buildings[bi].poly; ctx.beginPath(); poly.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      if (m.tank) {   // a tank's marker: its outline where it will stop, a middle handle and the facing arrow (red when impossible)
+        const [tx, ty] = m.targets[0], hl = (m.vlen || TANK_LEN) / 2, hw = (m.vwid || TANK_WID) / 2;
+        ctx.save(); ctx.translate(tx, ty); ctx.rotate(m.facing); ctx.fillStyle = m.bad ? `rgba(220,70,60,${0.35 * a})` : `rgba(70,140,230,${0.3 * a})`; ctx.strokeStyle = m.bad ? `rgba(190,30,25,${0.9 * a})` : `rgba(40,100,200,${0.9 * a})`; ctx.lineWidth = 1.5 * k;
+        ctx.fillRect(-hl, -hw, 2 * hl, 2 * hw); ctx.strokeRect(-hl, -hw, 2 * hl, 2 * hw); ctx.restore();
+      } else {
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = `rgba(70,140,235,${0.38 * a})`; ctx.lineWidth = Math.max(2.6, Math.min(m.spacing * 1.1, 6), 16 * k);
+      ctx.beginPath(); ctx.moveTo(...m.ends[1]); if (m.formation === 'arrow' || m.formation === 'double') m.band.forEach(p => ctx.lineTo(...p)); ctx.lineTo(...m.ends[0]); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = k; ctx.setLineDash([3 * k, 3 * k]);
+      m.targets.forEach(([tx, ty], i) => { const [sx, sy] = m.slots[i]; if (Math.hypot(tx - sx, ty - sy) > 0.5) { ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(tx, ty); ctx.stroke(); } });
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#ffd23a'; ctx.fillStyle = 'rgba(255,210,58,.4)'; ctx.lineWidth = 1.5 * k;
+      for (const [x, y] of m.targets) { ctx.beginPath(); ctx.arc(x, y, Math.max(0.7, 4 * k), 0, 7); ctx.fill(); ctx.stroke(); }
+      }
+      // handles
+      const hr = 8 * k, HC = m.bad ? '190,30,25' : '40,100,200';
+      for (const [ex, ey] of m.ends) { ctx.fillStyle = `rgba(${HC},.85)`; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.arc(ex, ey, hr, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(ex, ey, hr * 0.5, 0.6, 5.2); ctx.stroke();                    // a turn-and-stretch symbol
+        const tx = ex + Math.cos(5.2) * hr * 0.5, ty = ey + Math.sin(5.2) * hr * 0.5; ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.moveTo(tx + hr * 0.38, ty + hr * 0.05); ctx.lineTo(tx - hr * 0.1, ty - hr * 0.35); ctx.lineTo(tx - hr * 0.12, ty + hr * 0.3); ctx.closePath(); ctx.fill(); }
+      ctx.fillStyle = `rgba(${HC},.95)`; ctx.beginPath(); ctx.arc(m.x, m.y, hr * 0.8, 0, 7); ctx.fill(); ctx.stroke();
+      const [axx, ayy] = m.arrow, L = hr * 1.6;
+      ctx.strokeStyle = `rgba(${HC},.9)`; ctx.lineWidth = 4 * k; ctx.beginPath(); ctx.moveTo(m.x + fx * hr, m.y + fy * hr); ctx.lineTo(axx - fx * L * 0.5, ayy - fy * L * 0.5); ctx.stroke();
+      ctx.fillStyle = `rgba(${HC},.95)`; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * k;
+      ctx.beginPath(); ctx.moveTo(axx + fx * L, ayy + fy * L); ctx.lineTo(axx - fy * L * 0.8 - fx * L * 0.4, ayy + fx * L * 0.8 - fy * L * 0.4); ctx.lineTo(axx + fy * L * 0.8 - fx * L * 0.4, ayy - fx * L * 0.8 - fy * L * 0.4); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    // Units: simple counters (a disc in the team colour, a tick showing which way the soldier faces).
+    const r = Math.max(0.9, 6 / cam.zoom);
+    for (const u of state.units) {
+      if (u.team !== team && !visible.has(u.id) && !(seenDead && seenDead.has(u.id))) continue;
+      const sel = selected.has(u.id);
+      if (u.kind === 'tank') { drawTank(u, sel); continue; }
+      if (u.kind === 'gun') { drawGun(u, sel); continue; }
+      if (u.kind === 'truck') { drawTruck(u, sel); continue; }
+      if (u.mounted) continue;   // riding in the Humvee
+      ctx.globalAlpha = u.alive ? 1 : 0.6;
+      ctx.fillStyle = u.alive ? COLOURS[u.team] : '#6b6b6b'; ctx.strokeStyle = sel ? '#ffd23a' : '#f4f2ea'; ctx.lineWidth = sel ? r * 0.4 : r * 0.25;
+      ctx.beginPath(); if (u.building != null) ctx.rect(u.x - r, u.y - r, 2 * r, 2 * r); else ctx.arc(u.x, u.y, r, 0, 7); ctx.fill(); ctx.stroke();
+      if (u.alive) { const f = u.facing || 0; ctx.strokeStyle = '#f4f2ea'; ctx.lineWidth = r * 0.28; ctx.beginPath(); ctx.moveTo(u.x + Math.cos(f) * r * 0.75, u.y + Math.sin(f) * r * 0.75); ctx.lineTo(u.x + Math.cos(f) * r * 1.6, u.y + Math.sin(f) * r * 1.6); ctx.stroke(); }
+      else { ctx.strokeStyle = '#111'; ctx.lineWidth = r * 0.3; ctx.beginPath(); ctx.moveTo(u.x - r * 0.6, u.y - r * 0.6); ctx.lineTo(u.x + r * 0.6, u.y + r * 0.6); ctx.moveTo(u.x + r * 0.6, u.y - r * 0.6); ctx.lineTo(u.x - r * 0.6, u.y + r * 0.6); ctx.stroke(); }
+      if (u.building == null && u.alive && (u.fireteam || u.tag) && r * cam.zoom >= 5) { ctx.fillStyle = '#fff'; ctx.font = `bold ${r * 1.05}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(u.fireteam || u.tag, u.x, u.y + r * 0.06); }
+      if (u.building != null && u.alive) { ctx.fillStyle = '#fff'; ctx.font = `bold ${r * 1.2}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(u.stairsLeft > 0 ? '↕' : String(u.floor), u.x, u.y + r * 0.08); }
+      if (u.alive && (u.hp < 100 || u.sup > 10)) { // health (green) and suppression (orange) bars
+        const bw = 2.4 * r, by = u.y - r * 1.9;
+        ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, r * 0.35); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, r * 0.35);
+        if (u.sup > 10) { ctx.fillStyle = '#442'; ctx.fillRect(u.x - bw / 2, by - r * 0.5, bw, r * 0.3); ctx.fillStyle = u.sup >= 65 ? '#e0662a' : '#e8b03a'; ctx.fillRect(u.x - bw / 2, by - r * 0.5, bw * u.sup / 100, r * 0.3); }
+      }
+      if (u.alive && u.broken) { ctx.fillStyle = '#fff'; ctx.font = `bold ${r * 1.6}px system-ui`; ctx.textAlign = 'center'; ctx.fillText('!', u.x + r * 1.5, u.y - r); }
+      ctx.globalAlpha = 1;
+    }
+    // Smoke clouds: soft grey puffs over everything under them (they hide what is inside).
+    for (const k of view.smoke || []) {
+      const a = 0.72 * Math.min(1, k.d * 1.3);
+      for (let j = 0; j < 7; j++) { const ang = j * 1.0472 + k.x * 0.37, off = j ? k.r * 0.5 : 0, px = k.x + Math.cos(ang) * off, py = k.y + Math.sin(ang) * off, pr = k.r * (j ? 0.78 : 0.9);
+        const g = ctx.createRadialGradient(px, py, 0, px, py, pr); g.addColorStop(0, `rgba(222,224,222,${a})`); g.addColorStop(0.6, `rgba(205,208,205,${a * 0.75})`); g.addColorStop(1, 'rgba(200,203,200,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, pr, 0, 7); ctx.fill(); } }
+    for (const e of state.effects) if (e.kind === 'toss') {   // a smoke grenade in the air
+      const T0 = Math.hypot(e.bx - e.ax, e.by - e.ay) / 18 + 0.5, t = Math.max(0, Math.min(1, 1 - e.ttl / T0)), lift = Math.sin(t * Math.PI) * Math.min(8, T0 * 3);
+      ctx.fillStyle = '#5d6b55'; ctx.strokeStyle = '#eee'; ctx.lineWidth = 0.3; ctx.beginPath(); ctx.arc(e.ax + (e.bx - e.ax) * t, e.ay + (e.by - e.ay) * t - lift, 0.7 + lift * 0.06, 0, 7); ctx.fill(); ctx.stroke(); }
+    // Team pins when zoomed out: a map pin with a soldier, 'Infantry', and the squad / team.
+    if ((view.pins || []).length) {
+      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+      for (const p of view.pins) { const [wx, wy] = worldToScreen(p.x, p.y), sx = p.sx ?? wx, sy = p.sy ?? wy, py = sy - 30;   // the pin's point is at (sx, sy), on the troops
+        if (Math.hypot(sx - wx, sy - wy) > 3) { ctx.strokeStyle = '#1d4f8a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(wx, wy); ctx.stroke(); }   // a lifted pin: a stem down to its team
+        ctx.fillStyle = '#1d4f8a'; ctx.beginPath(); ctx.arc(wx, wy, 2.5, 0, 7); ctx.fill();
+        ctx.fillStyle = p.sel ? '#ffd23a' : '#4d9be6'; ctx.strokeStyle = '#1d4f8a'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(sx, py, 13, Math.PI * 0.8, Math.PI * 2.2); ctx.lineTo(sx, sy); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#163a66';
+        if (p.kind === 'tank') { ctx.fillRect(sx - 7, py - 2, 14, 7); ctx.beginPath(); ctx.arc(sx, py - 2, 4, Math.PI, 0); ctx.fill(); ctx.fillRect(sx, py - 5, 9, 2); }   // a tank: hull, turret, gun
+        else if (p.kind === 'truck') { ctx.fillRect(sx - 9, py - 4, 12, 8); ctx.fillRect(sx + 4, py - 2, 5, 6); ctx.beginPath(); ctx.arc(sx - 5, py + 5, 2, 0, 7); ctx.arc(sx + 5, py + 5, 2, 0, 7); ctx.fill(); }   // a lorry
+        else if (p.kind === 'gun') { ctx.beginPath(); ctx.arc(sx - 3, py + 3, 3.5, 0, 7); ctx.fill(); ctx.save(); ctx.translate(sx - 3, py + 1); ctx.rotate(-0.55); ctx.fillRect(0, -1.3, 12, 2.6); ctx.restore(); ctx.fillRect(sx - 9, py + 3, 8, 2); }   // a howitzer: wheel, raised barrel, trail
+        else if (p.kind === 'mortar') { ctx.save(); ctx.translate(sx, py + 4); ctx.rotate(-0.9); ctx.fillRect(0, -2, 13, 4); ctx.restore(); ctx.fillRect(sx - 7, py + 4, 11, 2.5); ctx.fillRect(sx + 2, py - 2, 1.6, 8); }   // a mortar: tube, base plate, bipod
+        else if (p.kind === 'medic') { ctx.fillStyle = '#fff'; ctx.fillRect(sx - 8, py - 8, 16, 16); ctx.fillStyle = '#c0282d'; ctx.fillRect(sx - 2.5, py - 6.5, 5, 13); ctx.fillRect(sx - 6.5, py - 2.5, 13, 5); }   // a red cross
+        else { ctx.beginPath(); ctx.arc(sx, py - 6, 3, 0, 7); ctx.fill(); ctx.fillRect(sx - 2.5, py - 3, 5, 8); ctx.fillRect(sx - 8, py - 1, 9, 2); }   // a soldier: head, body, rifle
+        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.fillStyle = '#1d4f8a';
+        ctx.font = '12px system-ui'; ctx.strokeText(p.label, sx, py - 14); ctx.fillText(p.label, sx, py - 14);
+        ctx.font = 'bold 13px system-ui'; ctx.strokeText(p.title, sx, py - 28); ctx.fillText(p.title, sx, py - 28); }
+    }
+    // Selection box (screen space).
+    if (box) {
+      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+      ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 1; ctx.fillStyle = 'rgba(255,210,58,.12)';
+      ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0); ctx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+    }
+  }
+  // A tank: the Abrams sprite (hull turned to its heading, turret to where the gun points) on a team-coloured
+  // outline; when zoomed far out, a plain counter with the armour symbol instead.
+  function drawTank(u, sel) {
+    const V = assets.vehicles && assets.vehicles.abrams, px = TANK_LEN * cam.zoom, col = u.alive ? COLOURS[u.team] : '#6b6b6b';
+    ctx.globalAlpha = u.alive ? 1 : 0.7;
+    if (px < 16) {   // counter: a rectangle with an oval track symbol
+      const w = 9 / cam.zoom, h = 6 / cam.zoom; ctx.fillStyle = col; ctx.strokeStyle = sel ? '#ffd23a' : '#f4f2ea'; ctx.lineWidth = (sel ? 2 : 1.2) / cam.zoom;
+      ctx.fillRect(u.x - w, u.y - h, 2 * w, 2 * h); ctx.strokeRect(u.x - w, u.y - h, 2 * w, 2 * h);
+      ctx.strokeStyle = '#f4f2ea'; ctx.beginPath(); ctx.ellipse(u.x, u.y, w * 0.65, h * 0.5, 0, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; return;
+    }
+    ctx.save(); ctx.translate(u.x, u.y); ctx.rotate(u.facing + Math.PI / 2);
+    ctx.fillStyle = col; ctx.globalAlpha *= 0.55; ctx.fillRect(-TANK_WID / 2 - 0.4, -TANK_LEN / 2 - 0.4, TANK_WID + 0.8, TANK_LEN + 0.8); ctx.globalAlpha = u.alive ? 1 : 0.7;
+    if (sel) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = Math.max(0.3, 2 / cam.zoom); ctx.strokeRect(-TANK_WID / 2 - 0.6, -TANK_LEN / 2 - 0.6, TANK_WID + 1.2, TANK_LEN + 1.2); }
+    if (V) {
+      const s = TANK_LEN / 129;   // the hull is 129 px long in the sprite; the turret ring sits 8 px forward of the picture's centre
+      ctx.drawImage(V.hull, -51 * s, -130 * s, 102 * s, 260 * s);
+      ctx.translate(0, -8 * s); ctx.rotate((u.turret ?? u.facing) - u.facing); ctx.drawImage(V.turret, -50 * s, -122 * s, 102 * s, 260 * s);
+    } else {
+      ctx.fillStyle = '#56603f'; ctx.fillRect(-TANK_WID / 2, -TANK_LEN / 2, TANK_WID, TANK_LEN);
+      ctx.rotate((u.turret ?? u.facing) - u.facing); ctx.fillStyle = '#47512f'; ctx.beginPath(); ctx.arc(0, 0, 1.6, 0, 7); ctx.fill(); ctx.fillRect(-0.15, -6, 0.3, 5);
+    }
+    ctx.restore();
+    if (!u.alive) { ctx.strokeStyle = '#111'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(u.x - 2, u.y - 2); ctx.lineTo(u.x + 2, u.y + 2); ctx.moveTo(u.x + 2, u.y - 2); ctx.lineTo(u.x - 2, u.y + 2); ctx.stroke(); }
+    else if (u.hp < 100) { const bw = 6, by = u.y - TANK_LEN / 2 - 2; ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, 0.6); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, 0.6); }
+    ctx.globalAlpha = 1;
+  }
+  // Gun 1: the Humvee with the M119 hitched behind it (barrel folded back over the trail), or, once set up, the gun
+  // unhitched on its trail with the barrel pointing where it is laid and the Humvee parked alongside.
+  function drawGun(u, sel) {
+    if (u.carried) {   // a light / medium mortar: nothing to draw while the gunner carries it; set up: base plate and tube
+      if (u.deploy === 'carried' && u.alive) return;
+      const z = cam.zoom, d = u.turret ?? u.facing ?? 0; ctx.globalAlpha = u.alive ? 1 : 0.6;
+      if (z < 1.2) { ctx.fillStyle = '#3d3e2e'; ctx.beginPath(); ctx.arc(u.x, u.y, 2.2 / z * 1.5, 0, 7); ctx.fill(); ctx.globalAlpha = 1; return; }
+      ctx.fillStyle = '#3d3e2e'; ctx.beginPath(); ctx.arc(u.x, u.y, 0.45, 0, 7); ctx.fill();
+      ctx.strokeStyle = sel ? '#ffd23a' : '#2c2d22'; ctx.lineWidth = 0.18; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(u.x, u.y); ctx.lineTo(u.x + Math.cos(d) * 1.1, u.y + Math.sin(d) * 1.1); ctx.stroke();
+      ctx.globalAlpha = 1; return; }
+    const col = u.alive ? COLOURS[u.team] : '#6b6b6b', z = cam.zoom, f = u.facing || 0;
+    ctx.globalAlpha = u.alive ? 1 : 0.7;
+    if (HUMVEE_LEN * z < 12) {   // counter: a rectangle with the artillery dot
+      const w = 9 / z, h = 6 / z; ctx.fillStyle = col; ctx.strokeStyle = sel ? '#ffd23a' : '#f4f2ea'; ctx.lineWidth = (sel ? 2 : 1.2) / z;
+      ctx.fillRect(u.x - w, u.y - h, 2 * w, 2 * h); ctx.strokeRect(u.x - w, u.y - h, 2 * w, 2 * h);
+      ctx.fillStyle = '#f4f2ea'; ctx.beginPath(); ctx.arc(u.x, u.y, h * 0.4, 0, 7); ctx.fill(); ctx.globalAlpha = 1; return; }
+    const humvee = (x, y, a) => { ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+      ctx.fillStyle = col; ctx.globalAlpha *= 0.5; ctx.fillRect(-HUMVEE_LEN / 2 - 0.3, -HUMVEE_WID / 2 - 0.3, HUMVEE_LEN + 0.6, HUMVEE_WID + 0.6); ctx.globalAlpha = u.alive ? 1 : 0.7;
+      if (sel) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = Math.max(0.2, 2 / z); ctx.strokeRect(-HUMVEE_LEN / 2 - 0.5, -HUMVEE_WID / 2 - 0.5, HUMVEE_LEN + 1, HUMVEE_WID + 1); }
+      ctx.fillStyle = '#6e6a4c'; ctx.fillRect(-HUMVEE_LEN / 2, -HUMVEE_WID / 2, HUMVEE_LEN, HUMVEE_WID);                   // body
+      ctx.fillStyle = '#5b5840'; ctx.fillRect(HUMVEE_LEN / 2 - 1.6, -HUMVEE_WID / 2 + 0.15, 1.5, HUMVEE_WID - 0.3);        // bonnet
+      ctx.fillStyle = '#2f3a40'; ctx.fillRect(HUMVEE_LEN / 2 - 2.0, -HUMVEE_WID / 2 + 0.2, 0.35, HUMVEE_WID - 0.4);        // windscreen
+      ctx.fillStyle = '#625e44'; ctx.fillRect(-HUMVEE_LEN / 2 + 0.2, -HUMVEE_WID / 2 + 0.25, 2.3, HUMVEE_WID - 0.5);       // cargo bed
+      ctx.fillStyle = '#222'; for (const [wx, wy] of [[1.6, -1.15], [1.6, 1.15], [-1.5, -1.15], [-1.5, 1.15]]) ctx.fillRect(wx - 0.45, wy - 0.15, 0.9, 0.3);
+      ctx.restore(); };
+    const gun = (x, y, a, towed) => { ctx.save(); ctx.translate(x, y); ctx.rotate(a);   // a points along the barrel
+      ctx.strokeStyle = '#4b4c38'; ctx.lineCap = 'butt';
+      if (towed) { ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(3.4, 0); ctx.stroke(); }          // trail to the Humvee's hitch
+      else { ctx.lineWidth = 0.55; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-3.4, 0); ctx.stroke(); ctx.fillStyle = '#3d3e2e'; ctx.fillRect(-3.8, -0.45, 0.5, 0.9); }   // trail spread behind, spade
+      ctx.fillStyle = '#222'; ctx.fillRect(-0.45, -1.0, 0.9, 0.3); ctx.fillRect(-0.45, 0.7, 0.9, 0.3);                     // wheels
+      ctx.fillStyle = '#585a42'; ctx.fillRect(-0.6, -0.7, 1.3, 1.4);                                                         // cradle / shield
+      ctx.lineWidth = 0.28; ctx.strokeStyle = '#3f4130'; ctx.beginPath(); ctx.moveTo(0.2, 0); ctx.lineTo(towed ? 2.9 : 3.6, 0); ctx.stroke();   // barrel
+      ctx.restore(); ctx.lineCap = 'round'; };
+    const back = GUN_LEN / 2 + HUMVEE_LEN / 2 + 0.6, gx = u.x - Math.cos(f) * back, gy = u.y - Math.sin(f) * back;
+    if (u.deploy === 'ready' || u.deploy === 'emplacing' && u.deployT > 4) {
+      const side = 4.5, hx = u.x - Math.sin(f) * side + Math.cos(f) * 1.5, hy = u.y + Math.cos(f) * side + Math.sin(f) * 1.5;   // pulled forward and to one side
+      gun(gx, gy, u.turret ?? f, false); humvee(hx, hy, f);
+    } else { gun(gx + Math.cos(f) * 0.0, gy, f, true); humvee(u.x, u.y, f); }
+    if (!u.alive) { ctx.strokeStyle = '#111'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(u.x - 1.6, u.y - 1.6); ctx.lineTo(u.x + 1.6, u.y + 1.6); ctx.moveTo(u.x + 1.6, u.y - 1.6); ctx.lineTo(u.x - 1.6, u.y + 1.6); ctx.stroke(); }
+    else if (u.hp < 100 || u.sup > 10) { const bw = 5, by = u.y - 3.2; ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, 0.5); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, 0.5);
+      if (u.sup > 10) { ctx.fillStyle = u.sup >= 65 ? '#e0662a' : '#e8b03a'; ctx.fillRect(u.x - bw / 2, by - 0.7, bw * u.sup / 100, 0.4); } }
+    ctx.globalAlpha = 1;
+  }
+  // A supply truck (M1083 FMTV): cab at the front, cargo bed behind, with the pallet on it when loaded.
+  function drawTruck(u, sel) {
+    const col = u.alive ? COLOURS[u.team] : '#6b6b6b', z = cam.zoom, L = 7, W = 2.5;
+    ctx.globalAlpha = u.alive ? 1 : 0.7;
+    if (L * z < 14) { const w = 9 / z, h = 6 / z; ctx.fillStyle = col; ctx.strokeStyle = sel ? '#ffd23a' : '#f4f2ea'; ctx.lineWidth = (sel ? 2 : 1.2) / z;
+      ctx.fillRect(u.x - w, u.y - h, 2 * w, 2 * h); ctx.strokeRect(u.x - w, u.y - h, 2 * w, 2 * h); ctx.fillStyle = '#f4f2ea'; ctx.fillRect(u.x - w * 0.6, u.y - h * 0.2, w * 1.2, h * 0.4); ctx.globalAlpha = 1; return; }
+    ctx.save(); ctx.translate(u.x, u.y); ctx.rotate(u.facing || 0);
+    ctx.fillStyle = col; ctx.globalAlpha *= 0.5; ctx.fillRect(-L / 2 - 0.3, -W / 2 - 0.3, L + 0.6, W + 0.6); ctx.globalAlpha = u.alive ? 1 : 0.7;
+    if (sel) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = Math.max(0.2, 2 / z); ctx.strokeRect(-L / 2 - 0.5, -W / 2 - 0.5, L + 1, W + 1); }
+    ctx.fillStyle = '#5f6247'; ctx.fillRect(L / 2 - 2.2, -W / 2, 2.2, W);                     // cab
+    ctx.fillStyle = '#2f3a40'; ctx.fillRect(L / 2 - 1.0, -W / 2 + 0.2, 0.3, W - 0.4);          // windscreen
+    ctx.fillStyle = '#6e6a4c'; ctx.fillRect(-L / 2, -W / 2, L - 2.4, W);                       // cargo bed
+    ctx.strokeStyle = '#55523b'; ctx.lineWidth = 0.08; for (let k = 1; k < 5; k++) { ctx.beginPath(); ctx.moveTo(-L / 2 + k * 0.92, -W / 2); ctx.lineTo(-L / 2 + k * 0.92, W / 2); ctx.stroke(); }
+    if (u.load && u.load.n > 0) crateShape(-L / 2 + 2.3, 0, u.load.ammo, 0);
+    ctx.restore();
+    if (!u.alive) { ctx.strokeStyle = '#111'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(u.x - 1.6, u.y - 1.6); ctx.lineTo(u.x + 1.6, u.y + 1.6); ctx.moveTo(u.x + 1.6, u.y - 1.6); ctx.lineTo(u.x - 1.6, u.y + 1.6); ctx.stroke(); }
+    else if (u.hp < 100) { const bw = 5, by = u.y - 3.2; ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, 0.5); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, 0.5); }
+    ctx.globalAlpha = 1;
+  }
+  // A pallet of shell boxes (olive boxes for HE, grey-green with a white band for smoke), drawn at the current origin.
+  function crateShape(x, y, ammo, a) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a || 0);
+    ctx.fillStyle = '#a5844f'; ctx.fillRect(-1.1, -0.9, 2.2, 1.8);   // wooden pallet
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) { ctx.fillStyle = ammo === 'smoke' ? '#7b8577' : '#56602f'; ctx.fillRect(-1.0 + i * 1.02, -0.85 + j * 0.57, 0.96, 0.52);
+      if (ammo === 'smoke') { ctx.fillStyle = '#e8e8e0'; ctx.fillRect(-1.0 + i * 1.02 + 0.4, -0.85 + j * 0.57, 0.12, 0.52); } }
+    ctx.restore();
+  }
+  function drawCrates(list) {
+    for (const c of list) { if (c.x < vb[0] || c.x > vb[2] || c.y < vb[1] || c.y > vb[3]) continue;
+      if (cam.zoom < 0.8) { ctx.fillStyle = c.ammo === 'smoke' ? '#7b8577' : '#56602f'; ctx.fillRect(c.x - 2.5, c.y - 2.5, 5, 5); continue; }
+      crateShape(c.x, c.y, c.ammo, c.a);
+      if (cam.zoom > 2.5) { const k = 1 / cam.zoom; ctx.font = `bold ${11 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
+        const t = `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
+  }
+  // Supply bases (a ring and a flag in the side's colour) and the attackers' entry roads on the south edge (arrows).
+  function drawBases(state, team) {
+    const k = 1 / cam.zoom;
+    for (const [t, side] of Object.entries(state.sides || {})) { const b = side.base; if (!b) continue; const col = t === 'blue' ? '42,92,184' : '192,57,43';
+      ctx.fillStyle = `rgba(${col},.10)`; ctx.strokeStyle = `rgba(${col},.85)`; ctx.lineWidth = 2 * k; ctx.setLineDash([8 * k, 5 * k]); ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x, b.y - 22 * k); ctx.stroke();   // flag
+      ctx.fillStyle = `rgba(${col},1)`; ctx.beginPath(); ctx.moveTo(b.x, b.y - 22 * k); ctx.lineTo(b.x + 14 * k, b.y - 18 * k); ctx.lineTo(b.x, b.y - 14 * k); ctx.fill();
+      ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
+      const label = `${side.role === 'defender' ? 'DEFENDERS' : 'ATTACKERS'}' SUPPLY BASE${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
+      for (const [ex, ey] of side.entries || []) { ctx.fillStyle = `rgba(${col},.9)`; ctx.beginPath(); ctx.moveTo(ex, ey - 16 * k); ctx.lineTo(ex - 8 * k, ey - 2 * k); ctx.lineTo(ex + 8 * k, ey - 2 * k); ctx.closePath(); ctx.fill(); }   // vehicles come in here
+    }
+  }
+  // Shell craters, which stay for the rest of the game: a brown mud crater on grass and fields, a grey broken-concrete
+  // crater on roads and paving, flattened trees in woods, and a hole torn in the roof of a building.
+  function drawCraters(list) {
+    if (!list.length) return; const z = cam.zoom, CR = assets.craters || {};
+    const one = c => {
+      if (c.x < vb[0] - 15 || c.x > vb[2] + 15 || c.y < vb[1] - 15 || c.y > vb[3] + 15) return;
+      if (z < 0.35) { ctx.fillStyle = c.kind === 'roof' ? '#2b2420' : c.kind === 'concrete' ? '#5d5d5a' : '#5a4632'; ctx.beginPath(); ctx.arc(c.x, c.y, 3, 0, 7); ctx.fill(); return; }
+      const R = seeded(c.id || 1);
+      const sprite = (list, size) => { const im = list && list.length ? list[(c.v || 0) % list.length] : null; if (!im) return false;
+        ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a || 0); ctx.drawImage(im, -size / 2, -size / 2, size, size); ctx.restore(); return true; };
+      const blob = (r, inner, outer) => { const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r); g.addColorStop(0, inner); g.addColorStop(0.55, inner); g.addColorStop(1, outer); ctx.fillStyle = g;
+        ctx.beginPath(); for (let k = 0; k <= 20; k++) { const a = k / 20 * Math.PI * 2, rr = r * (0.85 + R() * 0.2); k ? ctx.lineTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr) : ctx.moveTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr); } ctx.fill(); };
+      if (c.kind === 'mud') { if (!sprite(CR.mud, 7)) blob(3.4, 'rgba(70,52,34,.95)', 'rgba(110,85,55,0)'); return; }
+      if (c.kind === 'concrete') {
+        if (!sprite(CR.concrete, 6)) blob(3, 'rgba(70,70,68,.95)', 'rgba(110,110,105,0)');
+        ctx.strokeStyle = 'rgba(40,40,38,.8)'; ctx.lineWidth = 0.12;   // cracks running out into the surface
+        for (let k = 0; k < 6; k++) { let a = R() * Math.PI * 2, x = c.x + Math.cos(a) * 2, y = c.y + Math.sin(a) * 2; ctx.beginPath(); ctx.moveTo(x, y);
+          for (let s2 = 0; s2 < 3; s2++) { a += (R() - 0.5) * 0.8; x += Math.cos(a) * (0.8 + R()); y += Math.sin(a) * (0.8 + R()); ctx.lineTo(x, y); } ctx.stroke(); }
+        for (let k = 0; k < 10; k++) { const a = R() * Math.PI * 2, d = 2 + R() * 3.5, s2 = 0.2 + R() * 0.35, x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;   // chunks of broken concrete
+          ctx.fillStyle = R() < 0.5 ? '#b9b7b0' : '#8f8d87'; ctx.beginPath(); ctx.moveTo(x - s2, y - s2 * 0.6); ctx.lineTo(x + s2 * 0.8, y - s2); ctx.lineTo(x + s2, y + s2 * 0.7); ctx.lineTo(x - s2 * 0.5, y + s2); ctx.closePath(); ctx.fill(); }
+        return; }
+      if (c.kind === 'woods' || c.kind === 'tree') {
+        const big = c.kind === 'woods'; blob(big ? 6.5 : 4, 'rgba(105,98,62,.85)', 'rgba(105,98,62,0)');   // the canopy torn open: churned ground
+        sprite(CR.mud, 4.5) || blob(2.2, 'rgba(70,52,34,.95)', 'rgba(70,52,34,0)');
+        const n = c.n || (big ? 4 : 1);
+        for (let k = 0; k < n; k++) {   // trees knocked flat, lying away from the blast, roots at the stump end
+          const a = (c.a || 0) + k * Math.PI * 2 / n + (R() - 0.5) * 0.7, r0 = 1.8 + R() * 1.5, L = 6 + R() * 5, x0 = c.x + Math.cos(a) * r0, y0 = c.y + Math.sin(a) * r0, x1 = x0 + Math.cos(a) * L, y1 = y0 + Math.sin(a) * L;
+          ctx.fillStyle = '#7a5d3e'; ctx.beginPath(); ctx.arc(x0, y0, 0.55, 0, 7); ctx.fill();                           // root plate
+          ctx.strokeStyle = '#5b4128'; ctx.lineWidth = 0.55; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();   // trunk
+          ctx.strokeStyle = '#6d5236'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+          ctx.strokeStyle = '#5b4128'; ctx.lineWidth = 0.15;
+          for (let b = 0; b < 4; b++) { const t = 0.45 + b * 0.13, bx = x0 + (x1 - x0) * t, by = y0 + (y1 - y0) * t, ba = a + (b % 2 ? 0.7 : -0.7); ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(ba) * 1.6, by + Math.sin(ba) * 1.6); ctx.stroke(); }
+          for (let b = 0; b < 4; b++) { const t = 0.7 + b * 0.1, px = x0 + (x1 - x0) * t + (R() - 0.5) * 1.4, py = y0 + (y1 - y0) * t + (R() - 0.5) * 1.4;   // the crown, lying on its side
+            ctx.fillStyle = b % 2 ? 'rgba(52,92,40,.85)' : 'rgba(70,110,48,.8)'; ctx.beginPath(); ctx.arc(px, py, 0.9 + R() * 0.8, 0, 7); ctx.fill(); }
+          ctx.fillStyle = '#c9a77a'; ctx.beginPath(); ctx.arc(c.x + Math.cos(a + 0.5) * (r0 + 1), c.y + Math.sin(a + 0.5) * (r0 + 1), 0.3, 0, 7); ctx.fill();   // a snapped-off stump
+        }
+        return; }
+      if (c.kind === 'roof') {
+        const q = c.b != null && P.buildings[c.b];
+        ctx.save(); if (q) ctx.clip(q.p);
+        { const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, 5); g.addColorStop(0, 'rgba(25,20,18,.55)'); g.addColorStop(1, 'rgba(25,20,18,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c.x, c.y, 5, 0, 7); ctx.fill(); }   // scorched roof
+        ctx.fillStyle = 'rgba(60,50,45,.55)'; ctx.beginPath(); for (let k = 0; k <= 14; k++) { const a = k / 14 * Math.PI * 2, rr = 3.2 + R() * 1.6; k ? ctx.lineTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr) : ctx.moveTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr); } ctx.closePath(); ctx.fill();   // tiles stripped
+        ctx.fillStyle = '#1e1916'; ctx.beginPath(); for (let k = 0; k <= 11; k++) { const a = k / 11 * Math.PI * 2, rr = 1.6 + R() * 1.1; k ? ctx.lineTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr) : ctx.moveTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr); } ctx.closePath(); ctx.fill();   // the hole
+        ctx.strokeStyle = '#9a7650'; ctx.lineWidth = 0.22; const ra = c.a || 0;   // broken rafters across it
+        for (let k = -2; k <= 2; k++) { const ox = -Math.sin(ra) * k * 0.75, oy = Math.cos(ra) * k * 0.75, l = 2 + R() * 1.4; ctx.beginPath(); ctx.moveTo(c.x + ox - Math.cos(ra) * l, c.y + oy - Math.sin(ra) * l); ctx.lineTo(c.x + ox + Math.cos(ra) * l * (0.3 + R() * 0.6), c.y + oy + Math.sin(ra) * l * (0.3 + R() * 0.6)); ctx.stroke(); }
+        ctx.restore();
+        for (let k = 0; k < 12; k++) { const a = R() * Math.PI * 2, d = 2.5 + R() * 5, x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d, s2 = 0.18 + R() * 0.25;   // tiles and bricks blown out around it
+          ctx.fillStyle = R() < 0.5 ? '#7d5a48' : '#6c6862'; ctx.fillRect(x - s2, y - s2, s2 * 2, s2 * 1.4); }
+      }
+    };
+    for (const c of list) { if (c.s && c.s !== 1) { ctx.save(); ctx.translate(c.x, c.y); ctx.scale(c.s, c.s); ctx.translate(-c.x, -c.y); one(c); ctx.restore(); } else one(c); }   // smaller mortar craters
+  }
+  return { cam, draw, resize, screenToWorld, worldToScreen };
+}

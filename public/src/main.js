@@ -1,0 +1,679 @@
+import { LANCASTER_BBOX, fetchOverpass, osmToGameMap, summariseMap } from './sim/osm.js';
+import { buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
+import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionSpread, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, armyCost, cleanArmy, loadName } from './sim/game.js';
+import { LocalServer } from './net/local.js';
+import { Link, HostServer, RemoteServer, OTHER, ROLE } from './net/online.js';
+import { makeRenderer, loadAssets } from './render.js';
+import { loadDemInBrowser } from './sim/dem.js';
+
+let TEAM = 'blue';   // the side this page plays: blue defends, red attacks (two-player games)
+const $ = id => document.getElementById(id);
+const CACHE_KEY = 'lancaster-map-v5';
+const MAP_FORMAT = 7;   // bump when osmToGameMap's output changes
+
+async function loadMap() {
+  const status = m => ($('loading').textContent = m);
+  // 1) snapshot made by `npm run fetch-map`, 2) browser cache, 3) live Overpass queries (several, ~1-3 minutes).
+  try { status('Loading Lancaster map…'); const r = await fetch('data/lancaster.json'); if (r.ok) { const m = await r.json(); if (m.format === MAP_FORMAT) return m; } } catch {}
+  // An older saved map: rebuild it from the saved raw OpenStreetMap download (no new download needed).
+  try { const r = await fetch('data/lancaster-raw.json'); if (r.ok) { status('Updating the saved map to the new version…'); const raw = await r.json(); await new Promise(res => setTimeout(res, 30)); return osmToGameMap(raw, LANCASTER_BBOX); } } catch {}
+  try { const c = localStorage.getItem(CACHE_KEY); if (c) return JSON.parse(c); } catch {}
+  const raw = await fetchOverpass(LANCASTER_BBOX, { onProgress: status });
+  status('Building the map…');
+  const map = osmToGameMap(raw, LANCASTER_BBOX);
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(map)); } catch { /* too big for browser storage: use npm run fetch-map */ }
+  return map;
+}
+
+// The defender's shop: before the game starts, spend the budget on sections. Resolves with the army ({ id: count }).
+const ARMY_KEY = 'lancaster-army';
+function chooseArmy(team = 'blue') {
+  const attacker = team === 'red', KEY = attacker ? ARMY_KEY + '-attacker' : ARMY_KEY;
+  return new Promise(resolve => {
+    let last = null; try { last = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
+    let army = last ? cleanArmy(last) : {};
+    const el = document.createElement('div'); el.id = 'shop'; document.body.appendChild(el);
+    const money = v => `$${(Math.round(v * 10) / 10).toLocaleString()}M`;
+    const sections = [...new Set(CATALOGUE.map(c => c.section))];
+    el.innerHTML = `<div class="box"><header><h2>${attacker ? 'Attacker' : 'Defender'}: choose your force</h2>
+      <div class="money">Budget <b>${money(BUDGET)}</b> · Spent <b id="shopSpent"></b> · Left <b id="shopLeft"></b><span class="bar"><i id="shopBar"></i></span></div></header>
+      <div class="list">${sections.map(sec => `<h3>${sec}</h3>` + CATALOGUE.filter(c => c.section === sec).map(c => `<div class="item" data-id="${c.id}">
+        <span class="nm">${c.name}<span class="cost">${money(c.cost)}</span></span>
+        <span class="qty"><button data-d="-1" aria-label="fewer">−</button><span>0</span><button data-d="1" aria-label="more">+</button></span>
+        <small>${c.men} ${c.men === 1 ? 'man' : 'men'}. ${c.desc}</small></div>`).join('')).join('')}</div>
+      <footer><button class="go" id="shopGo">Deploy and start</button><button id="shopQuick">Quick start (1 squad, 1 tank, 2 guns, 2 trucks)</button><button id="shopClear">Clear</button>
+      <span class="note">${attacker ? 'Your troops start north of Lancaster University, vehicles on the roads behind them; your supply base is at the university.' : 'Your troops start near Lancaster Castle, vehicles on the roads behind them; your supply base is north of the river.'} Up to ${MAX_EACH} of each. Your last force is remembered.</span></footer></div>`;
+    const refresh = () => { const spent = armyCost(army), left = BUDGET - spent;
+      $('shopSpent').textContent = money(spent); $('shopLeft').textContent = money(left); $('shopBar').style.width = Math.min(100, spent / BUDGET * 100) + '%';
+      for (const it of el.querySelectorAll('.item')) { const c = CATALOGUE.find(x => x.id === it.dataset.id), n = army[c.id] || 0;
+        it.querySelector('.qty span').textContent = n; it.classList.toggle('has', n > 0);
+        it.querySelector('[data-d="-1"]').disabled = n <= 0; it.querySelector('[data-d="1"]').disabled = n >= MAX_EACH || c.cost > left + 1e-9; }
+      $('shopGo').disabled = spent <= 0; };
+    el.addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (!b) return; const id = b.closest('.item').dataset.id;
+      const next = { ...army, [id]: Math.max(0, (army[id] || 0) + +b.dataset.d) }; if (armyCost(next) <= BUDGET + 1e-9) army = next; if (!army[id]) delete army[id]; refresh(); });
+    const done = a => { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch {} el.hidden = true; el.innerHTML = ''; resolve(a); };
+    $('shopGo').onclick = () => done(cleanArmy(army));
+    $('shopQuick').onclick = () => done({ ...DEFAULT_ARMY });
+    $('shopClear').onclick = () => { army = {}; refresh(); };
+    refresh();
+  });
+}
+
+
+// The first screen: play alone, or two players on two devices (one starts a game and picks a side and gets a code,
+// the other joins with the code). Resolves with { kind: 'solo' | 'host' | 'guest', team, link, armyP, fullP, started }.
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function lobby() {
+  return new Promise(resolve => {
+    const el = document.createElement('div'); el.id = 'lobby'; document.body.appendChild(el);
+    const show = html => { el.innerHTML = `<div class="box">${html}</div>`; };
+    const done = mode => { el.remove(); resolve(mode); };
+    const home = err => {
+      show(`<header><h2>Lancaster Firefight</h2></header><div class="body">${err ? `<p class="err">${esc(err)}</p>` : ''}
+        <button class="go" id="lbSolo">Play alone (you defend)</button>
+        <h3>Two players, on two devices</h3>
+        <p>One of you starts a game and picks a side. The other joins with the 4-letter code and gets the other side.</p>
+        <button id="lbHost">Start a game for two</button>
+        <div class="row"><input id="lbCode" maxlength="4" placeholder="Code" autocapitalize="characters" autocomplete="off" spellcheck="false"><button id="lbJoin">Join a game</button></div></div>`);
+      $('lbSolo').onclick = () => done({ kind: 'solo', team: 'blue' });
+      $('lbHost').onclick = pickSide;
+      $('lbJoin').onclick = join; $('lbCode').onkeydown = e => { if (e.key === 'Enter') join(); };
+    };
+    const pickSide = () => {
+      show(`<header><h2>Start a game for two</h2></header><div class="body"><p>Which side do you play? The other player gets the other side.</p>
+        <button class="go" data-team="blue">Defend (start at the castle)</button><button class="go red" data-team="red">Attack (start at the university)</button><button id="lbBack">Back</button></div>`);
+      el.querySelectorAll('[data-team]').forEach(b => b.onclick = () => host(b.dataset.team)); $('lbBack').onclick = () => home();
+    };
+    const host = async team => {
+      show(`<div class="body"><p>Connecting…</p></div>`);
+      const link = new Link(); let armyRes; const armyP = new Promise(r => { armyRes = r; });
+      link.on('army', m => armyRes(cleanArmy(m.army || {})));   // the other player's force, whenever it comes
+      try { await link.open({ t: 'host', team }); } catch (e) { home(e.message); return; }
+      show(`<header><h2>You ${team === 'blue' ? 'defend' : 'attack'}</h2></header><div class="body"><p>Tell the other player to open the game on their device and type this code under "Join a game":</p>
+        <div class="code">${esc(link.code)}</div><p>Waiting for them to join…</p><button id="lbCancel">Cancel</button></div>`);
+      $('lbCancel').onclick = () => { link.close(); home(); };
+      let joined = false;
+      link.on('peer', () => { if (joined) return; joined = true; link.send({ t: 'hello', team: OTHER[team], started: false }); done({ kind: 'host', team, link, armyP }); });
+    };
+    const join = async () => {
+      const code = $('lbCode').value.trim().toUpperCase(); if (code.length !== 4) { $('lbCode').focus(); return; }
+      show(`<div class="body"><p>Joining game ${esc(code)}…</p></div>`);
+      const link = new Link(); let fullRes; const fullP = new Promise(r => { fullRes = r; });
+      link.on('full', m => fullRes(m));
+      let got = false;
+      link.on('hello', m => { if (got) return; got = true; done({ kind: 'guest', team: m.team === 'red' ? 'red' : 'blue', started: !!m.started, link, fullP }); });
+      try { await link.open({ t: 'join', code }); } catch (e) { home(e.message); }
+    };
+    home();
+  });
+}
+
+async function start() {
+  const mapP = loadMap(); mapP.catch(() => {});   // the map loads while the players choose
+  $('loading').hidden = true;
+  const mode = await lobby(); TEAM = mode.team;
+  $('loading').hidden = false;
+  let map;
+  try { map = await mapP; } catch (e) { $('loading').textContent = 'Could not load map: ' + e.message; return; }
+  console.log('Map loaded', summariseMap(map), map.warnings || '');
+  if (map.warnings && map.warnings.length) $('attribution').insertAdjacentHTML('beforeend', ' · <b>Note:</b> ' + map.warnings.join('; '));
+  if (!map.boundary || !map.boundary.length) $('attribution').insertAdjacentHTML('beforeend', ' · <b>Note:</b> the River Lune / M6 were not found, so the map is the plain rectangle');
+  $('loading').textContent = 'Loading elevation data…';
+  map.dem = await loadDemInBrowser(map);       // null = flat ground (offline / blocked)
+  console.log(map.dem ? `Elevation ${map.dem.min.toFixed(0)}-${map.dem.max.toFixed(0)} m` : 'No elevation data');
+  const terrain = buildTerrain(map);
+  const ctx = { map, terrain };
+  $('loading').hidden = true;
+  const wait = m => { $('loading').hidden = false; $('loading').textContent = m; };
+  let server;
+  if (mode.kind === 'guest') {   // the other player's page: buy the force, send it to the host, then show what the host sends
+    if (!mode.started) { const army = await chooseArmy(TEAM); mode.link.send({ t: 'army', army }); }
+    wait('Waiting for the other player to choose their force…');
+    server = new RemoteServer(mode.link, await mode.fullP);
+  } else {
+    const army = await chooseArmy(TEAM);   // each side buys its force first
+    let other = null;
+    if (mode.kind === 'host') { wait('Waiting for the other player to choose their force…'); other = await mode.armyP; }
+    wait('Deploying…'); await new Promise(r => setTimeout(r, 20));
+    const opts = { seed: Date.now() | 0, army: TEAM === 'blue' ? army : other, redArmy: mode.kind === 'host' ? (TEAM === 'red' ? army : other) : null };
+    server = mode.kind === 'host' ? new HostServer(ctx, opts, mode.link, OTHER[TEAM]) : new LocalServer(ctx, opts);
+  }
+  if (mode.link) {   // two players: a line in the top bar says who is who and how the connection is
+    const net = $('net'), base = `Online · you ${TEAM === 'blue' ? 'defend' : 'attack'} · game ${esc(mode.link.code || '')}`, say = (m, bad) => { net.innerHTML = base + (m ? ` · <b class="${bad ? 'bad' : ''}">${esc(m)}</b>` : ''); };
+    net.hidden = false; say('');
+    const L = mode.link;
+    L.on('down', m => say(m && m.msg ? m.msg : 'connection lost, reconnecting…', true)); L.on('up', () => say(''));
+    L.on('left', () => say('the other player has gone; paused until they join again with the same code', true)); L.on('peer', () => say('the other player is back'));
+    L.on('hostdown', () => say('the other player\'s connection dropped, waiting for them…', true)); L.on('hostup', () => say(''));
+    L.on('closed', () => say('the other player has closed the game', true));
+  }
+  window.game = { server, map, terrain }; // handy for debugging in the console
+  $('loading').hidden = true;
+
+  const canvas = $('map');
+  const assets = await loadAssets();
+  const R = makeRenderer(canvas, map, assets);
+  R.resize(); addEventListener('resize', R.resize); window.game.renderer = R;
+  const blue = server.state.units.filter(u => u.team === TEAM);
+  R.cam.x = blue.reduce((s, u) => s + u.x, 0) / blue.length + 60; R.cam.y = blue.reduce((s, u) => s + u.y, 0) / blue.length + 20; R.cam.zoom = 2.2;
+
+  const selected = new Set(); const seenDead = new Set();
+  let contours = !!map.dem;   // contour lines + light hill shading on by default
+  const setContours = on => { if (!map.dem) { $('contoursBtn').textContent = 'No elevation data'; return; } contours = on; $('contoursBtn').classList.toggle('on', on); $('tContours').classList.toggle('on', on); };
+  let grid = true;   // map grid: 1 km squares numbered along the screen edges, finer lines when zoomed in
+  const setGrid = on => { grid = on; $('gridBtn').classList.toggle('on', on); $('tGrid').classList.toggle('on', on); };
+  if (map.dem) { $('contoursBtn').classList.add('on'); $('tContours').classList.add('on'); }
+  if (!map.dem) { $('contoursBtn').disabled = true; $('tContours').disabled = true; $('contoursBtn').title = 'Elevation download failed (flat ground)'; }
+  // --- Sound: Firefight weapon sounds, decoded once, played with distance falloff ---
+  let audio = null, muted = false; const buffers = {}; const played = new Set(); let playing = 0;
+  const startAudio = async () => {
+    if (audio || !assets.soundFiles) return;
+    try { audio = new (window.AudioContext || window.webkitAudioContext)();
+      for (const [k, url] of Object.entries(assets.soundFiles)) { try { buffers[k] = await audio.decodeAudioData(await (await fetch(url)).arrayBuffer()); } catch {} } } catch { audio = null; }
+  };
+  const unlock = () => { startAudio(); if (audio && audio.state === 'suspended') audio.resume(); };
+  addEventListener('pointerdown', unlock); addEventListener('touchend', unlock); addEventListener('keydown', unlock);
+  function playEffects(st) {
+    for (const e of st.effects) {
+      if (!e.id || played.has(e.id) || (e.show && e.ttl > e.show)) continue; played.add(e.id); if (played.size > 500) played.delete(played.values().next().value);
+      if (!audio || muted || audio.state !== 'running' || st.paused || playing > 6) continue;
+      const b = buffers[e.snd]; if (!b) continue;
+      const d = Math.hypot(e.ax - R.cam.x, e.ay - R.cam.y), vol = 1 / (1 + d / 70) * (d < 600 ? 1 : 0);
+      if (vol < 0.04) continue;
+      const src = audio.createBufferSource(), g = audio.createGain(); src.buffer = b; src.playbackRate.value = 0.94 + Math.random() * 0.12; g.gain.value = vol * 0.6;
+      src.connect(g).connect(audio.destination); playing++; src.onended = () => playing--; src.start();
+      if (!e.hit && buffers.flyby && Math.random() < 0.25) { const f = audio.createBufferSource(), fg = audio.createGain(); f.buffer = buffers.flyby; fg.gain.value = vol * 0.3; f.connect(fg).connect(audio.destination); f.start(audio.currentTime + 0.05); }
+    }
+  }
+  const toggleMute = () => { muted = !muted; $('soundBtn').textContent = muted ? 'Sound: off (M)' : 'Sound: on (M)'; $('tSound').textContent = muted ? 'Sound off' : 'Sound on'; };
+  let visible = new Set(), visT = 0, hoverBuilding = null, house = null, drag = null, box = null;
+  const tapHouse = (wx, wy) => { const b = buildingAt(terrain, wx, wy); house = b != null && b !== house ? b : null; };   // tap a house: show its windows (tap again / elsewhere: hide)
+  const keys = new Set();
+  const send = cmd => server.send({ team: TEAM, ...cmd });
+  const mine = () => server.state.units.filter(u => u.team === TEAM && u.alive);
+  // Groups: a section ("1") or one of its fire teams, Alpha ("1A") and Bravo ("1B"). Clicking a soldier selects his
+  // section; clicking him again selects just his fire team; again goes back to the section.
+  const selGroups = new Set();
+  const st_ = () => server.state;
+  const squadOf = u => st_().squads.find(q => q.id === u.squad);
+  const alive = id => st_().units.find(u => u.id === id)?.alive;
+  const selKeys = () => [...selGroups].filter(k => groupOf(st_(), k));
+  const syncSel = () => { for (const k of [...failed.keys()]) if (!selGroups.has(k)) failed.delete(k); selected.clear(); for (const k of selKeys()) for (const id of groupOf(st_(), k).unitIds) selected.add(id); };
+  const mySquads = () => st_().squads.filter(q => q.team === TEAM && q.unitIds.some(alive));
+  const selectKey = (key, add) => {   // a section and its own teams are never selected together
+    if (!add) selGroups.clear();
+    const sid = parseInt(key, 10); for (const k of [...selGroups]) if (parseInt(k, 10) === sid) selGroups.delete(k);
+    selGroups.add(key);
+  };
+  const clickSoldier = (u, add) => {
+    const sid = String(u.squad), team = u.fireteam && (squadOf(u).teams || []).length ? sid + u.fireteam : null;
+    if (add && (selGroups.has(sid) || selGroups.has(team))) { selGroups.delete(sid); selGroups.delete(team); return; }
+    if (selGroups.has(sid) && team && selGroups.size === 1) selectKey(team);
+    else if (team && selGroups.has(team) && selGroups.size === 1) selectKey(sid);
+    else selectKey(sid, add);
+  };
+  const cycleTeam = () => {   // Tab: section -> Alpha -> Bravo -> section
+    const k = selKeys()[0]; if (!k) return; const sid = String(parseInt(k, 10)); const sq = st_().squads.find(q => q.id === +sid);
+    if (!sq.teams || !sq.teams.length) return;
+    selectKey(k === sid ? sid + 'A' : k.endsWith('A') ? sid + 'B' : sid);
+  };
+  // Placement markers (Firefight's goto marker): each selected group's last position stays on the map as a band.
+  // Drag its middle to move it, its arrow to turn it, either end to stretch or shorten it (and swing it round).
+  let preview = null, placeSpacing = null, place = null;   // place = {x, y, facing} while right-dragging / touch-and-hold
+  const LATERAL = f => f === 'line' || f === 'arrow';
+  const markerOf = (key, over = {}) => {
+    const g = groupOf(st_(), key); if (!g) return null; const n = g.unitIds.filter(alive).length; if (!n) return null;
+    const fb = failed.get(key) || {}, x = over.x ?? fb.x ?? g.x, y = over.y ?? fb.y ?? g.y; if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const facing = over.facing ?? fb.facing ?? g.facing ?? 0, S = over.spacing ?? g.spacing ?? SPACING, f = g.formation;
+    if (isVehicle(g)) { const t = nearestVehicleSpot(terrain, x, y, 40) || [x, y], vlen = g.kind === 'gun' ? GUN.len : g.kind === 'truck' ? TRUCK.len : TANK.len, L = vlen / 2 + Math.max(4, 34 / R.cam.zoom);   // a vehicle: where it will stop, and an arrow
+      return { key, x, y, facing, spacing: S, formation: f, n, k: 1, tank: true, vlen, vwid: g.kind === 'gun' ? GUN.wid : g.kind === 'truck' ? TRUCK.wid : TANK.wid, bad: !over.x && failed.has(key), slots: [[x, y]], targets: [t], buildings: [], band: [], ends: [], arrow: [x + Math.cos(facing) * L, y + Math.sin(facing) * L] }; }
+    const pl = planFormation(terrain, f, n, x, y, facing, S);
+    const fx = Math.cos(facing), fy = Math.sin(facing), ax = LATERAL(f) ? [-fy, fx] : [fx, fy];
+    const unit = formationSlots(f, n, 0, 0, 0, 1).map(([a, b]) => LATERAL(f) ? b : a);        // offsets along the axis at spacing 1
+    const k = Math.max(...unit.map(Math.abs)) + 0.5, half = k * S + 1;
+    const fwd = Math.max(0, ...pl.slots.map(([sx, sy]) => (sx - x) * fx + (sy - y) * fy));
+    const along = p => (p[0] - x) * ax[0] + (p[1] - y) * ax[1];
+    return { key, x, y, facing, spacing: S, formation: f, n, k, slots: pl.slots, targets: pl.targets, buildings: pl.buildings,
+      band: pl.slots.slice().sort((p, q) => along(p) - along(q)), ends: [[x + ax[0] * half, y + ax[1] * half], [x - ax[0] * half, y - ax[1] * half]],
+      arrow: [x + fx * (fwd + Math.max(4, 34 / R.cam.zoom)), y + fy * (fwd + Math.max(4, 34 / R.cam.zoom))] };
+  };
+  let edit = null;   // {key, kind: 'move' | 'turn' | 'end' | 'via', end, idx, dx, dy, over: {x, y, facing, spacing, via}, route, moved}
+  // The tank's route is drawn as a line of dots. Drag any dot to bend the route through that point (it becomes a
+  // bigger route point: drag it again to move it, tap it to remove it). An impossible route or position turns the
+  // dots and the marker red, and the tank keeps its old orders until it is fixed.
+  const failed = new Map();   // tank group key -> red marker left by an impossible route: {x, y, facing, spacing, via, route}
+  const leaderOf = g => { const mem = g.unitIds.map(id => st_().units.find(u => u.id === id)).filter(u => u && u.alive && !u.broken); return mem.find(u => u.order && u.order.lead) || mem[0]; };
+  const routeLegs = (g, x, y, via) => {
+    const L = leaderOf(g); if (!L) return null; const pts = [...via, [x, y]], legs = [];
+    let ax = L.x, ay = L.y, layer = L.layer || 0, ok = true;
+    for (const [bx, by] of pts) {
+      const leg = ok ? findPath(terrain, ax, ay, bx, by, [], { startLayer: layer, vehicle: true }) : null;
+      if (!leg) { ok = false; legs.push({ pts: [[ax, ay], [bx, by]], ok: false }); }
+      else { legs.push({ pts: [[ax, ay], ...leg.map(p => [p[0], p[1]])], ok: true }); layer = leg.length ? leg[leg.length - 1][2] || 0 : layer; }
+      ax = bx; ay = by; }
+    return { legs, ok }; };
+  let routeT = 0;
+  const updateRoute = force => { if (!edit || !edit.tank) return; const now = performance.now(); if (!force && now - routeT < 90) return; routeT = now;
+    const g = groupOf(st_(), edit.key); if (g) edit.route = routeLegs(g, edit.over.x, edit.over.y, edit.over.via); };
+  const tankRoutes = () => { const out = [];
+    for (const k of selKeys()) { const g = groupOf(st_(), k); if (!g || !isVehicle(g)) continue;
+      if (edit && edit.key === k && edit.route) { out.push({ key: k, legs: edit.route.legs, via: edit.over.via, bad: !edit.route.ok }); continue; }
+      const f = failed.get(k); if (f) { out.push({ key: k, legs: f.route ? f.route.legs : [], via: f.via, bad: true }); continue; }
+      const L = leaderOf(g); if (!L || !L.path.length || !L.order || L.order.group !== k) continue;
+      const ahead = (g.via || []).filter(w => L.path.some(p => p[0] === w[0] && p[1] === w[1]));
+      const legs = []; let cur = [[L.x, L.y]], wi = 0;
+      for (const p of L.path) { cur.push([p[0], p[1]]); if (wi < ahead.length && p[0] === ahead[wi][0] && p[1] === ahead[wi][1]) { legs.push({ pts: cur, ok: true }); cur = [[p[0], p[1]]]; wi++; } }
+      legs.push({ pts: cur, ok: true }); out.push({ key: k, legs, via: ahead, bad: false }); }
+    return out; };
+  // dots every ~22 screen pixels along each leg (each dot knows its leg)
+  const DOT_PX = 22;
+  const routeDots = rt => { const step = DOT_PX / R.cam.zoom, dots = [];
+    rt.legs.forEach((leg, li) => { let carry = step * 0.5;
+      for (let i = 1; i < leg.pts.length; i++) { const [ax, ay] = leg.pts[i - 1], [bx, by] = leg.pts[i], d = Math.hypot(bx - ax, by - ay);
+        let t = carry; while (t < d) { dots.push([ax + (bx - ax) * t / d, ay + (by - ay) * t / d, li]); t += step; } carry = t - d; } });
+    return dots; };
+  const selectedMarkers = () => selKeys().map(k => markerOf(k)).filter(Boolean);
+  const handleAt = (sx, sy, rad) => {
+    const routes = tankRoutes(); let best = null, bd = Infinity;   // the nearest handle within reach wins
+    const consider = (p, h, r = rad) => { const [px, py] = R.worldToScreen(p[0], p[1]), d = Math.hypot(px - sx, py - sy); if (d < r && d < bd) { bd = d; best = h; } };
+    for (const rt of routes) rt.via.forEach((w, i) => consider(w, { m: markerOf(rt.key), kind: 'via', idx: i, via: rt.via }, rad * 1.2));
+    for (const m of selectedMarkers()) {
+      if (m.ends.length) { consider(m.ends[0], { m, kind: 'end', end: 0 }); consider(m.ends[1], { m, kind: 'end', end: 1 }); }
+      consider(m.arrow, { m, kind: 'turn' }); consider([m.x, m.y], { m, kind: 'move' });
+      if (!best && m.tank) {   // anywhere on the tank's outline at the marker picks it up
+        const [tx, ty] = m.targets[0], [wx, wy] = R.screenToWorld(sx, sy), c = Math.cos(m.facing), s2 = Math.sin(m.facing), dx = wx - tx, dy = wy - ty, pad = rad / R.cam.zoom;
+        if (Math.abs(dx * c + dy * s2) < m.vlen / 2 + pad && Math.abs(-dx * s2 + dy * c) < m.vwid / 2 + pad) best = { m, kind: 'move' };
+      }
+      if (!best && m.band.some(p => { const [px, py] = R.worldToScreen(p[0], p[1]); return Math.hypot(px - sx, py - sy) < rad; })) best = { m, kind: 'move' };
+    }
+    if (best) return best;
+    for (const rt of routes) for (const [x, y, li] of routeDots(rt)) { const [px, py] = R.worldToScreen(x, y); if (Math.hypot(px - sx, py - sy) < rad) return { m: markerOf(rt.key), kind: 'line', leg: li, via: rt.via }; }
+    return null;
+  };
+  const startEdit = (h, wx, wy) => { const m = h.m; if (!m) return; const f = failed.get(m.key);
+    const via = (h.via || (f ? f.via : (tankRoutes().find(r => r.key === m.key) || {}).via) || []).map(p => p.slice());
+    edit = { key: m.key, tank: !!m.tank, kind: h.kind, end: h.end, idx: h.idx, dx: m.x - wx, dy: m.y - wy, over: { x: m.x, y: m.y, facing: m.facing, spacing: m.spacing, via }, moved: false, existing: h.kind === 'via' };
+    if (h.kind === 'line') { edit.kind = 'via'; edit.idx = h.leg; via.splice(h.leg, 0, [wx, wy]); edit.moved = true; }
+    updateRoute(true); };
+  const moveEdit = (wx, wy) => {
+    if (!edit) return; const m = markerOf(edit.key, edit.over); if (!m) return; const o = edit.over; edit.moved = true;
+    if (edit.kind === 'via') o.via[edit.idx] = [wx, wy];
+    else if (edit.kind === 'move') { o.x = wx + edit.dx; o.y = wy + edit.dy; }
+    else if (edit.kind === 'turn') { if (Math.hypot(wx - o.x, wy - o.y) > 0.5) o.facing = Math.atan2(wy - o.y, wx - o.x); }
+    else {   // an end: the distance sets the length (spacing), the direction swings the band round its middle
+      const vx = wx - o.x, vy = wy - o.y, d = Math.hypot(vx, vy); if (d < 0.5) return;
+      const sgn = edit.end === 0 ? 1 : -1, axx = vx / d * sgn, axy = vy / d * sgn;
+      o.facing = LATERAL(m.formation) ? Math.atan2(-axx, axy) : Math.atan2(axy, axx);
+      o.spacing = Math.max(MIN_SPACING, Math.min(MAX_SPACING, Math.round((d - 1) / m.k * 4) / 4));
+    }
+    updateRoute(false);
+  };
+  const finishEdit = () => { if (!edit) return; const e = edit, o = e.over; edit = null;
+    if (!e.tank) { send({ type: 'squadMove', groups: [e.key], x: o.x, y: o.y, facing: o.facing, spacing: o.spacing }); return; }   // infantry: as before
+    if (e.kind === 'via' && e.existing && !e.moved) o.via.splice(e.idx, 1);   // a tap on a route point removes it
+    else if (!e.moved && !failed.has(e.key)) return;                           // just a tap on the marker
+    const g = groupOf(st_(), e.key); if (!g) return; const route = routeLegs(g, o.x, o.y, o.via);
+    if (!route || !route.ok) { failed.set(e.key, { ...o, route }); return; }   // impossible: red, the tank keeps its old orders
+    failed.delete(e.key);
+    send({ type: 'squadMove', groups: [e.key], x: o.x, y: o.y, facing: o.facing, spacing: o.spacing, via: o.via });
+  };
+  // Several groups placed at once stand side by side along the line.
+  const layout = (x, y, facing) => {
+    const ks = selKeys(); const rx = -Math.sin(facing), ry = Math.cos(facing);
+    const parts = ks.map(k => { const g = groupOf(st_(), k); const n = g.unitIds.filter(alive).length; const S = placeSpacing ?? g.spacing ?? SPACING;
+      const w = g.formation === 'line' || g.formation === 'arrow' ? (n - 1) * S : g.formation === 'double' ? S : 0; return { k, g, n, S, w }; }).filter(p => p.n);
+    const total = parts.reduce((a, p) => a + p.w, 0) + 5 * Math.max(0, parts.length - 1); let off = -total / 2;
+    return parts.map(p => { const c = off + p.w / 2; off += p.w + 5; return { ...p, x: x + rx * c, y: y + ry * c }; });
+  };
+  const makePreview = (x, y, facing) => { place = { x, y, facing }; const ms = layout(x, y, facing).map(p => markerOf(p.k, { x: p.x, y: p.y, facing, spacing: p.S })).filter(Boolean); return ms.length ? ms : null; };
+  const sendMove = (x, y, facing) => {
+    for (const k of selKeys()) failed.delete(k);
+    const f = facing ?? defaultFacing(x, y);
+    for (const p of layout(x, y, f)) send({ type: 'squadMove', groups: [p.k], x: p.x, y: p.y, facing: facing == null && selKeys().length === 1 ? null : f, spacing: placeSpacing ?? undefined });
+    placeSpacing = null; place = null;
+  };
+  const defaultFacing = (x, y) => { const cs = selKeys().map(k => squadCentre(st_(), groupOf(st_(), k))).filter(Boolean); if (!cs.length) return 0; const cx = cs.reduce((a, c) => a + c[0], 0) / cs.length, cy = cs.reduce((a, c) => a + c[1], 0) / cs.length; return Math.atan2(y - cy, x - cx); };
+  const setFormation = f => { if (!selGroups.size) return; send({ type: 'formation', groups: selKeys(), formation: f }); updatePanel(); };
+  // Keyboard spacing ([ and ]) and the wheel while placing; mostly you drag the marker's ends instead.
+  const changeSpacing = dir => {
+    const g = selKeys().map(k => groupOf(st_(), k))[0]; if (!g) return;
+    const cur = (preview && place ? placeSpacing ?? g.spacing : g.spacing) ?? SPACING;
+    const nxt = Math.max(MIN_SPACING, Math.min(MAX_SPACING, Math.round((cur * (dir > 0 ? 1.25 : 0.8)) * 2) / 2));
+    if (preview && place) { placeSpacing = nxt; preview = makePreview(place.x, place.y, place.facing); }
+    else send({ type: 'spacing', groups: selKeys(), spacing: nxt });
+    updatePanel();
+  };
+  // --- Pins (zoomed out), view zones, focus areas, move modes ---
+  // Groups the player sees on the map: each fire team (or the squad, if it has no teams).
+  const myGroups = () => { const out = []; for (const sq of mySquads()) { if (sq.teams && sq.teams.length) for (const t of sq.teams) out.push([String(sq.id) + t.key, t, sq]); else out.push([String(sq.id), sq, sq]); } return out; };
+  const PIN_ZOOM = 1.4;
+  const pins = () => { if (R.cam.zoom >= PIN_ZOOM) return [];
+    const out = myGroups().map(([key, g, sq]) => { const veh = (g.kind === 'gun' || g.kind === 'truck') && st_().units.find(u => u.id === g.unitIds[0] && u.alive), c = veh ? [veh.x, veh.y] : squadCentre(st_(), g); if (!c) return null; const [sx, sy] = R.worldToScreen(c[0], c[1]);
+      const kind = g.kind || (sq.type === 'medic' ? 'medic' : 'infantry'), gu = gunOfGroup(st_(), g);
+      const title = g.kind === 'tank' ? 'Tank' : g.kind === 'gun' ? (gu && gu.wpn === 'm120' ? 'Heavy mortar' : 'Artillery') : g.kind === 'mortar' ? 'Mortar' : g.kind === 'truck' ? 'Supply' : sq.type === 'medic' ? 'Medics' : sq.type === 'engineer' ? 'Engineers' : 'Infantry';
+      const label = g.kind === 'tank' ? `${g.name} · ${TANK.name}` : g.kind === 'gun' || g.kind === 'mortar' ? `${g.name.replace(/ \(\d+ mm\)/, '')} · ${gu ? artOf(gu).short : ''}` : g.kind === 'truck' ? `${g.name} · M1083 FMTV` : sq.type === 'medic' ? g.name : `${sq.type === 'engineer' ? 'Eng. squad' : 'Squad'} ${sq.id}${g !== sq ? ' · ' + g.name + ' Team' : ''}`;
+      return { key, x: c[0], y: c[1], sx, sy, ax: sx, ay: sy, kind, title, label, sel: selGroups.has(key) || selGroups.has(String(sq.id)) }; }).filter(Boolean);
+    // Each pin's point sits right on its troops, with the labels above the pin. Pins of teams standing close together
+    // would overlap: the higher one is lifted straight up on a longer stem, so it still points down at its own team.
+    // With many groups close together a single column of lifted pins would get very tall: a pin that can't go straight up
+    // within two places takes the nearest free spot up and to one side instead, still on a stem down to its troops.
+    out.sort((a, b) => b.sy - a.sy);
+    const CAND = [[0, 0], [0, -1], [0, -2]]; for (let k = 1; k <= 4; k++) for (let j = 1; j <= 4; j++) CAND.push([-j, -k], [j, -k]); CAND.sort((a, b) => Math.hypot(a[0] * 1.3, a[1]) - Math.hypot(b[0] * 1.3, b[1]));
+    const placed = [], hits = (x, y) => placed.some(q => Math.abs(x - q.sx) < PIN_W && Math.abs(y - q.sy) < PIN_H);
+    for (const p of out) { let best = null; for (const [cx, cy] of CAND) { const x = p.ax + cx * PIN_W, y = p.ay + cy * PIN_H; if (!hits(x, y)) { best = [x, y]; break; } }
+      if (!best) { let y = p.ay; while (hits(p.ax, y)) y -= PIN_H; best = [p.ax, y]; }
+      [p.sx, p.sy] = best; placed.push(p); }
+    return out; };
+  const PIN_W = 120, PIN_H = 74;   // a pin with its two labels, in screen pixels (the point is at the bottom)
+  window.game.pins = () => pins();   // for debugging / tests
+  window.game.house = () => house;
+  const pinAt = (x, y) => { for (const p of pins()) if (Math.hypot(x - p.sx, y - (p.sy - 30)) < 20 || (Math.abs(x - p.sx) < 55 && y > p.sy - PIN_H && y < p.sy)) return p; return null; };
+  // A soldier's view zone: his 120 degree arc, each ray cut short where buildings, hedges, woods or hills block it.
+  const coneCache = new Map();
+  const coneOf = u => {
+    const sm = (st_().smoke || []).filter(c => smokeDensity(c, st_().time) > 0);
+    const look = lookDir(u), key = `${u.x.toFixed(1)},${u.y.toFixed(1)},${look.toFixed(2)},${u.floor},${u.building},${u.layer}` + (sm.length ? ',' + Math.floor(st_().time) : '');
+    const c = coneCache.get(u.id); if (c && c.key === key) return c.poly;
+    const R0 = Math.min(viewRange(u), WEAPONS[u.weapon].range), eye = eyeHeight(u), ign = u.building != null ? [u.building] : [], poly = [[u.x, u.y]];
+    for (let k = 0; k <= 24; k++) { const a = look - FRONT_ARC + 2 * FRONT_ARC * k / 24, ex = u.x + Math.cos(a) * R0, ey = u.y + Math.sin(a) * R0;
+      const los = lineOfSight(terrain, u.x, u.y, eye, ex, ey, 1.5, ign); let d = los.clear ? R0 : Math.max(2, (los.t || 0) * R0);
+      if (sm.length && smokeOn(sm, st_().time, u.x, u.y, u.x + Math.cos(a) * d, u.y + Math.sin(a) * d) >= SMOKE.block) {   // cut where the smoke gets too thick to see through
+        let lo = 0, hi = d; for (let it = 0; it < 7; it++) { const m = (lo + hi) / 2; if (smokeOn(sm, st_().time, u.x, u.y, u.x + Math.cos(a) * m, u.y + Math.sin(a) * m) >= SMOKE.block) hi = m; else lo = m; } d = Math.max(2, lo); }
+      poly.push([u.x + Math.cos(a) * d, u.y + Math.sin(a) * d]); }
+    coneCache.set(u.id, { key, poly }); return poly;
+  };
+  const cones = () => { const out = [];   // view zones: only for the selected group (and only once it has stopped moving)
+    for (const [key, g, sq] of myGroups()) { const mem = g.unitIds.map(id => st_().units.find(u => u.id === id)).filter(u => u && u.alive);
+      if (!mem.length || g.kind === 'gun' || g.kind === 'truck' || mem.some(u => u.path.length || u.stairsLeft > 0)) continue;
+      const sel = selGroups.has(key) || selGroups.has(String(sq.id)); if (!sel) continue; for (const u of mem) out.push({ poly: coneOf(u), sel }); }
+    return out; };
+  const missions = () => myGroups().filter(([, g]) => g.kind === 'gun' || g.kind === 'mortar').map(([key, g]) => { const u = gunOfGroup(st_(), g); if (!u || !u.alive || !u.mission) return null;
+    const m = u.mission, c = gunSpot(u), spread = missionSpread(m.r, Math.hypot(m.x - c[0], m.y - c[1]), !!m.spotter);
+    return { x: m.x, y: m.y, r: m.r, spread, spotter: m.spotter, mode: 'fire', n: m.left, key, c, sel: selGroups.has(key), danger: dangerClose(m.x, m.y, spread) }; }).filter(Boolean);
+  const dangerClose = (x, y, r) => mine().some(u => u.kind !== 'gun' && !u.mounted && Math.hypot(u.x - x, u.y - y) < r + 30);   // own troops inside the shell's reach   // own troops inside the shell's reach
+  // while placing a fire mission: who would watch the rounds land there (checked a few times a second)
+  let spotCache = { t: 0, x: NaN, y: NaN, name: null };
+  const spotterAt = (x, y) => { const now = performance.now(); if (now - spotCache.t > 150 || Math.hypot(x - spotCache.x, y - spotCache.y) > 3) { const sp = spotterFor(st_(), terrain, TEAM, x, y); spotCache = { t: now, x, y, name: sp ? sp.name : null }; } return spotCache.name; };
+  const focusMarks = () => focusAll().concat(missions()).filter(f => f.sel || R.cam.zoom >= PIN_ZOOM);   // zoomed out: only the selected group's
+  const focusAll = () => myGroups().filter(([, g]) => g.focus).map(([key, g, sq]) => ({ ...g.focus, key, c: squadCentre(st_(), g), sel: selGroups.has(key) || selGroups.has(String(sq.id)) }))
+    .concat(mySquads().filter(sq => sq.focus && sq.teams && sq.teams.length && !sq.teams.some(t => t.focus)).map(sq => ({ ...sq.focus, key: String(sq.id), c: squadCentre(st_(), sq), sel: selGroups.has(String(sq.id)) })));
+  let focusPlace = null, focusDrag = null;   // 'watch' | 'suppress' while choosing where; {x, y, r} while dragging the radius
+  const startFocus = mode => { if (!selGroups.size) return; if (mode === 'fire' && !selGun()) return; if (mode === 'supply' && !selTrucks().length) return; focusPlace = mode; $('focusHint').hidden = false; const touch = matchMedia('(pointer: coarse)').matches;
+    $('focusHint').textContent = mode === 'supply' ? `Supply run (${supplyAmmo === 'he' ? 'HE' : 'smoke'}): ${touch ? 'tap' : 'click'} where the crate goes, within ${SUPPLY.dropRange} m of a gun (dashed rings). An empty truck fetches a pallet from the supply base first.${touch ? '' : ' Esc cancels.'}`
+      : mode === 'fire' ? `Fire mission (${artyRounds} rounds ${artyAmmo === 'smoke' ? 'smoke' : 'HE'}): ${touch ? 'tap' : 'click'} the target area, drag out to widen it (${artSel().minR}-${artSel().maxR} m). At least ${artSel().minRange} m from the ${selGun().carried || selGun().wpn === 'm120' ? 'mortar' : 'gun'} (dashed ring), at most ${(artSel().maxRange / 1000).toFixed(1)} km.${touch ? '' : ' Esc cancels.'}`
+      : mode === 'smoke' ? `Smoke: ${touch ? 'tap' : 'click'} where to throw it, drag out to cover a wider area (2 or 3 grenades). Thrown up to ${SMOKE.range} m.${touch ? '' : ' Esc cancels.'}`
+      : (mode === 'watch' ? 'Watch: ' : 'Suppress: ') + (touch ? 'tap the area (drag to size it)' : 'click the area (drag to size it). Esc cancels.'); };
+  const fR0 = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? 25 : focusPlace === 'smoke' ? 4 : 12, fRmax = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? (selGun() ? artSel().maxR : GUN.maxR) : focusPlace === 'smoke' ? SMOKE.maxArea : 40, fRmin = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? (selGun() ? artSel().minR : GUN.minR) : focusPlace === 'smoke' ? 4 : 5;
+  // artillery: the selected gun, how many rounds the next fire mission has, and whether a spot is far enough from it
+  let artyRounds = 6, artyAmmo = 'he', supplyAmmo = 'he';
+  const selTrucks = () => selKeys().map(k => groupOf(st_(), k)).filter(g => g && g.kind === 'truck').map(g => st_().units.find(v => v.id === g.unitIds[0])).filter(u => u && u.alive);
+  const runText = v => { const r = v.run; return r.phase === 'toBase' ? 'driving to the supply base' : r.phase === 'loading' ? `loading (${Math.ceil(r.t)} s)` : r.phase === 'toDrop' ? 'driving to the guns' : `unloading (${Math.ceil(r.t)} s)`; };
+  const myGunSpots = () => mine().filter(u => u.kind === 'gun').map(u => gunSpot(u));
+  const dropOk = (x, y) => myGunSpots().some(([gx, gy]) => Math.hypot(x - gx, y - gy) <= SUPPLY.dropRange);
+  const selGuns = () => [...new Set(selKeys().map(k => gunOfGroup(st_(), groupOf(st_(), k))))].filter(u => u && u.alive);
+  const selGun = () => selGuns()[0] || null;
+  const fireOk = (x, y) => selGuns().some(u => { const [gx, gy] = gunSpot(u), d = Math.hypot(x - gx, y - gy); return d >= artOf(u).minRange && d <= artOf(u).maxRange; });
+  const artSel = () => artOf(selGun());
+  // smoke: the men of the selected groups who still have a smoke grenade, and whether one of them can reach a spot
+  const smokers = () => selKeys().flatMap(k => groupOf(st_(), k).unitIds).map(id => st_().units.find(u => u.id === id)).filter(u => u && u.alive && !u.broken && u.kind !== 'tank' && u.smoke > 0);
+  const smokeReach = (x, y) => smokers().some(u => Math.hypot(u.x - x, u.y - y) <= SMOKE.range && throwClear(terrain, u, x, y));
+  const endFocus = () => { focusPlace = null; focusDrag = null; $('focusHint').hidden = true; };
+  const sendFocus = (x, y, r) => { if (focusPlace === 'supply') { send({ type: 'supply', groups: selKeys(), ammo: supplyAmmo, x, y }); endFocus(); updatePanel(); return; }
+    if (focusPlace === 'fire') { send({ type: 'fireMission', groups: selKeys(), x, y, r, rounds: artyRounds, ammo: artyAmmo }); endFocus(); updatePanel(); return; } if (focusPlace === 'smoke') send({ type: 'smoke', groups: selKeys(), x, y, r: r <= 5 ? 0 : r }); else send({ type: 'focus', groups: selKeys(), mode: focusPlace, x, y, r }); endFocus(); updatePanel(); };
+  const clearFocus = () => { if (selGroups.size) send({ type: 'focus', groups: selKeys(), mode: null }); endFocus(); updatePanel(); };
+  const setMode = mode => { if (!selGroups.size) return; send({ type: 'pace', groups: selKeys(), mode }); updatePanel(); };
+  // Grid reference (km east / north of the map's south-west corner, as on the grid) and ground height under a point.
+  const showCursor = (wx, wy) => { const B = map.bounds; if (wx < B.minX || wx > B.maxX || wy < B.minY || wy > B.maxY) { $('cursorInfo').textContent = 'Off the map'; return; }
+    const G = map.grid || { x0: B.minX, y0: B.maxY }, e = (wx - G.x0) / 1000, n = (G.y0 - wy) / 1000, h = terrain.hasDem ? terrain.groundAt(wx, wy) : null;
+    $('cursorInfo').textContent = `Grid E ${e.toFixed(3)} km  N ${n.toFixed(3)} km  ·  ${h == null ? 'no elevation data' : 'Elevation ' + Math.round(h) + ' m'}`; };
+  const unitAt = (x, y, fat = 8) => { const rad = Math.max(3, fat / R.cam.zoom); let best = null, bd = rad; for (const u of mine()) { if (u.mounted) continue; const d = Math.hypot(u.x - x, u.y - y) - (u.kind === 'tank' ? TANK.len / 2 : u.kind === 'gun' ? (u.carried ? 0 : GUN.len / 2) : u.kind === 'truck' ? TRUCK.len / 2 : 0); if (d < bd) { bd = d; best = u; } } return best; };
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('mousedown', e => { const [wx, wy] = R.screenToWorld(e.offsetX, e.offsetY);
+    if (e.button === 0 && focusPlace) { focusDrag = { x: wx, y: wy, r: fR0() }; drag = { b: 'focus' }; return; }
+    if (e.button === 0) { const h = handleAt(e.offsetX, e.offsetY, 13); if (h) { startEdit(h, wx, wy); drag = { b: 'edit' }; return; } }
+    if (e.button === 0) { const p = pinAt(e.offsetX, e.offsetY); if (p) { selectKey(p.key, e.shiftKey); syncSel(); updatePanel(); drag = { b: 'pin' }; return; } }
+    drag = { b: e.button, sx: e.offsetX, sy: e.offsetY, wx, wy, moved: false, cx: R.cam.x, cy: R.cam.y }; });
+  addEventListener('mouseup', e => {
+    if (!drag) return;
+    const [wx, wy] = R.screenToWorld(e.offsetX, e.offsetY);
+    if (drag.b === 'edit') { finishEdit(); drag = null; updatePanel(); return; }
+    if (drag.b === 'pin') { drag = null; return; }
+    if (drag.b === 'focus') { const f = focusDrag; drag = null; if (f) sendFocus(f.x, f.y, f.r); return; }
+    if (drag.b === 0) {
+      if (box) {
+        if (!e.shiftKey) selGroups.clear();
+        const [ax, ay] = R.screenToWorld(Math.min(box.x0, box.x1), Math.min(box.y0, box.y1)), [bx, by] = R.screenToWorld(Math.max(box.x0, box.x1), Math.max(box.y0, box.y1));
+        for (const u of mine()) if (u.x >= ax && u.x <= bx && u.y >= ay && u.y <= by && squadOf(u)) selectKey(String(u.squad), true);
+      } else { const u = unitAt(wx, wy); if (u && squadOf(u)) clickSoldier(u, e.shiftKey); else if (!e.shiftKey) { selGroups.clear(); tapHouse(wx, wy); } }
+    } else if (drag.b === 2 && selGroups.size) {
+      // press = where the formation goes, drag = which way it faces
+      sendMove(drag.wx, drag.wy, drag.moved ? Math.atan2(wy - drag.wy, wx - drag.wx) : null);
+    }
+    drag = null; box = null; preview = null; place = null; syncSel(); updatePanel();
+  });
+  canvas.addEventListener('mousemove', e => {
+    const [wx, wy] = R.screenToWorld(e.offsetX, e.offsetY);
+    hoverBuilding = buildingAt(terrain, wx, wy);
+    const tip = $('tooltip');
+    if (hoverBuilding != null) {
+      const b = map.buildings[hoverBuilding];
+      const src = { osm: 'from OSM building:levels', height: 'estimated from height', type: 'estimated from building type' }[b.levelsSource];
+      tip.innerHTML = `<b>${b.name || b.type.replace(/_/g, ' ')}</b><br>${b.levels} storey${b.levels > 1 ? 's' : ''} (${src})<br><i>right-click to enter</i>`;
+      tip.style.left = e.clientX + 14 + 'px'; tip.style.top = e.clientY + 14 + 'px'; tip.hidden = false;
+    } else tip.hidden = true;
+    showCursor(wx, wy);
+    if (!drag) { canvas.style.cursor = focusPlace ? 'crosshair' : handleAt(e.offsetX, e.offsetY, 13) ? 'grab' : pinAt(e.offsetX, e.offsetY) ? 'pointer' : ''; return; }
+    if (drag.b === 'edit') { moveEdit(wx, wy); canvas.style.cursor = 'grabbing'; return; }
+    if (drag.b === 'focus') { if (focusDrag) focusDrag.r = Math.max(fRmin(), Math.min(fRmax(), Math.hypot(wx - focusDrag.x, wy - focusDrag.y) || fR0())); return; }
+    if (drag.b === 'pin') return;
+    if (Math.hypot(e.offsetX - drag.sx, e.offsetY - drag.sy) > 5) drag.moved = true;
+    if (drag.b === 0 && drag.moved) box = { x0: drag.sx, y0: drag.sy, x1: e.offsetX, y1: e.offsetY };
+    if (drag.b === 2 && selGroups.size) { preview = makePreview(drag.wx, drag.wy, drag.moved ? Math.atan2(wy - drag.wy, wx - drag.wx) : defaultFacing(drag.wx, drag.wy)); return; }
+    if ((drag.b === 2 || drag.b === 1) && drag.moved) { R.cam.x = drag.cx - (e.offsetX - drag.sx) / R.cam.zoom; R.cam.y = drag.cy - (e.offsetY - drag.sy) / R.cam.zoom; }
+  });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (preview && place && drag && drag.b === 2) { changeSpacing(e.deltaY < 0 ? 1 : -1); return; }   // stretch / squeeze while placing
+    const [wx, wy] = R.screenToWorld(e.offsetX, e.offsetY);
+    R.cam.zoom = Math.max(0.1, Math.min(12, R.cam.zoom * Math.exp(-e.deltaY * 0.0015)));
+    const [nx, ny] = R.screenToWorld(e.offsetX, e.offsetY); R.cam.x += wx - nx; R.cam.y += wy - ny;
+  }, { passive: false });
+
+  // --- Touch: tap = select / move, 1 finger drag = pan, 2 fingers = pinch zoom + pan ---
+  const tpos = t => { const r = canvas.getBoundingClientRect(); return [t.clientX - r.left, t.clientY - r.top]; };
+  let tg = null; // gesture state
+  canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    const ts = [...e.touches].map(tpos);
+    if (ts.length >= 2) {
+      const [a, b] = ts; tg = { mode: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2, moved: true };
+    } else {
+      if (focusPlace) { const [wx, wy] = R.screenToWorld(ts[0][0], ts[0][1]); focusDrag = { x: wx, y: wy, r: fR0() }; tg = { mode: 'focus', moved: true }; return; }
+      const h = handleAt(ts[0][0], ts[0][1], 26);
+      if (h) { const [wx, wy] = R.screenToWorld(ts[0][0], ts[0][1]); startEdit(h, wx, wy); tg = { mode: 'edit', moved: true }; return; }
+      tg = { mode: 'one', sx: ts[0][0], sy: ts[0][1], lx: ts[0][0], ly: ts[0][1], moved: false };
+      // touch and hold (squad selected): place the formation, then drag to turn it
+      const g = tg; g.hold = setTimeout(() => { if (tg === g && !g.moved && selGroups.size) { const [wx, wy] = R.screenToWorld(g.sx, g.sy); g.mode = 'place'; g.wx = wx; g.wy = wy; preview = makePreview(wx, wy, defaultFacing(wx, wy)); } }, 450);
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault(); if (!tg) return;
+    const ts = [...e.touches].map(tpos);
+    if (ts.length >= 2) {
+      const [a, b] = ts, d = Math.hypot(a[0] - b[0], a[1] - b[1]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      if (tg.mode !== 'pinch') { tg = { mode: 'pinch', d, mx, my, moved: true }; return; }
+      const [wx, wy] = R.screenToWorld(mx, my);
+      R.cam.zoom = Math.max(0.1, Math.min(12, R.cam.zoom * d / tg.d));
+      const [nx, ny] = R.screenToWorld(mx, my); R.cam.x += wx - nx; R.cam.y += wy - ny;   // keep point under fingers
+      R.cam.x -= (mx - tg.mx) / R.cam.zoom; R.cam.y -= (my - tg.my) / R.cam.zoom;           // two-finger pan
+      tg.d = d; tg.mx = mx; tg.my = my;
+    } else if (tg.mode === 'focus') { const [wx, wy] = R.screenToWorld(...ts[0]); const d = Math.hypot(wx - focusDrag.x, wy - focusDrag.y); if (d > 3) focusDrag.r = Math.max(fRmin(), Math.min(fRmax(), d));
+    } else if (tg.mode === 'edit') { moveEdit(...R.screenToWorld(...ts[0]));
+    } else if (tg.mode === 'place') {
+      const [wx, wy] = R.screenToWorld(...ts[0]); if (Math.hypot(wx - tg.wx, wy - tg.wy) > 1) { tg.facing = Math.atan2(wy - tg.wy, wx - tg.wx); preview = makePreview(tg.wx, tg.wy, tg.facing); }
+    } else if (tg.mode === 'one') {
+      const [x, y] = ts[0];
+      if (Math.hypot(x - tg.sx, y - tg.sy) > 10) tg.moved = true;
+      if (tg.moved) { R.cam.x -= (x - tg.lx) / R.cam.zoom; R.cam.y -= (y - tg.ly) / R.cam.zoom; }
+      tg.lx = x; tg.ly = y;
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchend', e => {
+    e.preventDefault();
+    if (tg && tg.hold) clearTimeout(tg.hold);
+    if (tg && tg.mode === 'focus' && e.touches.length === 0) { const f = focusDrag; if (f) sendFocus(f.x, f.y, f.r); }
+    else if (tg && tg.mode === 'edit' && e.touches.length === 0) { finishEdit(); updatePanel(); }
+    else if (tg && tg.mode === 'place' && e.touches.length === 0) { sendMove(tg.wx, tg.wy, tg.facing ?? null); preview = null; }
+    else if (tg && tg.mode === 'one' && !tg.moved && e.touches.length === 0) {
+      const [wx, wy] = R.screenToWorld(tg.sx, tg.sy);
+      showCursor(wx, wy);
+      const u = unitAt(wx, wy, 24), pin = pinAt(tg.sx, tg.sy);
+      if (pin) selectKey(pin.key);   // zoomed out, the pin wins over a soldier near it
+      else if (u && squadOf(u)) clickSoldier(u, false);
+      else if (selGroups.size) sendMove(wx, wy, null);
+      else tapHouse(wx, wy);
+      syncSel(); updatePanel();
+    }
+    if (e.touches.length === 0) tg = null;
+  }, { passive: false });
+  canvas.addEventListener('touchcancel', () => { if (tg && tg.hold) clearTimeout(tg.hold); tg = null; preview = null; placeSpacing = null; place = null; edit = null; });
+
+  const floor = delta => selGroups.size && send({ type: 'floor', groups: selKeys(), delta });
+  const stop = () => selGroups.size && send({ type: 'stop', groups: selKeys() });
+  const selectAll = () => { selGroups.clear(); mySquads().forEach(q => selGroups.add(String(q.id))); syncSel(); updatePanel(); };
+  const togglePause = () => send({ type: 'pause', paused: !server.state.paused });
+  addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (k === ' ') { e.preventDefault(); togglePause(); }
+    else if (k === 'e' || k === 'pageup') { e.preventDefault(); floor(+1); }
+    else if (k === 'q' || k === 'pagedown') { e.preventDefault(); floor(-1); }
+    else if (k === 'c') setContours(!contours);
+    else if (k === 'g') setGrid(!grid);
+    else if (k === 'm') toggleMute();
+    else if (k === 'x') stop();
+    else if (k === '1') setFormation('line'); else if (k === '2') setFormation('column'); else if (k === '3') setFormation('double'); else if (k === '4') setFormation('arrow');
+    else if (k === '[' || k === '-') changeSpacing(-1); else if (k === ']' || k === '=' || k === '+') changeSpacing(+1);
+    else if (k === 't') startFocus('watch'); else if (k === 'f') startFocus('suppress'); else if (k === 'k') startFocus('smoke'); else if (k === 'r') startFocus('fire'); else if (k === 'l') { supplyAmmo = 'he'; startFocus('supply'); } else if (k === 'backspace' || k === 'delete') clearFocus();
+    else if (k === 'z') setMode('sneak'); else if (k === 'n') setMode('normal'); else if (k === 'h') setMode('hurry');
+    else if (k === 'tab') { e.preventDefault(); cycleTeam(); syncSel(); updatePanel(); }
+    else if (k === 'escape' && focusPlace) endFocus();
+    else if (k === 'escape') { selGroups.clear(); preview = null; placeSpacing = null; place = null; edit = null; drag = null; syncSel(); updatePanel(); }
+    else if (e.ctrlKey && k === 'a') { e.preventDefault(); selectAll(); }
+    else keys.add(k);
+  });
+  addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  $('pauseBtn').onclick = togglePause;
+  $('gridBtn').onclick = () => setGrid(!grid); $('tGrid').onclick = () => setGrid(!grid);
+  $('contoursBtn').onclick = () => setContours(!contours); $('tContours').onclick = () => setContours(!contours);
+  $('soundBtn').onclick = toggleMute; $('tSound').onclick = toggleMute;
+  $('tAll').onclick = selectAll;
+  $('tNone').onclick = () => { selGroups.clear(); syncSel(); updatePanel(); };
+  const FORMS = Object.keys(FORMATIONS);
+  $('tForm').onclick = () => { const g = selKeys().map(k => groupOf(st_(), k))[0]; if (g) setFormation(FORMS[(FORMS.indexOf(g.formation) + 1) % FORMS.length]); };
+  document.querySelectorAll('#moveCtl button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+  $('watchBtn').onclick = () => startFocus('watch'); $('smokeBtn').onclick = () => startFocus('smoke'); $('supBtn').onclick = () => startFocus('suppress'); $('clearFocusBtn').onclick = clearFocus;
+  $('fireBtn').onclick = () => startFocus('fire');
+  document.querySelectorAll('#artyCtl button[data-ammo]').forEach(b => b.onclick = () => { artyAmmo = b.dataset.ammo; updatePanel(); if (focusPlace === 'fire') startFocus('fire'); });
+  $('supplyHe').onclick = () => { supplyAmmo = 'he'; startFocus('supply'); }; $('supplySmoke').onclick = () => { supplyAmmo = 'smoke'; startFocus('supply'); }; $('ceaseBtn').onclick = () => { if (selGun()) send({ type: 'ceaseFire', groups: selKeys() }); updatePanel(); };
+  document.querySelectorAll('#artyCtl button[data-rounds]').forEach(b => b.onclick = () => { artyRounds = +b.dataset.rounds; updatePanel(); if (focusPlace === 'fire') startFocus('fire'); });
+  document.querySelectorAll('#teamCtl button').forEach(b => b.onclick = () => { const k = selKeys()[0]; if (!k) return; const sid = String(parseInt(k, 10)); selectKey(sid + b.dataset.team); syncSel(); updatePanel(); });
+  document.querySelectorAll('#formCtl button').forEach(b => b.onclick = () => setFormation(b.dataset.form));
+  $('tUp').onclick = () => floor(+1); $('tDown').onclick = () => floor(-1);
+  $('tStop').onclick = stop;
+  $('tPause').onclick = togglePause;
+  $('floorUp').onclick = () => floor(+1); $('floorDown').onclick = () => floor(-1);
+  $('stopBtn').onclick = stop;
+  document.querySelectorAll('#speed button').forEach(b => b.onclick = () => {
+    server.speed = +b.dataset.speed; document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', x === b));
+  });
+
+  function updatePanel() {
+    const st = server.state; syncSel(); const sel = st.units.filter(u => selected.has(u.id));
+    const ks = selKeys(), gs = ks.map(k => groupOf(st, k));
+    $('formCtl').hidden = !gs.length || gs.every(g => isVehicle(g));
+    document.querySelectorAll('#formCtl button[data-form]').forEach(b => b.classList.toggle('on', gs.length > 0 && gs.every(g => g.formation === b.dataset.form)));
+    const sq = ks.length === 1 && st.squads.find(q => q.id === parseInt(ks[0], 10));
+    $('teamCtl').hidden = !(sq && sq.teams && sq.teams.length);
+    document.querySelectorAll('#teamCtl button').forEach(b => b.classList.toggle('on', ks.length === 1 && ks[0] === String(parseInt(ks[0], 10)) + b.dataset.team));
+    if (gs.length) $('tForm').textContent = 'Formation: ' + FORMATIONS[gs[0].formation];
+    $('moveCtl').hidden = !gs.length; $('focusCtl').hidden = !gs.length || gs.every(g => g.kind === 'gun' || g.kind === 'truck');
+    { const tr = selTrucks(); $('supplyCtl').hidden = !tr.length;
+      if (tr.length) $('supplyState').textContent = tr.map(v => `${v.name}: ${v.load ? `${v.load.n} ${loadName(v.load)} on board` : 'empty'}${v.run ? ' · ' + runText(v) : ''}`).join(' · '); }
+    document.querySelectorAll('#artyCtl button[data-ammo]').forEach(b => b.classList.toggle('on', b.dataset.ammo === artyAmmo));
+    { const gu = selGun(); $('artyCtl').hidden = !gu;
+      if (gu) { document.querySelectorAll('#artyCtl button[data-rounds]').forEach(b => b.classList.toggle('on', +b.dataset.rounds === artyRounds)); $('ceaseBtn').hidden = !gu.mission; $('fireBtn').disabled = gu.shells <= 0;
+        $('ceaseBtn').hidden = !selGuns().some(v => v.mission);
+        $('artyState').textContent = selGuns().filter(v => v.mission).map(v => `${v.name}: ${v.mission.left} of ${v.mission.rounds} to go, ${v.mission.spotter ? 'observed' : 'unobserved'}`).join(' · '); } }
+    document.querySelectorAll('#moveCtl button').forEach(b => b.classList.toggle('on', gs.length > 0 && gs.every(g => (g.mode || 'normal') === b.dataset.mode)));
+    const fo = gs.map(g => g.focus).find(Boolean); $('clearFocusBtn').hidden = !gs.some(g => g.focus || (g.teams || []).some(t => t.focus));
+    { const men = gs.flatMap(g => g.unitIds).map(id => st.units.find(u => u.id === id)).filter(u => u && u.alive && !u.kind), n = men.reduce((a, u) => a + (u.smoke || 0), 0);
+      $('smokeBtn').hidden = !men.length; $('smokeLeft').textContent = men.length ? `${n} smoke grenade${n === 1 ? '' : 's'}` : ''; $('smokeBtn').disabled = !n; }
+    $('focusState').textContent = fo ? (fo.mode === 'watch' ? 'watching an area' : 'suppressing an area') : '';
+    const label = k => { const sqq = st.squads.find(q => q.id === parseInt(k, 10)); const g = groupOf(st, k); return g === sqq ? sqq.name : `${sqq.name}: ${g.name} team`; };
+    const head = ks.map(k => { const g = groupOf(st, k), gu = gunOfGroup(st, g); return g.kind === 'tank' ? `<b>${g.name}</b> · ${TANK.name} · crew of 4` : g.kind === 'truck' ? `<b>${g.name}</b> · ${TRUCK.name} · driver` : g.kind === 'gun' ? `<b>${g.name}</b> · ${artOf(gu).name}, towed by an ${GUN.tow} · driver + ${g.unitIds.filter(id => { const u = st.units.find(v => v.id === id); return u && u.alive && u.kind === 'crew' && !u.driver; }).length} of ${GUN.crew} crew`
+      : `<b>${label(k)}</b>${g.kind === 'mortar' && gu ? ' · ' + artOf(gu).name : ''} · ${FORMATIONS[g.formation]} · ${g.unitIds.filter(id => st.units.find(u => u.id === id)?.alive).length} men`; }).join('<br>');
+    $('selection').innerHTML = sel.length ? head + sel.map(u => {
+      if (u.kind === 'tank') {
+        const doing = !u.alive ? 'knocked out' : u.path.length ? `moving ${Math.round((u.speed || 0) * 3.6)} km/h` : u.targetId ? (u.reactLeft > 0 || Math.abs(Math.atan2(Math.sin((u.turretGoal ?? 0) - u.turret), Math.cos((u.turretGoal ?? 0) - u.turret))) > 0.05 ? 'turret turning onto target' : 'firing') : u.supActive ? 'suppressing' : 'holding';
+        return `<div class="u" title="${TANK.name}"><span>${u.name} <small style="color:#666">${TANK.name}</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
+          + `<div class="ud">120 mm ${u.shells} · M240 ${u.ammo} · ${doing}</div>`;
+      }
+      if (u.kind === 'truck') {
+        const doing = !u.alive ? 'destroyed' : u.run ? runText(u) : u.path.length ? `driving, ${Math.round((u.speed || 0) * 3.6)} km/h` : 'parked';
+        return `<div class="u" title="${TRUCK.name}"><span>${u.name} <small style="color:#666">M1083 FMTV</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
+          + `<div class="ud">${u.load ? `${u.load.n} ${loadName(u.load)} rounds on board` : 'empty'} · ${doing}</div>`;
+      }
+      if (u.kind === 'gun') {
+        const A = artOf(u), what = u.carried || u.wpn === 'm120' ? 'mortar' : 'gun';
+        const doing = !u.alive ? 'knocked out' : u.deploy === 'carried' ? 'carried by the section' : u.deploy === 'limbering' ? (u.deployT > 0 ? `hitching up the ${what} (${Math.ceil(u.deployT)} s)` : 'crew climbing in') : u.path.length ? `towing, ${Math.round((u.speed || 0) * 3.6)} km/h` : u.deploy === 'emplacing' ? `setting up the ${what} (${Math.ceil(A.emplace - u.deployT)} s)`
+          : u.mission ? (u.mission.laid ? `firing (${u.mission.left} to go)` : `laying the ${what}`) + (u.mission.spotter ? `, observed by ${u.mission.spotter}` : ', unobserved (wide spread)') : u.deploy === 'ready' ? 'ready to fire' : 'hitched up';
+        return `<div class="u" title="${A.name}"><span>${u.name} <small style="color:#666">${A.short}${u.carried ? '' : ' + Humvee'}</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
+          + `<div class="ud">ready at the ${what}: HE ${u.shells}, smoke ${u.smokeShells || 0} · ${doing}${(() => { const [gx, gy] = gunSpot(u), cs = (st.crates || []).filter(c => c.team === u.team && (c.cal || 'm119') === (u.wpn || 'm119') && Math.hypot(c.x - gx, c.y - gy) <= SUPPLY.crateRange); return cs.length ? ' · crates: ' + cs.map(c => `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`).join(', ') : ' · no crate nearby'; })()}</div>`;
+      }
+      const bd = u.building != null && map.buildings[u.building];
+      const where = bd ? `in ${bd.name || bd.type.replace(/_/g, ' ')}, ${u.floor ? 'floor ' + u.floor : 'ground floor'}` : '';
+      const doing = !u.alive ? 'dead' : u.driver ? 'at the wheel' : u.mounted ? 'riding in the Humvee' : u.broken ? 'BROKEN, fleeing' : u.stairsLeft > 0 ? 'on the stairs' : u.sup >= 65 ? 'pinned down' : u.path.length ? 'moving' : u.targetId ? 'firing' : u.atGun ? (u.tag === 'M' ? 'at the mortar' : 'working the gun') : 'holding';
+      const pat = u.treat != null && st.units.find(v => v.id === u.treat);
+      const doing2 = u.fetch ? (u.fetch.n ? `carrying ${u.fetch.n} rounds back` : 'fetching rounds from the crate') : pat && u.alive ? (u.path.length ? `going to treat ${pat.name}` : `treating ${pat.name} (${Math.round(pat.hp)} hp)`) : doing;
+      const W = WEAPONS[u.weapon], short = ({ carbine: 'M4A1', m249: 'M249', gren: 'M4A1/M320', dmr: 'M110A1', sniper: 'M2010', rifle: 'Rifle', lmg: 'LMG', smg: 'SMG' }[u.weapon] || W.name) + (u.at ? ` · ${AT[u.at.kind].short} ${u.at.n}` : '');
+      const stress = u.sup > 10 || u.morale < 60 ? ` · morale ${Math.round(u.morale)} · supp ${Math.round(u.sup)}` : '';
+      return `<div class="u" title="${W.name}"><span>${u.fireteam ? `<i class="ft">${u.fireteam}</i> ` : ''}${u.name} <small style="color:#666">${u.role || ''}</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
+        + `<div class="ud">${short} ${u.ammo}${W.grenades ? ` · ${u.grenades} gren` : ''} · ${doing2}${where ? ' · ' + where : ''}${stress}</div>`;
+    }).join('') : 'No squad selected. Click a soldier to select his section; click him again for just his fire team.';
+    $('floorCtl').hidden = !sel.some(u => u.building != null && u.alive);
+    $('stopBtn').hidden = !sel.length;
+  }
+
+  let last = performance.now(), panelT = 0, lastLog = 0;
+  function frame(now) {
+    const dt = (now - last) / 1000; last = now;
+    const st = server.update(dt);
+    const pan = 300 / R.cam.zoom * dt;
+    if (keys.has('w') || keys.has('arrowup')) R.cam.y -= pan; if (keys.has('s') || keys.has('arrowdown')) R.cam.y += pan;
+    if (keys.has('a') || keys.has('arrowleft')) R.cam.x -= pan; if (keys.has('d') || keys.has('arrowright')) R.cam.x += pan;
+    if ((visT -= dt) <= 0) { visible = visibleEnemies(st, terrain, TEAM); for (const u of st.units) if (!u.alive && visible.has(u.id)) seenDead.add(u.id); visT = 0.25; }
+    const liveVisible = new Set([...visible].filter(id => st.units.find(u => u.id === id)?.alive));
+    const marks = edit ? [{ ...markerOf(edit.key, edit.over), active: true, bad: !!(edit.route && !edit.route.ok) }, ...selectedMarkers().filter(m => m.key !== edit.key)] : preview ? preview.map(m => ({ ...m, active: true })) : selectedMarkers();
+    const fm = focusMarks();
+    if (focusDrag) { const fire = focusPlace === 'fire' && selGun(), spotter = fire ? spotterAt(focusDrag.x, focusDrag.y) : null, gc = fire ? gunSpot(selGun()) : null;
+      const spread = fire ? missionSpread(focusDrag.r, Math.hypot(focusDrag.x - gc[0], focusDrag.y - gc[1]), !!spotter) : 0;
+      fm.push({ ...focusDrag, mode: focusPlace, sel: true, c: gc, spotter, spread, n: focusPlace === 'fire' ? artyRounds * Math.max(1, selGuns().length) : focusPlace === 'smoke' ? (focusDrag.r <= 5 ? 1 : focusDrag.r < 14 ? 2 : 3) : 0,
+        bad: focusPlace === 'smoke' ? !smokeReach(focusDrag.x, focusDrag.y) : focusPlace === 'fire' ? !fireOk(focusDrag.x, focusDrag.y) : false, danger: !!fire && dangerClose(focusDrag.x, focusDrag.y, spread) }); }
+    if (focusDrag && focusPlace === 'supply') { const f = fm[fm.length - 1]; f.n = 0; f.ammo = supplyAmmo; f.bad = !dropOk(focusDrag.x, focusDrag.y); }
+    const throwRings = focusPlace === 'smoke' ? smokers().map(u => [u.x, u.y]) : focusPlace === 'fire' ? selGuns().map(u => [...gunSpot(u), artOf(u).minRange]) : focusPlace === 'supply' ? myGunSpots().map(p => [...p, SUPPLY.dropRange]) : [];
+    R.draw(st, { selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: cones(), focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })) });
+    playEffects(st);
+    if ((panelT -= dt) <= 0) { updatePanel(); panelT = 0.2; }
+    const m = Math.floor(st.time / 60), s = Math.floor(st.time % 60);
+    $('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
+    $('pauseBtn').textContent = st.paused ? 'Resume (Space)' : 'Pause (Space)';
+    document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', +x.dataset.speed === server.speed));
+    $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory: area cleared' : 'Defeat') : st.paused ? 'PAUSED: give orders, then press Space' : `Enemies spotted: ${liveVisible.size}`;
+    if (st.log.length !== lastLog) { lastLog = st.log.length; $('log').innerHTML = st.log.slice(-5).map(l => `${Math.floor(l.t / 60)}:${String(Math.floor(l.t % 60)).padStart(2, '0')} ${l.msg}`).join('<br>'); }
+    requestAnimationFrame(frame);
+  }
+  send({ type: 'pause', paused: true }); // start paused, Firefight-style: plan first
+  requestAnimationFrame(frame);
+}
+start();

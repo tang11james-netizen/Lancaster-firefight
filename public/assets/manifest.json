@@ -1,0 +1,68 @@
+{
+ "trees": [
+  "oak-1.png",
+  "forest-1.png",
+  "forest-2.png",
+  "forest-3.png",
+  "forest-5.png",
+  "forest-7.png",
+  "fruit-1.png",
+  "fruit-3.png",
+  "poplar-1.png",
+  "poplar-2.png",
+  "poplar-3.png"
+ ],
+ "hedge": "ground/hedge.png",
+ "tarmac": "ground/tarmac.png",
+ "paving": "ground/paving.png",
+ "grass": "ground/grass.jpg",
+ "units": {
+  "blue": "units/blue.png",
+  "red": "units/red.png"
+ },
+ "sounds": {
+  "rifle": "sounds/shoot_rifle.mp3",
+  "lmg": "sounds/shoot_LMG.mp3",
+  "smg": "sounds/shoot_SMG.mp3",
+  "ricochet": "sounds/ricochet_stone.mp3",
+  "flyby": "sounds/bullet_fly_by.mp3",
+  "blast": "sounds/explode_grenade.mp3",
+  "launcher": "sounds/shoot_grenade_launcher.mp3",
+  "cannon": "sounds/shoot_cannon.mp3",
+  "shell": "sounds/shell_explode.mp3"
+ },
+ "fields": [
+  "fields/wheat1.png",
+  "fields/ploughed1.png",
+  "fields/ploughed2.png",
+  "fields/mud1.png",
+  "fields/wheat2.png",
+  "fields/dry1.png",
+  "fields/ploughed3.png",
+  "fields/marsh1.png"
+ ],
+ "vehicles": {
+  "abrams": {
+   "hull": "units/abrams-hull.png",
+   "turret": "units/abrams-turret.png"
+  }
+ },
+ "craters": {
+  "mud": [
+   "craters/mud1.png",
+   "craters/mud2.png",
+   "craters/mud3.png",
+   "craters/mud4.png",
+   "craters/mud5.png",
+   "craters/mud6.png"
+  ],
+  "concrete": [
+   "craters/concrete1.png",
+   "craters/concrete2.png",
+   "craters/concrete3.png",
+   "craters/concrete4.png",
+   "craters/concrete5.png",
+   "craters/concrete6.png"
+  ]
+ }
+}

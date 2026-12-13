@@ -1,0 +1,22 @@
+{
+  "name": "lancaster-firefight",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Top-down real-time-with-pause tactics prototype on real Lancaster (UK) OpenStreetMap data",
+  "scripts": {
+    "start": "node server.mjs",
+    "fetch-map": "node scripts/fetch-map.mjs",
+    "test": "node scripts/sim-test.mjs",
+    "diagnose": "node scripts/diagnose-map.mjs",
+    "fetch-dem": "node scripts/fetch-dem.mjs",
+    "rebuild-map": "node scripts/fetch-map.mjs public/data/lancaster-raw.json",
+    "bench": "node scripts/bench-load.mjs"
+  },
+  "engines": {
+    "node": ">=14"
+  },
+  "dependencies": {
+    "ws": "^8.23.2"
+  }
+}

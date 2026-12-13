@@ -1,0 +1,12 @@
+# Render (render.com) free web service for the game. Render reads this when the repository is connected as a Blueprint.
+services:
+  - type: web
+    name: lancaster-firefight
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: GAME_PASSWORD
+        sync: false   # Render asks for it when the service is created
