@@ -469,10 +469,11 @@ export function makeRenderer(canvas, map, assets = {}) {
     // Team pins when zoomed out: a map pin with a soldier, 'Infantry', and the squad / team.
     if ((view.pins || []).length) {
       ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+      const [PD, PL] = view.team === 'red' ? ['#7a1f14', '#e0705a'] : ['#1d4f8a', '#4d9be6'];   // pins in the player's own colour
       for (const p of view.pins) { const [wx, wy] = worldToScreen(p.x, p.y), sx = p.sx ?? wx, sy = p.sy ?? wy, py = sy - 30;   // the pin's point is at (sx, sy), on the troops
-        if (Math.hypot(sx - wx, sy - wy) > 3) { ctx.strokeStyle = '#1d4f8a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(wx, wy); ctx.stroke(); }   // a lifted pin: a stem down to its team
-        ctx.fillStyle = '#1d4f8a'; ctx.beginPath(); ctx.arc(wx, wy, 2.5, 0, 7); ctx.fill();
-        ctx.fillStyle = p.sel ? '#ffd23a' : '#4d9be6'; ctx.strokeStyle = '#1d4f8a'; ctx.lineWidth = 1.5;
+        if (Math.hypot(sx - wx, sy - wy) > 3) { ctx.strokeStyle = PD; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(wx, wy); ctx.stroke(); }   // a lifted pin: a stem down to its team
+        ctx.fillStyle = PD; ctx.beginPath(); ctx.arc(wx, wy, 2.5, 0, 7); ctx.fill();
+        ctx.fillStyle = p.sel ? '#ffd23a' : PL; ctx.strokeStyle = PD; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(sx, py, 13, Math.PI * 0.8, Math.PI * 2.2); ctx.lineTo(sx, sy); ctx.closePath(); ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#163a66';
         if (p.kind === 'tank') { ctx.fillRect(sx - 7, py - 2, 14, 7); ctx.beginPath(); ctx.arc(sx, py - 2, 4, Math.PI, 0); ctx.fill(); ctx.fillRect(sx, py - 5, 9, 2); }   // a tank: hull, turret, gun

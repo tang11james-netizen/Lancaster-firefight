@@ -353,21 +353,14 @@ async function start() {
       const title = g.kind === 'tank' ? 'Tank' : g.kind === 'gun' ? (gu && gu.wpn === 'm120' ? 'Heavy mortar' : 'Artillery') : g.kind === 'mortar' ? 'Mortar' : g.kind === 'truck' ? 'Supply' : sq.type === 'medic' ? 'Medics' : sq.type === 'engineer' ? 'Engineers' : 'Infantry';
       const label = g.kind === 'tank' ? `${g.name} · ${TANK.name}` : g.kind === 'gun' || g.kind === 'mortar' ? `${g.name.replace(/ \(\d+ mm\)/, '')} · ${gu ? artOf(gu).short : ''}` : g.kind === 'truck' ? `${g.name} · M1083 FMTV` : sq.type === 'medic' ? g.name : `${sq.type === 'engineer' ? 'Eng. squad' : 'Squad'} ${sq.id}${g !== sq ? ' · ' + g.name + ' Team' : ''}`;
       return { key, x: c[0], y: c[1], sx, sy, ax: sx, ay: sy, kind, title, label, sel: selGroups.has(key) || selGroups.has(String(sq.id)) }; }).filter(Boolean);
-    // Each pin's point sits right on its troops, with the labels above the pin. Pins of teams standing close together
-    // would overlap: the higher one is lifted straight up on a longer stem, so it still points down at its own team.
-    // With many groups close together a single column of lifted pins would get very tall: a pin that can't go straight up
-    // within two places takes the nearest free spot up and to one side instead, still on a stem down to its troops.
-    out.sort((a, b) => b.sy - a.sy);
-    const CAND = [[0, 0], [0, -1], [0, -2]]; for (let k = 1; k <= 4; k++) for (let j = 1; j <= 4; j++) CAND.push([-j, -k], [j, -k]); CAND.sort((a, b) => Math.hypot(a[0] * 1.3, a[1]) - Math.hypot(b[0] * 1.3, b[1]));
-    const placed = [], hits = (x, y) => placed.some(q => Math.abs(x - q.sx) < PIN_W && Math.abs(y - q.sy) < PIN_H);
-    for (const p of out) { let best = null; for (const [cx, cy] of CAND) { const x = p.ax + cx * PIN_W, y = p.ay + cy * PIN_H; if (!hits(x, y)) { best = [x, y]; break; } }
-      if (!best) { let y = p.ay; while (hits(p.ax, y)) y -= PIN_H; best = [p.ax, y]; }
-      [p.sx, p.sy] = best; placed.push(p); }
+    // Each pin's point sits right on its own troops, even when groups are crowded together (Yusuf, Dec 13): pins may
+    // overlap. The selected group's pin is drawn last, so it is on top; lower pins are drawn over higher ones.
+    out.sort((a, b) => (a.sel - b.sel) || (a.sy - b.sy));
     return out; };
   const PIN_W = 120, PIN_H = 74;   // a pin with its two labels, in screen pixels (the point is at the bottom)
   window.game.pins = () => pins();   // for debugging / tests
   window.game.house = () => house;
-  const pinAt = (x, y) => { for (const p of pins()) if (Math.hypot(x - p.sx, y - (p.sy - 30)) < 20 || (Math.abs(x - p.sx) < 55 && y > p.sy - PIN_H && y < p.sy)) return p; return null; };
+  const pinAt = (x, y) => { for (const p of pins().reverse()) if (Math.hypot(x - p.sx, y - (p.sy - 30)) < 20 || (Math.abs(x - p.sx) < 55 && y > p.sy - PIN_H && y < p.sy)) return p; return null; };
   // A soldier's view zone: his 120 degree arc, each ray cut short where buildings, hedges, woods or hills block it.
   const coneCache = new Map();
   const coneOf = u => {
@@ -531,7 +524,7 @@ async function start() {
       const u = unitAt(wx, wy, 24), pin = pinAt(tg.sx, tg.sy);
       if (pin) selectKey(pin.key);   // zoomed out, the pin wins over a soldier near it
       else if (u && squadOf(u)) clickSoldier(u, false);
-      else if (selGroups.size) sendMove(wx, wy, null);
+      else if (selGroups.size) { selGroups.clear(); preview = null; place = null; edit = null; }   // a tap never moves troops (Yusuf, Dec 13): it lets go of the selection; move by dragging (touch and hold, or drag the marker)
       else tapHouse(wx, wy);
       syncSel(); updatePanel();
     }
