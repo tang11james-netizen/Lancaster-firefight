@@ -1,0 +1,29 @@
+# Builds the Lancaster map from OpenStreetMap (and the elevation grid) on GitHub's machines and saves it in the
+# repository, so the online game loads it in seconds instead of every player downloading it. Run it from the
+# Actions tab ("Build map" > Run workflow), or it runs when this file changes.
+name: Build map
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-map.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/fetch-map.mjs
+      - run: node scripts/diagnose-map.mjs || true
+      - run: ls -la public/data
+      - name: Save the map in the repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f public/data/lancaster.json public/data/lancaster-dem.json
+          git commit -m "Map built from OpenStreetMap" || echo "no change"
+          git push
