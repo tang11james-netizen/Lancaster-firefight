@@ -464,6 +464,13 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
     }
   }
 
+  // One road, one width: the ways of a named / numbered road (same class, same one-way-ness) all get the width most of
+  // its length has, so a road does not swell or narrow from one way to the next (an odd lanes tag on one short piece).
+  { const groups = new Map();
+    for (const r of map.roads) { if (r.foot || r.m6 || !(r.ref || r.name)) continue; const k = r.kind + '|' + (r.ref || r.name) + '|' + r.oneway; (groups.get(k) || groups.set(k, []).get(k)).push(r); }
+    for (const list of groups.values()) { if (list.length < 2) continue; const len = new Map();
+      for (const r of list) len.set(r.width, (len.get(r.width) || 0) + chainLen(r.line));
+      const w = [...len.entries()].sort((a, b) => b[1] - a[1])[0][0]; for (const r of list) r.width = w; } }
   // --- Trim to the river (north and west) and the M6 (east), keeping the side with Lancaster Castle. ---
   const R = map.bounds, ref = proj.toXY(REFERENCE_POINT.lat, REFERENCE_POINT.lon); let m6c = null;
   let river = null, northLine = null;

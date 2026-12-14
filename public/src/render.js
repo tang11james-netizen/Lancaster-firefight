@@ -176,12 +176,11 @@ export function makeRenderer(canvas, map, assets = {}) {
   // Bridges: a soft shadow on what is underneath, dark parapets either side, and the deck in the road's own colour and
   // surface (so a road runs on over its bridge without a change of colour); never thinner than ~4 px on screen, so every
   // crossing stands out at any zoom.
-  const parapets = q => q.par || (q.par = (() => { const h = q.o.width / 2 + 0.55; return [path(offsetChain(q.o.line, h)), path(offsetChain(q.o.line, -h))]; })());
   function drawBridges() {
     const z = cam.zoom, minW = 4 / z;
     const bridgeRoads = P.roads.filter(q => q.o.bridge && !q.solid && visibleBB(q.bb, vb)), bridgeRails = P.rails.filter(q => q.o.bridge && visibleBB(q.bb, vb));
     ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
-    ctx.fillStyle = '#7d7a72'; for (const q of P.bridgeAreas) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
+    bridgeRoads.sort((a, b) => roadRank(a.o.kind) - roadRank(b.o.kind));   // a footway or cycle lane on the same bridge never paints over the road deck
     const sh = Math.max(1.2, 2 / z); ctx.save(); ctx.translate(sh * 0.6, sh); ctx.strokeStyle = 'rgba(25,30,35,.28)';
     // zoomed out a bridge is its road's own width (at least ~2.5 px) with a thin dark edge, so it reads as part of the road, not a blob
     const deckW = r => Math.max(r.width, (roadRank(r.kind) >= 3 ? 2.5 : 2) / z);
@@ -190,10 +189,10 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.restore();
     for (const { o: r, p } of bridgeRoads) { ctx.strokeStyle = '#3a3733'; ctx.lineWidth = Math.max(r.width + 2.2, deckW(r) + 2 / z); ctx.stroke(p); }
     for (const { p } of bridgeRails) { ctx.strokeStyle = '#3a3733'; ctx.lineWidth = Math.max(7, minW + 2 / z); ctx.stroke(p); }
-    for (const q of bridgeRoads) { const { o: r, p } = q, tex = r.foot ? pat.paving : pat.tarmac;
-      ctx.strokeStyle = roadCol(r.kind); ctx.lineWidth = deckW(r); ctx.stroke(p);
-      if (tex && z > 0.55) { ctx.globalAlpha = r.foot ? 0.8 : 0.9; ctx.strokeStyle = tex; ctx.stroke(p); ctx.globalAlpha = 1; }
-      if (z > 0.8) { ctx.strokeStyle = '#d9d5ca'; ctx.lineWidth = Math.max(0.3, 0.8 / z); for (const e of parapets(q)) ctx.stroke(e); } }   // parapet tops
+    for (const q of bridgeRoads) { const { o: r, p } = q;   // deck: a road bridge exactly like its road; a foot / cycle bridge one plain grey
+      ctx.strokeStyle = r.foot ? '#b4b0a6' : roadCol(r.kind); ctx.lineWidth = deckW(r); ctx.stroke(p);
+      if (pat.tarmac && z > 0.55 && !r.foot) { ctx.globalAlpha = 0.9; ctx.strokeStyle = pat.tarmac; ctx.stroke(p); ctx.globalAlpha = 1; }
+    }
     for (const { p, d } of bridgeRails) { ctx.strokeStyle = '#a49c8e'; ctx.lineWidth = Math.max(4.2, minW); ctx.stroke(p);
       if (z > 0.9) { ctx.lineCap = 'butt'; ctx.setLineDash([0.26, 0.36]); ctx.strokeStyle = '#6e5c49'; ctx.lineWidth = 2.6; ctx.stroke(p); ctx.setLineDash([]); ctx.lineCap = 'round'; }
       ctx.strokeStyle = '#2f2f31'; ctx.lineWidth = Math.max(0.13, 0.45 / z); if (z > 0.9) { ctx.stroke(d.left); ctx.stroke(d.right); } else ctx.stroke(p); }
@@ -247,6 +246,8 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.fillStyle = '#b7b2a6'; for (const q of P.platforms) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
     ctx.fillStyle = COLOURS.road.footway; for (const q of P.roadAreas) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // Bridge structures (OSM man_made=bridge outlines): under the roads, so a deck is never covered by its own slab.
+    ctx.fillStyle = '#8a867d'; for (const q of P.bridgeAreas) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
     // Pavements, kerb line, road surface (OSM width / lanes) with tarmac texture. Bridges are drawn separately below.
     const roads = P.roads.filter(q => visibleBB(q.bb, vb) && !q.o.bridge && !q.solid);
     for (const { o: r, p } of roads) if (r.sidewalk) { ctx.strokeStyle = '#cdc7b5'; ctx.lineWidth = r.width + (r.sidewalk === 2 ? 3.6 : 1.8); ctx.stroke(p); }
