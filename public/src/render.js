@@ -358,7 +358,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.lineCap = 'round'; }
     if (hoverBuilding != null && P.buildings[hoverBuilding]) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 1.6 / cam.zoom * 2; ctx.stroke(P.buildings[hoverBuilding].p); }
     drawCraters(state.craters || []);
-    drawBases(state, team); drawCrates(state.crates || []);
+    drawBases(state, team); drawCrates(state.crates || []); drawBridgeSel(view.bridge); drawRally(view.rally);
     if (view.grid) drawGrid();
     // Shots.
     for (const e of state.effects) {
@@ -608,6 +608,26 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
       const label = `${side.role === 'defender' ? 'DEFENDERS' : 'ATTACKERS'}' SUPPLY BASE${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
       for (const [ex, ey] of side.entries || []) { ctx.fillStyle = `rgba(${col},.9)`; ctx.beginPath(); ctx.moveTo(ex, ey - 16 * k); ctx.lineTo(ex - 8 * k, ey - 2 * k); ctx.lineTo(ex + 8 * k, ey - 2 * k); ctx.closePath(); ctx.fill(); }   // vehicles come in here
+    }
+  }
+  // The bridge whose information card is open: a yellow outline along its deck.
+  function drawBridgeSel(lines) {
+    if (!lines) return; const k = 1 / cam.zoom; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const [w, col] of [[10 * k + 4, 'rgba(255,210,58,.9)'], [3 * k, 'rgba(60,45,0,.9)']]) { ctx.strokeStyle = col; ctx.lineWidth = w;
+      for (const l of lines) { ctx.beginPath(); ctx.moveTo(l[0][0], l[0][1]); for (const p of l) ctx.lineTo(p[0], p[1]); ctx.stroke(); } }
+  }
+  // Convoy rally posts: a blue flag with the post's number on the road; the place whose shop is open gets a yellow ring.
+  function drawRally(r) {
+    if (!r) return; const k = 1 / cam.zoom;
+    for (const q of r.points) {
+      if (q.id === r.at) { ctx.strokeStyle = 'rgba(255,210,58,.95)'; ctx.lineWidth = 4 * k; ctx.beginPath(); ctx.arc(q.x, q.y, q.base ? 40 : Math.max(10, 16 * k), 0, 7); ctx.stroke(); }
+      if (q.base) continue;   // the base has its own flag (drawBases)
+      ctx.fillStyle = 'rgba(42,92,184,.18)'; ctx.strokeStyle = 'rgba(42,92,184,.9)'; ctx.lineWidth = 2 * k; ctx.setLineDash([5 * k, 4 * k]); ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(6, 9 * k), 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x, q.y - 24 * k); ctx.stroke();
+      ctx.fillStyle = '#2a5cb8'; ctx.beginPath(); ctx.moveTo(q.x, q.y - 24 * k); ctx.lineTo(q.x + 16 * k, q.y - 24 * k); ctx.lineTo(q.x + 16 * k, q.y - 12 * k); ctx.lineTo(q.x, q.y - 12 * k); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = `bold ${10 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(q.n), q.x + 8 * k, q.y - 18 * k);
+      ctx.font = `bold ${11 * k}px system-ui`; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)'; const label = `RALLY POST ${q.n}`;
+      ctx.strokeText(label, q.x, q.y + 6 * k); ctx.fillStyle = '#2a5cb8'; ctx.fillText(label, q.x, q.y + 6 * k);
     }
   }
   // Shell craters, which stay for the rest of the game: a brown mud crater on grass and fields, a grey broken-concrete
