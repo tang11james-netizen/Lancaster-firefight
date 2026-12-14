@@ -16,7 +16,7 @@ export const FAR_BAND = 1500;
 // map runs the full height again, up to 54.085 N (past the A683 everywhere; north of the A683 is plain, roads only).
 // Grid numbers keep the full rectangle's south-west corner as their origin, so a place keeps the same grid reference.
 // Set to null to generate everything.
-export const CROP = { west: 500, north: Infinity };   // metres from the full rectangle's west edge / south edge
+export const CROP = { west: 500, north: Infinity, east: 8000 };   // metres from the full rectangle's west edge / south edge (Dec 14: 8 km east of grid 0 is enough)
 
 const TILE = (b, nx, ny) => { const out = []; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) out.push({ south: b.south + (b.north - b.south) * j / ny, north: b.south + (b.north - b.south) * (j + 1) / ny, west: b.west + (b.east - b.west) * i / nx, east: b.west + (b.east - b.west) * (i + 1) / nx }); return out; };
 const BB = b => `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;
@@ -581,7 +581,7 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
 export function cropMap(map, crop) {
   const F = map.bounds;
   map.grid = { x0: F.minX, y0: F.maxY };                       // grid origin: the full map's south-west corner
-  const R = { minX: r1(F.minX + crop.west), minY: r1(Math.max(F.minY, F.maxY - crop.north)), maxX: F.maxX, maxY: F.maxY };
+  const R = { minX: r1(F.minX + crop.west), minY: r1(Math.max(F.minY, F.maxY - crop.north)), maxX: crop.east ? r1(Math.min(F.maxX, F.minX + crop.east)) : F.maxX, maxY: F.maxY };
   map.bounds = R;
   const PAD = 30;                                               // keep things that poke a little over the edge
   const hit = pts => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const [x, y] of pts) { if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y; } return c >= R.minX - PAD && a <= R.maxX + PAD && d >= R.minY - PAD && b <= R.maxY + PAD; };
