@@ -131,3 +131,11 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #bridgeCard .takes { margin-top: 4px; font-weight: 600; }
 #bridgeCard .takes.inf { color: #a33a1a; }
 #bridgeCard .takes.any { color: #2f6a2b; }
+
+/* Truck resupply menu: two drop-downs (Artillery, Combat engineering) */
+#panel .menu { margin: 4px 0 2px; padding: 4px; border: 1px solid #b8b29c; border-radius: 4px; background: #fff; display: flex; flex-direction: column; gap: 3px; }
+#panel .menu[hidden], #panel .submenu[hidden] { display: none; }
+#panel .menu > button.sub { text-align: left; font-weight: bold; }
+#panel .menu > button.sub.open { background: #e6e0cc; }
+#panel .submenu { display: flex; flex-direction: column; gap: 3px; padding-left: 14px; }
+#panel .submenu button { text-align: left; padding: 6px 8px; }

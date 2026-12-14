@@ -1,6 +1,6 @@
 import { LANCASTER_BBOX, fetchOverpass, osmToGameMap, summariseMap } from './sim/osm.js';
 import { buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
-import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionSpread, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, armyCost, cleanArmy, loadName, deployPoints, isDeployed, cleanDeploy, deployTotal, deployCost, ridersOf } from './sim/game.js';
+import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionSpread, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, armyCost, cleanArmy, loadName, deployPoints, isDeployed, cleanDeploy, deployTotal, deployCost, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
 import { LocalServer } from './net/local.js';
 import { Link, HostServer, RemoteServer, OTHER, ROLE } from './net/online.js';
 import { makeRenderer, loadAssets } from './render.js';
@@ -409,21 +409,31 @@ async function start() {
   const focusAll = () => myGroups().filter(([, g]) => g.focus).map(([key, g, sq]) => ({ ...g.focus, key, c: squadCentre(st_(), g), sel: selGroups.has(key) || selGroups.has(String(sq.id)) }))
     .concat(mySquads().filter(sq => sq.focus && sq.teams && sq.teams.length && !sq.teams.some(t => t.focus)).map(sq => ({ ...sq.focus, key: String(sq.id), c: squadCentre(st_(), sq), sel: selGroups.has(String(sq.id)) })));
   let focusPlace = null, focusDrag = null;   // 'watch' | 'suppress' while choosing where; {x, y, r} while dragging the radius
-  const startFocus = mode => { if (!selGroups.size) return; if (mode === 'fire' && !selGun()) return; if (mode === 'supply' && !selTrucks().length) return; if (mode === 'board' && !riders().length) return; focusPlace = mode; $('focusHint').hidden = false; const touch = matchMedia('(pointer: coarse)').matches;
+  const startFocus = mode => { if (!selGroups.size) return; if (mode === 'fire' && !selGun()) return; if (mode === 'supply' && !selTrucks().length) return; if (mode === 'board' && !riders().length) return; if (isEngLoad(mode) && !selEngineers().length) return; focusPlace = mode; drawLine = null; $('resupplyMenu').hidden = true; $('focusHint').hidden = false; const touch = matchMedia('(pointer: coarse)').matches;
     $('focusHint').textContent = mode === 'board' ? `Get in a truck: ${touch ? 'tap' : 'click'} the truck. The men walk to it and climb in once it has stopped (${TRUCK.seats} seats).${touch ? '' : ' Esc cancels.'}`
-      : mode === 'supply' ? `Supply run (${supplyAmmo === 'he' ? 'HE' : 'smoke'}): ${touch ? 'tap' : 'click'} where the crate goes, within ${SUPPLY.dropRange} m of a gun (dashed rings). An empty truck fetches a pallet from the supply base first.${touch ? '' : ' Esc cancels.'}`
+      : mode === 'supply' ? (isEngLoad(supplyAmmo) ? `Resupply (${supplyAmmo === 'wire' ? `barbed wire, ${ENG.wire.crate} m` : `anti-tank mines, ${ENG.mines.crate}`}): ${touch ? 'tap' : 'click'} where the crates go, anywhere the truck can drive. An empty truck fetches them from the supply base first.`
+        : `Resupply (${supplyAmmo === 'he' ? 'HE' : 'smoke'} shells): ${touch ? 'tap' : 'click'} where the crates go, within ${SUPPLY.dropRange} m of a gun (dashed rings). An empty truck fetches a pallet from the supply base first.`) + (touch ? '' : ' Esc cancels.')
+      : mode === 'wire' ? `Barbed wire: ${touch ? 'touch' : 'press'} where it starts and draw the line (up to ${ENG.maxLine} m). Not through buildings or water. The engineers carry ${ENG.wire.coil} m coils from the crate.${touch ? '' : ' Esc cancels.'}`
+      : mode === 'mines' ? `Anti-tank mines: ${touch ? 'touch' : 'press'} where the line starts and draw it, one mine every ${ENG.mines.gap} m. Lay them across a road the enemy will use.${touch ? '' : ' Esc cancels.'}`
       : mode === 'fire' ? `Fire mission (${artyRounds} rounds ${artyAmmo === 'smoke' ? 'smoke' : 'HE'}): ${touch ? 'tap' : 'click'} the target area, drag out to widen it (${artSel().minR}-${artSel().maxR} m). At least ${artSel().minRange} m from the ${selGun().carried || selGun().wpn === 'm120' ? 'mortar' : 'gun'} (dashed ring), at most ${(artSel().maxRange / 1000).toFixed(1)} km.${touch ? '' : ' Esc cancels.'}`
       : mode === 'smoke' ? `Smoke: ${touch ? 'tap' : 'click'} where to throw it, drag out to cover a wider area (2 or 3 grenades). Thrown up to ${SMOKE.range} m.${touch ? '' : ' Esc cancels.'}`
       : (mode === 'watch' ? 'Watch: ' : 'Suppress: ') + (touch ? 'tap the area (drag to size it)' : 'click the area (drag to size it). Esc cancels.'); };
   const fR0 = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? 25 : focusPlace === 'smoke' ? 4 : 12, fRmax = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? (selGun() ? artSel().maxR : GUN.maxR) : focusPlace === 'smoke' ? SMOKE.maxArea : 40, fRmin = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? (selGun() ? artSel().minR : GUN.minR) : focusPlace === 'smoke' ? 4 : 5;
   // artillery: the selected gun, how many rounds the next fire mission has, and whether a spot is far enough from it
-  let artyRounds = 6, artyAmmo = 'he', supplyAmmo = 'he';
+  let artyRounds = 6, artyAmmo = 'he', supplyAmmo = 'he', drawLine = null;   // drawLine: the wire / mine line being drawn
+  // combat engineer groups selected, and the line being drawn: where it is fine to lay
+  const selEngineers = () => selKeys().filter(k => isEngineerGroup(st_(), k)).map(k => [k, groupOf(st_(), k)]).filter(([, g]) => g);
+  const isDraw = () => focusPlace === 'wire' || focusPlace === 'mines';
+  const drawAdd = (x, y) => { if (!drawLine) return; const q = drawLine[drawLine.length - 1]; if (Math.hypot(x - q[0], y - q[1]) >= 2 && lineLength(drawLine) < ENG.maxLine) drawLine.push([x, y]); };
+  const drawSend = () => { const line = drawLine && cleanLine(drawLine), what = focusPlace;
+    if (line) { const g = selEngineers().find(([, gg]) => engCrate(st_(), gg, what)); send({ type: 'lay', groups: g ? [g[0]] : selEngineers().map(([k]) => k), what, line }); }
+    endFocus(); updatePanel(); };
   // groups that can ride in a truck: foot soldiers (not vehicles or mortar sections) who are not already in one
   const riders = () => selKeys().filter(k => { const g = groupOf(st_(), k); return g && !isVehicle(g) && g.kind !== 'mortar' && !g.unitIds.some(id => st_().units.find(u => u.id === id && u.ride)); });
   const selTrucks = () => selKeys().map(k => groupOf(st_(), k)).filter(g => g && g.kind === 'truck').map(g => st_().units.find(v => v.id === g.unitIds[0])).filter(u => u && u.alive);
-  const runText = v => { const r = v.run; return r.phase === 'toBase' ? 'driving to the supply base' : r.phase === 'loading' ? `loading (${Math.ceil(r.t)} s)` : r.phase === 'toDrop' ? 'driving to the guns' : `unloading (${Math.ceil(r.t)} s)`; };
+  const runText = v => { const r = v.run; return r.phase === 'toBase' ? 'driving to the supply base' : r.phase === 'loading' ? `loading (${Math.ceil(r.t)} s)` : r.phase === 'toDrop' ? (isEngLoad(r.ammo) ? 'driving to the drop point' : 'driving to the guns') : `unloading (${Math.ceil(r.t)} s)`; };
   const myGunSpots = () => mine().filter(u => u.kind === 'gun').map(u => gunSpot(u));
-  const dropOk = (x, y) => myGunSpots().some(([gx, gy]) => Math.hypot(x - gx, y - gy) <= SUPPLY.dropRange);
+  const dropOk = (x, y) => isEngLoad(supplyAmmo) ? !!nearestVehicleSpot(terrain, x, y, 30) : myGunSpots().some(([gx, gy]) => Math.hypot(x - gx, y - gy) <= SUPPLY.dropRange);
   const selGuns = () => [...new Set(selKeys().map(k => gunOfGroup(st_(), groupOf(st_(), k))))].filter(u => u && u.alive);
   const selGun = () => selGuns()[0] || null;
   const fireOk = (x, y) => selGuns().some(u => { const [gx, gy] = gunSpot(u), d = Math.hypot(x - gx, y - gy); return d >= artOf(u).minRange && d <= artOf(u).maxRange; });
@@ -431,7 +441,7 @@ async function start() {
   // smoke: the men of the selected groups who still have a smoke grenade, and whether one of them can reach a spot
   const smokers = () => selKeys().flatMap(k => groupOf(st_(), k).unitIds).map(id => st_().units.find(u => u.id === id)).filter(u => u && u.alive && !u.broken && u.kind !== 'tank' && u.smoke > 0);
   const smokeReach = (x, y) => smokers().some(u => Math.hypot(u.x - x, u.y - y) <= SMOKE.range && throwClear(terrain, u, x, y));
-  const endFocus = () => { focusPlace = null; focusDrag = null; $('focusHint').hidden = true; };
+  const endFocus = () => { focusPlace = null; focusDrag = null; drawLine = null; $('focusHint').hidden = true; };
   const sendFocus = (x, y, r) => { if (focusPlace === 'board') { const t = mine().filter(u => u.kind === 'truck').sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
       if (t && Math.hypot(t.x - x, t.y - y) < Math.max(12, 30 / R.cam.zoom)) send({ type: 'board', groups: riders(), truck: t.id }); endFocus(); updatePanel(); return; }
     if (focusPlace === 'supply') { send({ type: 'supply', groups: selKeys(), ammo: supplyAmmo, x, y }); endFocus(); updatePanel(); return; }
@@ -446,6 +456,7 @@ async function start() {
 
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('mousedown', e => { const [wx, wy] = R.screenToWorld(e.offsetX, e.offsetY);
+    if (e.button === 0 && isDraw()) { drawLine = [[wx, wy]]; drag = { b: 'draw' }; return; }
     if (e.button === 0 && focusPlace) { focusDrag = { x: wx, y: wy, r: fR0() }; drag = { b: 'focus' }; return; }
     if (e.button === 0) { const h = handleAt(e.offsetX, e.offsetY, 13); if (h) { startEdit(h, wx, wy); drag = { b: 'edit' }; return; } }
     if (e.button === 0) { const p = pinAt(e.offsetX, e.offsetY); if (p) { selectKey(p.key, e.shiftKey); syncSel(); updatePanel(); drag = { b: 'pin' }; return; } }
@@ -456,6 +467,7 @@ async function start() {
     if (drag.b === 'edit') { finishEdit(); drag = null; updatePanel(); return; }
     if (drag.b === 'pin') { drag = null; return; }
     if (drag.b === 'focus') { const f = focusDrag; drag = null; if (f) sendFocus(f.x, f.y, f.r); return; }
+    if (drag.b === 'draw') { drag = null; drawSend(); return; }
     if (drag.b === 0) {
       if (box) {
         if (!e.shiftKey) selGroups.clear();
@@ -481,6 +493,7 @@ async function start() {
     showCursor(wx, wy);
     if (!drag) { canvas.style.cursor = focusPlace || M.placing() ? 'crosshair' : handleAt(e.offsetX, e.offsetY, 13) ? 'grab' : pinAt(e.offsetX, e.offsetY) ? 'pointer' : ''; return; }
     if (drag.b === 'edit') { moveEdit(wx, wy); canvas.style.cursor = 'grabbing'; return; }
+    if (drag.b === 'draw') { drawAdd(wx, wy); return; }
     if (drag.b === 'focus') { if (focusDrag) focusDrag.r = Math.max(fRmin(), Math.min(fRmax(), Math.hypot(wx - focusDrag.x, wy - focusDrag.y) || fR0())); return; }
     if (drag.b === 'pin') return;
     if (Math.hypot(e.offsetX - drag.sx, e.offsetY - drag.sy) > 5) drag.moved = true;
@@ -505,6 +518,7 @@ async function start() {
     if (ts.length >= 2) {
       const [a, b] = ts; tg = { mode: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2, moved: true };
     } else {
+      if (isDraw()) { drawLine = [R.screenToWorld(ts[0][0], ts[0][1])]; tg = { mode: 'draw', moved: true }; return; }
       if (focusPlace) { const [wx, wy] = R.screenToWorld(ts[0][0], ts[0][1]); focusDrag = { x: wx, y: wy, r: fR0() }; tg = { mode: 'focus', moved: true }; return; }
       const h = handleAt(ts[0][0], ts[0][1], 26);
       if (h) { const [wx, wy] = R.screenToWorld(ts[0][0], ts[0][1]); startEdit(h, wx, wy); tg = { mode: 'edit', moved: true }; return; }
@@ -524,6 +538,7 @@ async function start() {
       const [nx, ny] = R.screenToWorld(mx, my); R.cam.x += wx - nx; R.cam.y += wy - ny;   // keep point under fingers
       R.cam.x -= (mx - tg.mx) / R.cam.zoom; R.cam.y -= (my - tg.my) / R.cam.zoom;           // two-finger pan
       tg.d = d; tg.mx = mx; tg.my = my;
+    } else if (tg.mode === 'draw') { drawAdd(...R.screenToWorld(...ts[0]));
     } else if (tg.mode === 'focus') { const [wx, wy] = R.screenToWorld(...ts[0]); const d = Math.hypot(wx - focusDrag.x, wy - focusDrag.y); if (d > 3) focusDrag.r = Math.max(fRmin(), Math.min(fRmax(), d));
     } else if (tg.mode === 'edit') { moveEdit(...R.screenToWorld(...ts[0]));
     } else if (tg.mode === 'place') {
@@ -539,6 +554,7 @@ async function start() {
     e.preventDefault();
     if (tg && tg.hold) clearTimeout(tg.hold);
     if (tg && tg.mode === 'focus' && e.touches.length === 0) { const f = focusDrag; if (f) sendFocus(f.x, f.y, f.r); }
+    else if (tg && tg.mode === 'draw' && e.touches.length === 0) drawSend();
     else if (tg && tg.mode === 'edit' && e.touches.length === 0) { finishEdit(); updatePanel(); }
     else if (tg && tg.mode === 'place' && e.touches.length === 0) { sendMove(tg.wx, tg.wy, tg.facing ?? null); preview = null; }
     else if (tg && tg.mode === 'one' && !tg.moved && e.touches.length === 0) {
@@ -571,7 +587,7 @@ async function start() {
     else if (k === 'x') stop();
     else if (k === '1') setFormation('line'); else if (k === '2') setFormation('column'); else if (k === '3') setFormation('double'); else if (k === '4') setFormation('arrow');
     else if (k === '[' || k === '-') changeSpacing(-1); else if (k === ']' || k === '=' || k === '+') changeSpacing(+1);
-    else if (k === 't') startFocus('watch'); else if (k === 'f') startFocus('suppress'); else if (k === 'k') startFocus('smoke'); else if (k === 'r') startFocus('fire'); else if (k === 'l') { supplyAmmo = 'he'; startFocus('supply'); } else if (k === 'backspace' || k === 'delete') clearFocus();
+    else if (k === 't') startFocus('watch'); else if (k === 'f') startFocus('suppress'); else if (k === 'k') startFocus('smoke'); else if (k === 'r') startFocus('fire'); else if (k === 'l') toggleResupply(); else if (k === 'backspace' || k === 'delete') clearFocus();
     else if (k === 'b') startFocus('board'); else if (k === 'u') { if (selTrucks().length) send({ type: 'unload', groups: selKeys() }); }
     else if (k === 'z') setMode('sneak'); else if (k === 'n') setMode('normal'); else if (k === 'h') setMode('hurry');
     else if (k === 'tab') { e.preventDefault(); cycleTeam(); syncSel(); updatePanel(); }
@@ -594,7 +610,14 @@ async function start() {
   $('fireBtn').onclick = () => startFocus('fire');
   $('boardBtn').onclick = () => startFocus('board'); $('unloadBtn').onclick = () => { if (selTrucks().length) send({ type: 'unload', groups: selKeys() }); updatePanel(); };
   document.querySelectorAll('#artyCtl button[data-ammo]').forEach(b => b.onclick = () => { artyAmmo = b.dataset.ammo; updatePanel(); if (focusPlace === 'fire') startFocus('fire'); });
-  $('supplyHe').onclick = () => { supplyAmmo = 'he'; startFocus('supply'); }; $('supplySmoke').onclick = () => { supplyAmmo = 'smoke'; startFocus('supply'); }; $('ceaseBtn').onclick = () => { if (selGun()) send({ type: 'ceaseFire', groups: selKeys() }); updatePanel(); };
+  // Resupply: a drop-down with two drop-downs in it (Artillery: HE / smoke shell crates; Combat engineering: barbed wire / anti-tank mines)
+  const toggleResupply = () => { if (!selTrucks().length) return; const m = $('resupplyMenu'); m.hidden = !m.hidden; };
+  $('resupplyBtn').onclick = toggleResupply;
+  document.querySelectorAll('#resupplyMenu button.sub').forEach(b => b.onclick = () => { const sub = $(b.dataset.sub), open = sub.hidden;
+    document.querySelectorAll('#resupplyMenu .submenu').forEach(x => x.hidden = true); document.querySelectorAll('#resupplyMenu button.sub').forEach(x => x.classList.remove('open'));
+    sub.hidden = !open; b.classList.toggle('open', open); });
+  document.querySelectorAll('#resupplyMenu button[data-load]').forEach(b => b.onclick = () => { supplyAmmo = b.dataset.load; startFocus('supply'); });
+  $('wireBtn').onclick = () => startFocus('wire'); $('minesBtn').onclick = () => startFocus('mines'); $('ceaseBtn').onclick = () => { if (selGun()) send({ type: 'ceaseFire', groups: selKeys() }); updatePanel(); };
   document.querySelectorAll('#artyCtl button[data-rounds]').forEach(b => b.onclick = () => { artyRounds = +b.dataset.rounds; updatePanel(); if (focusPlace === 'fire') startFocus('fire'); });
   document.querySelectorAll('#teamCtl button').forEach(b => b.onclick = () => { const k = selKeys()[0]; if (!k) return; const sid = String(parseInt(k, 10)); selectKey(sid + b.dataset.team); syncSel(); updatePanel(); });
   document.querySelectorAll('#formCtl button').forEach(b => b.onclick = () => setFormation(b.dataset.form));
@@ -620,8 +643,14 @@ async function start() {
     { const tr = selTrucks(), carry = tr.filter(v => ridersOf(st, v).length); $('unloadCtl').hidden = !carry.length; $('rideState').textContent = carry.map(v => `${v.name}: ${ridersOf(st, v).length} of ${TRUCK.seats} seats taken`).join(' · ');
       const canRide = riders().length > 0 && mine().some(u => u.kind === 'truck'), inTruck = gs.filter(g => !isVehicle(g)).map(g => g.unitIds.map(id => st.units.find(u => u.id === id)).find(u => u && u.alive && u.ride)).filter(Boolean);
       $('boardCtl').hidden = !canRide && !inTruck.length; $('boardBtn').hidden = !canRide; $('boardState').textContent = inTruck.map(u => `in ${(st.units.find(v => v.id === u.ride) || {}).name || 'a truck'}`).join(' · '); }
-    { const tr = selTrucks(); $('supplyCtl').hidden = !tr.length;
-      if (tr.length) $('supplyState').textContent = tr.map(v => `${v.name}: ${v.load ? `${v.load.n} ${loadName(v.load)} on board` : 'empty'}${v.run ? ' · ' + runText(v) : ''}`).join(' · '); }
+    { const tr = selTrucks(); $('supplyCtl').hidden = !tr.length; if (!tr.length) $('resupplyMenu').hidden = true;
+      document.querySelectorAll('#resupplyMenu button[data-load]').forEach(b => { const n = { wire: `${ENG.wire.crate} m`, mines: `${ENG.mines.crate}` }[b.dataset.load]; if (n) b.textContent = `${b.dataset.load === 'wire' ? 'Barbed wire crates' : 'Anti-tank mines'} (${n})`; });
+      if (tr.length) $('supplyState').textContent = tr.map(v => `${v.name}: ${v.load ? `${loadText(v.load)} on board` : 'empty'}${v.run ? ' · ' + runText(v) : ''}`).join(' · '); }
+    { const eg = selEngineers(); $('engCtl').hidden = !eg.length;
+      if (eg.length) { const wc = eg.map(([, g]) => engCrate(st, g, 'wire')).find(Boolean), mc = eg.map(([, g]) => engCrate(st, g, 'mines')).find(Boolean), job = eg.map(([, g]) => g.job).find(Boolean);
+        $('wireBtn').hidden = !wc; $('minesBtn').hidden = !mc;
+        const jt = job ? (job.what === 'wire' ? `laying barbed wire: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} lengths done` : `laying mines: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} in`) : '';
+        $('engState').textContent = [jt, wc || mc ? [wc && `wire crate ${Math.round(wc.n)} m`, mc && `mine crate ${mc.n}`].filter(Boolean).join(', ') : `no wire or mine crate within ${ENG.range} m (a truck can bring some: Resupply, Combat engineering)`].filter(Boolean).join(' · '); } }
     document.querySelectorAll('#artyCtl button[data-ammo]').forEach(b => b.classList.toggle('on', b.dataset.ammo === artyAmmo));
     { const gu = selGun(); $('artyCtl').hidden = !gu;
       if (gu) { document.querySelectorAll('#artyCtl button[data-rounds]').forEach(b => b.classList.toggle('on', +b.dataset.rounds === artyRounds)); $('ceaseBtn').hidden = !gu.mission; $('fireBtn').disabled = gu.shells <= 0;
@@ -644,7 +673,7 @@ async function start() {
       if (u.kind === 'truck') {
         const doing = !u.alive ? 'destroyed' : u.run ? runText(u) : u.path.length ? `driving, ${Math.round((u.speed || 0) * 3.6)} km/h` : 'parked';
         return `<div class="u" title="${TRUCK.name}"><span>${u.name} <small style="color:#666">M1083 MTV</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
-          + `<div class="ud">${u.load ? `${u.load.n} ${loadName(u.load)} rounds on board` : 'empty'} · ${doing}</div>`;
+          + `<div class="ud">${u.load ? `${loadText(u.load)} on board` : 'empty'} · ${doing}</div>`;
       }
       if (u.kind === 'gun') {
         const A = artOf(u), what = u.carried || u.wpn === 'm120' ? 'mortar' : 'gun';
@@ -683,8 +712,10 @@ async function start() {
       fm.push({ ...focusDrag, mode: focusPlace, sel: true, c: gc, spotter, spread, n: focusPlace === 'fire' ? artyRounds * Math.max(1, selGuns().length) : focusPlace === 'smoke' ? (focusDrag.r <= 5 ? 1 : focusDrag.r < 14 ? 2 : 3) : 0,
         bad: focusPlace === 'smoke' ? !smokeReach(focusDrag.x, focusDrag.y) : focusPlace === 'fire' ? !fireOk(focusDrag.x, focusDrag.y) : false, danger: !!fire && dangerClose(focusDrag.x, focusDrag.y, spread) }); }
     if (focusDrag && focusPlace === 'supply') { const f = fm[fm.length - 1]; f.n = 0; f.ammo = supplyAmmo; f.bad = !dropOk(focusDrag.x, focusDrag.y); }
-    const throwRings = focusPlace === 'smoke' ? smokers().map(u => [u.x, u.y]) : focusPlace === 'fire' ? selGuns().map(u => [...gunSpot(u), artOf(u).minRange]) : focusPlace === 'supply' ? myGunSpots().map(p => [...p, SUPPLY.dropRange]) : [];
-    R.draw(st, { selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: cones(), focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view() });
+    const throwRings = focusPlace === 'smoke' ? smokers().map(u => [u.x, u.y]) : focusPlace === 'fire' ? selGuns().map(u => [...gunSpot(u), artOf(u).minRange]) : focusPlace === 'supply' && !isEngLoad(supplyAmmo) ? myGunSpots().map(p => [...p, SUPPLY.dropRange]) : [];
+    R.draw(st, { selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: cones(), focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view(),
+      drawLine: drawLine && drawLine.length ? { pts: drawLine, what: focusPlace, bad: drawLine.length > 1 && !lineOk(terrain, drawLine), len: lineLength(drawLine) } : null,
+      jobs: mySquads().flatMap(sq => [sq, ...(sq.teams || [])]).filter(g => g.job).map(g => g.job) });
     playEffects(st);
     if ((panelT -= dt) <= 0) { updatePanel(); M.update(); panelT = 0.2; }
     const m = Math.floor(st.time / 60), s = Math.floor(st.time % 60);
