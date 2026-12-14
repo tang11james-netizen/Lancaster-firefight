@@ -10,7 +10,7 @@ const COLOURS = {
   ground: '#aebf8d', water: '#8fb5d6', roadEdge: '#8f8a7c', hedge: '#3f7a2c', tree: 'rgba(46,107,46,.75)', treeEdge: '#24521f',
   blue: '#2a5cb8', red: '#c0392b', offmap: '#56605c', farSide: '#cdcabf', garden: '#9dbd78', fence: '#86623d',
   window: '#a9cfe6', door: '#5a3a22', roller: '#7c8287',
-  road: { motorway: '#7e8aa6', trunk: '#8aa07a', primary: '#d9b66a', secondary: '#dcc58b', default: '#a8a8a2', footway: '#cfc9b8' },
+  road: { motorway: '#7e8aa6', trunk: '#5e8a50', primary: '#d9b66a', secondary: '#dcc58b', default: '#a8a8a2', footway: '#cfc9b8' },
 };
 // Land-use fills. Towns are paved (concrete), industry is darker, green only where OSM says green.
 export const AREA_STYLE = {
@@ -183,14 +183,16 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
     ctx.fillStyle = '#7d7a72'; for (const q of P.bridgeAreas) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
     const sh = Math.max(1.2, 2 / z); ctx.save(); ctx.translate(sh * 0.6, sh); ctx.strokeStyle = 'rgba(25,30,35,.28)';
-    for (const { o: r, p } of bridgeRoads) { ctx.lineWidth = Math.max(r.width + 3, minW + 3 / z); ctx.stroke(p); }
+    // zoomed out a bridge is its road's own width (at least ~2.5 px) with a thin dark edge, so it reads as part of the road, not a blob
+    const deckW = r => Math.max(r.width, (roadRank(r.kind) >= 3 ? 2.5 : 2) / z);
+    for (const { o: r, p } of bridgeRoads) { ctx.lineWidth = Math.max(r.width + 3, deckW(r) + 3 / z); ctx.stroke(p); }
     for (const { p } of bridgeRails) { ctx.lineWidth = Math.max(7.5, minW + 3 / z); ctx.stroke(p); }
     ctx.restore();
-    for (const { o: r, p } of bridgeRoads) { ctx.strokeStyle = '#3a3733'; ctx.lineWidth = Math.max(r.width + 2.2, minW + 2 / z); ctx.stroke(p); }
+    for (const { o: r, p } of bridgeRoads) { ctx.strokeStyle = '#3a3733'; ctx.lineWidth = Math.max(r.width + 2.2, deckW(r) + 2 / z); ctx.stroke(p); }
     for (const { p } of bridgeRails) { ctx.strokeStyle = '#3a3733'; ctx.lineWidth = Math.max(7, minW + 2 / z); ctx.stroke(p); }
     for (const q of bridgeRoads) { const { o: r, p } = q, tex = r.foot ? pat.paving : pat.tarmac;
-      ctx.strokeStyle = roadCol(r.kind); ctx.lineWidth = Math.max(r.width, minW); ctx.stroke(p);
-      if (tex && z > 0.55 && !r.far) { ctx.globalAlpha = r.foot ? 0.8 : 0.9; ctx.strokeStyle = tex; ctx.stroke(p); ctx.globalAlpha = 1; }
+      ctx.strokeStyle = roadCol(r.kind); ctx.lineWidth = deckW(r); ctx.stroke(p);
+      if (tex && z > 0.55) { ctx.globalAlpha = r.foot ? 0.8 : 0.9; ctx.strokeStyle = tex; ctx.stroke(p); ctx.globalAlpha = 1; }
       if (z > 0.8) { ctx.strokeStyle = '#d9d5ca'; ctx.lineWidth = Math.max(0.3, 0.8 / z); for (const e of parapets(q)) ctx.stroke(e); } }   // parapet tops
     for (const { p, d } of bridgeRails) { ctx.strokeStyle = '#a49c8e'; ctx.lineWidth = Math.max(4.2, minW); ctx.stroke(p);
       if (z > 0.9) { ctx.lineCap = 'butt'; ctx.setLineDash([0.26, 0.36]); ctx.strokeStyle = '#6e5c49'; ctx.lineWidth = 2.6; ctx.stroke(p); ctx.setLineDash([]); ctx.lineCap = 'round'; }
@@ -247,14 +249,14 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     // Pavements, kerb line, road surface (OSM width / lanes) with tarmac texture. Bridges are drawn separately below.
     const roads = P.roads.filter(q => visibleBB(q.bb, vb) && !q.o.bridge && !q.solid);
-    for (const { o: r, p } of roads) if (r.sidewalk && !r.far) { ctx.strokeStyle = '#cdc7b5'; ctx.lineWidth = r.width + (r.sidewalk === 2 ? 3.6 : 1.8); ctx.stroke(p); }
+    for (const { o: r, p } of roads) if (r.sidewalk) { ctx.strokeStyle = '#cdc7b5'; ctx.lineWidth = r.width + (r.sidewalk === 2 ? 3.6 : 1.8); ctx.stroke(p); }
     // Main roads (tertiary and up) never get thinner than ~1.6 px on screen, so zoomed out they still read as unbroken lines.
     const major = r => roadRank(r.kind) >= 3, minMajor = 1.6 / z;
     ctx.strokeStyle = COLOURS.roadEdge; for (const { o: r, p } of roads) { ctx.lineWidth = major(r) ? Math.max(r.width + 0.7, minMajor + 0.8 / z) : r.width + 0.7; ctx.stroke(p); }
     for (const { o: r, p } of roads) {
       const tex = r.foot ? pat.paving : pat.tarmac;
       ctx.strokeStyle = roadCol(r.kind); ctx.lineWidth = major(r) ? Math.max(r.width, minMajor) : r.width; ctx.stroke(p);
-      if (tex && detail && !r.far) { ctx.globalAlpha = r.foot ? 0.8 : 0.9; ctx.strokeStyle = tex; ctx.stroke(p); ctx.globalAlpha = 1; }
+      if (tex && detail) { ctx.globalAlpha = r.foot ? 0.8 : 0.9; ctx.strokeStyle = tex; ctx.stroke(p); ctx.globalAlpha = 1; }
     }
     if (z > 1.6) { ctx.lineCap = 'butt'; ctx.setLineDash([2.5, 4]); ctx.strokeStyle = 'rgba(245,245,235,.8)'; ctx.lineWidth = 0.25;
       for (const { o: r, p } of roads) if (!r.foot && !r.oneway && r.lanes >= 2 && r.width >= 5 && r.kind !== 'service') ctx.stroke(p);

@@ -16,7 +16,7 @@ export const FAR_BAND = 1500;
 // map runs the full height again, up to 54.085 N (past the A683 everywhere; north of the A683 is plain, roads only).
 // Grid numbers keep the full rectangle's south-west corner as their origin, so a place keeps the same grid reference.
 // Set to null to generate everything.
-export const CROP = { west: 500, north: Infinity, east: 8000 };   // metres from the full rectangle's west edge / south edge (Dec 14: 8 km east of grid 0 is enough)
+export const CROP = { west: 500, north: Infinity, east: 7000 };   // metres from the full rectangle's west edge / south edge (Dec 14: 7 km east of grid 0 is enough)
 
 const TILE = (b, nx, ny) => { const out = []; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) out.push({ south: b.south + (b.north - b.south) * j / ny, north: b.south + (b.north - b.south) * (j + 1) / ny, west: b.west + (b.east - b.west) * i / nx, east: b.west + (b.east - b.west) * (i + 1) / nx }); return out; };
 const BB = b => `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;
@@ -502,7 +502,7 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
   if (mask) map.farGrid = mask.packed;
   if (northB) { const bank = farMask(map, riverLines, [], ref, R); if (bank) map.bankGrid = bank.packed; }   // the Lune's north bank (the defenders' base)
   const nearSide = (x, y) => banks.every(b => pointInPoly(x, y, b.strict)) && (!mask || !mask.far(x, y));
-  const inBand = (x, y) => !farCh || distToChain(x, y, farCh) < FAR_BAND;
+  const inBand = (x, y) => !farCh || map.chains.a683 || distToChain(x, y, farCh) < FAR_BAND;   // north of the A683 every road is kept, up to the map edge (no roads stopping in the middle of nowhere)
   const inBounds = (x, y) => inStrict(x, y) && nearSide(x, y);
   const anyIn = pts => !map.boundary.length || pts.some(([x, y]) => inBounds(x, y));
   const nearRiver = pts => riverCh && pts.some(([x, y]) => distToChain(x, y, riverCh) < 150);
