@@ -1,7 +1,7 @@
 // Synthetic Overpass-format data for offline tests only (NOT real Lancaster geometry).
 // It sits inside the Lancaster bbox so the scenario spawn points land on it.
 export const FIXTURE_BBOX = { south: 54.0440, west: -2.8075, north: 54.0520, east: -2.7940 };
-export function makeFixture({ boundary = false, riverFy = 0.2, riverGap = false } = {}) {
+export function makeFixture({ boundary = false, riverFy = 0.2, riverGap = false, a683 = false } = {}) {
   const els = []; let id = 1;
   const lat0 = 54.0440, lon0 = -2.8075, dLat = 0.0080, dLon = 0.0135;
   const ll = (fy, fx) => ({ lat: lat0 + dLat * (1 - fy), lon: lon0 + dLon * fx });
@@ -58,6 +58,12 @@ export function makeFixture({ boundary = false, riverFy = 0.2, riverGap = false 
     els.push({ type: 'way', id: id++, tags: { highway: 'motorway', ref: 'M6', oneway: 'yes', lanes: '3' }, geometry: [ll(-0.05, 0.9), ll(0.5, 0.9), ll(1.05, 0.9)] });
     els.push({ type: 'way', id: id++, tags: { building: 'house', name: 'Beyond the M6' }, geometry: [ll(0.5, 0.95), ll(0.5, 0.96), ll(0.51, 0.96), ll(0.51, 0.95), ll(0.5, 0.95)] });
     els.push({ type: 'way', id: id++, tags: { highway: 'motorway', ref: 'M6', oneway: 'yes', lanes: '3' }, geometry: [ll(1.05, 0.875), ll(0.5, 0.875), ll(-0.05, 0.875)] });
+  }
+  if (a683) {   // the A683 north of the river (in two ways with a small gap at a junction): north of it is plain, roads only
+    els.push({ type: 'way', id: id++, tags: { highway: 'trunk', ref: 'A683', name: 'Bay Gateway' }, geometry: [ll(0.1, -0.05), ll(0.09, 0.5)] });
+    els.push({ type: 'way', id: id++, tags: { highway: 'trunk', ref: 'A683', name: 'Caton Road' }, geometry: [ll(0.0905, 0.505), ll(0.12, 1.05)] });
+    els.push({ type: 'way', id: id++, tags: { building: 'house', name: 'Between river and A683' }, geometry: [ll(0.15, 0.31), ll(0.15, 0.32), ll(0.16, 0.32), ll(0.16, 0.31), ll(0.15, 0.31)] });
+    els.push({ type: 'way', id: id++, tags: { building: 'house', name: 'North of the A683' }, geometry: [ll(0.03, 0.31), ll(0.03, 0.32), ll(0.04, 0.32), ll(0.04, 0.31), ll(0.03, 0.31)] });
   }
   return { elements: els };
 }
