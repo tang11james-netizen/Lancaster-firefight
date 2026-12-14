@@ -207,12 +207,25 @@ number inside a building).
   base (dashed ring with a flag) has unlimited ammunition (construction supplies come later). Attacking vehicles will come
   in on any road across the south edge of the map (red arrows); reinforcements themselves are not in yet.
 - **Supply trucks: Truck 1 and Truck 2** (M1083 FMTV cargo trucks, a driver each, parked behind the guns), each starting
-  with a pallet of 24 HE shells on board. Select one and press **Fetch HE pallet (L)** or **Fetch smoke pallet**, then
-  click / tap where the crate should go: it must be **within 40 m of one of your guns** (dashed rings; otherwise the
+  with a pallet of 24 HE shells on board. Select one and press **Resupply (L)**: a drop-down opens with two drop-downs
+  in it, **Artillery** (HE shell crates, Smoke shell crates) and **Combat engineering** (Barbed wire crates, 300 m;
+  Anti-tank mines, 20). Pick one, then click / tap where the crates should go. Artillery crates must be **within 40 m
+  of one of your guns** (dashed rings; otherwise the
   marker turns red, "TOO FAR FROM A GUN"). A truck already carrying that kind drives straight there; otherwise it first
   drives to the supply base, loads a pallet (15 s; any other load is swapped), drives back and sets the crate down
   (10 s). Moving the truck yourself cancels the run. **A truck that is shot up (rifles can damage it, it is not
   armoured) or shelled is destroyed with its driver and its load is lost.**
+- **Combat engineers: barbed wire and anti-tank mines** (Dec 14). Engineer crates can go anywhere a truck can drive.
+  Select a combat engineer squad (or one of its teams) **within 30 m of a wire or mine crate** and **Place barbed wire**
+  / **Place mines** appear in the panel. Press (touch) where the line starts and draw it on the map (up to 500 m; red
+  if it crosses a building or water), then let go. The men walk to the crate, each takes a 15 m coil of wire (or 2
+  mines), walks to the next open piece of the line and lays it (wire about 0.4 m a second per man; a mine takes 20 s to
+  dig in and arm, one every 6 m), then goes back for more until the line is done or the crate is empty. The plan shows
+  as a dashed line; a man pinned down stops work until it is safe. Any new order (move, stop, formation, get in a
+  truck) stops the work. **Wire** slows soldiers crossing it to about an eighth of their speed; any vehicle driving
+  over it flattens a gap its width. **Mines** are only shown to the side that laid them: an enemy truck or towed gun
+  that drives over one is destroyed, an enemy tank loses 60 hp and its tracks (it can't move again but its turret still
+  fires). Your own vehicles don't set off your own mines (they know where they are). Amounts and times are my picks.
 - **Ammunition at the guns.** Each gun keeps at most **10 shells of each kind (HE, smoke) ready** beside it (it starts
   with 10 HE). Whenever it is short and there is a crate within 60 m, one of the crew (the ammunition team chief if he
   can) walks to the crate, takes 2 shells and carries them back, again and again (a man shot while carrying drops them;

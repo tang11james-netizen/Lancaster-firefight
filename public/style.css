@@ -104,3 +104,11 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #shop .deploy button.on { background: #44607a; color: #fff; border-color: #34495d; }
 #shop .deploy button i { font-style: normal; font-weight: 700; }
 #shop .item small em { font-style: normal; font-weight: 600; color: #44607a; }
+
+/* Truck resupply menu: two drop-downs (Artillery, Combat engineering) */
+#panel .menu { margin: 4px 0 2px; padding: 4px; border: 1px solid #b8b29c; border-radius: 4px; background: #fff; display: flex; flex-direction: column; gap: 3px; }
+#panel .menu[hidden], #panel .submenu[hidden] { display: none; }
+#panel .menu > button.sub { text-align: left; font-weight: bold; }
+#panel .menu > button.sub.open { background: #e6e0cc; }
+#panel .submenu { display: flex; flex-direction: column; gap: 3px; padding-left: 14px; }
+#panel .submenu button { text-align: left; padding: 6px 8px; }

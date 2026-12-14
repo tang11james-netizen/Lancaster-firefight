@@ -801,4 +801,65 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert.equal(G.ridersOf(st, tr).length, 0, 'all out'); assert(st.units.filter(u => u.squad === 1).every(u => !u.mounted && Math.hypot(u.x - tr.x, u.y - tr.y) < 20), 'they get out behind the truck');
   console.log(`start points: ${pts.map(p => p.name).join(', ')}; truck carried ${G.TRUCK.seats} men`);
 }
+
+// Truck resupply for combat engineers, barbed wire and anti-tank mines (Dec 14).
+{
+  const G = await import('../public/src/sim/game.js');
+  const st = createGame(map, terrain, { seed: 5, army: { engineer: 1, truck: 2, tank: 1 }, redArmy: { tank: 1, truck: 1 } }); st.paused = false;
+  const run = (s, until) => { let i = 0; for (; i < s * 20 && !(until && until()); i++) step(st, ctx); return i / 20; };
+  const eng = st.squads.find(q => q.team === 'blue' && q.type === 'engineer'), ek = String(eng.id), men = eng.unitIds.map(id => st.units.find(u => u.id === id));
+  const [t1, t2] = st.units.filter(u => u.kind === 'truck' && u.team === 'blue'), tk1 = String(t1.squad), tk2 = String(t2.squad);
+  for (const u of st.units) { if (u.team === 'red' && !G.isVehicle(u) && !u.mounted) { u.x = u.y = -1e6; } u.ammo = 0; u.grenades = 0; u.shells = 0; u.rounds = 0; }   // nobody shoots: this checks the stores, wire and mines
+  // the trucks start with HE (no guns: empty); wire and mines can go anywhere a truck can drive, no gun needed
+  const ex = men[0].x, ey = men[0].y, drop = nvs(terrain, ex + 10, ey, 60, true);
+  applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: [tk1], ammo: 'wire', x: drop[0], y: drop[1] }); assert(t1.run && t1.run.ammo === 'wire', 'wire run accepted without a gun nearby');
+  applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: [tk2], ammo: 'mines', x: drop[0], y: drop[1] }); assert(t2.run && t2.run.ammo === 'mines');
+  const tw = run(1500, () => st.crates.filter(c => c.ammo === 'wire' || c.ammo === 'mines').length === 2);
+  const wc = st.crates.find(c => c.ammo === 'wire'), mc = st.crates.find(c => c.ammo === 'mines');
+  assert(wc && wc.n === G.ENG.wire.crate && mc && mc.n === G.ENG.mines.crate && !wc.cal, 'wire and mine crates dropped');
+  console.log(`engineer supplies: ${G.loadText(wc)} and ${G.loadText(mc)} set down after ${tw.toFixed(0)} s`);
+  // engineers walk to within 30 m of the crates
+  applyCommand(st, ctx, { team: 'blue', type: 'squadMove', groups: [ek], x: wc.x + 6, y: wc.y + 6 }); run(120, () => men.every(u => !u.order));
+  assert(G.engCrate(st, eng, 'wire') === wc, 'the engineers are within 30 m of the wire crate');
+  // a 45 m line of wire across open ground near them
+  let line = null; for (let a = 0; a < 16 && !line; a++) { const ang = a * Math.PI / 8, c = [wc.x + Math.cos(ang) * 25, wc.y + Math.sin(ang) * 25], L = [[c[0] - Math.sin(ang) * 22, c[1] + Math.cos(ang) * 22], c, [c[0] + Math.sin(ang) * 23, c[1] - Math.cos(ang) * 23]];
+    if (G.lineOk(terrain, L) && findPath(terrain, men[0].x, men[0].y, ...L[0], [men[0].building])) line = L; }
+  assert(line, 'found open ground for the wire');
+  applyCommand(st, ctx, { team: 'red', type: 'lay', groups: [ek], what: 'wire', line }); assert(!eng.job, 'only the owner gives orders');
+  applyCommand(st, ctx, { team: 'blue', type: 'lay', groups: [ek], what: 'wire', line }); assert(eng.job && eng.job.what === 'wire', 'wire job started');
+  const tl = run(900, () => !eng.job);
+  const laid = st.wire.reduce((a, w) => a + Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), 0);
+  console.log(`barbed wire: ${laid.toFixed(0)} m laid in ${st.wire.length} lengths after ${tl.toFixed(0)} s; crate ${wc.n} m left`);
+  assert(!eng.job && Math.abs(laid - 45) < 2 && Math.abs(wc.n - (G.ENG.wire.crate - laid)) < 1, 'the whole line is wired and the crate went down by as much');
+  assert(G.inWire(st, ...line[1]) && !G.inWire(st, line[1][0] + 30, line[1][1] + 30));
+  // mines: a line laid along a road, then an enemy truck and an enemy tank drive down it
+  const road = st.units.find(u => u.kind === 'truck' && u.team === 'red'), rt = st.units.find(u => u.kind === 'tank' && u.team === 'red'); assert(road && rt);
+  let route = null;
+  for (let a = 0; a < 16 && !route; a++) { const S = nvs(terrain, mc.x + Math.cos(a * 0.4) * 40, mc.y + Math.sin(a * 0.4) * 40, 30, true), D = S && nvs(terrain, S[0] + Math.cos(a * 0.4 + 1) * 90, S[1] + Math.sin(a * 0.4 + 1) * 90, 30, true);
+    const P = D && findPath(terrain, S[0], S[1], D[0], D[1], [], { vehicle: true }); if (P && P.every(q => !q[2]) && G.lineLength([S, ...P]) > 60) route = { S, D, P: [S, ...P] }; }
+  assert(route, 'found a road for the mines');
+  const at_ = d => { let left = d; for (let i = 1; i < route.P.length; i++) { const [ax, ay] = route.P[i - 1], [bx, by] = route.P[i], L = Math.hypot(bx - ax, by - ay); if (left <= L) return [ax + (bx - ax) * left / L, ay + (by - ay) * left / L]; left -= L; } return route.P[route.P.length - 1].slice(0, 2); };
+  const half = G.lineLength(route.P) / 2, mline = [-8, -4, 0, 4, 8].map(o => at_(half + o));
+  applyCommand(st, ctx, { team: 'blue', type: 'squadMove', groups: [ek], x: mc.x + 4, y: mc.y }); run(120, () => men.every(u => !u.order));
+  applyCommand(st, ctx, { team: 'blue', type: 'lay', groups: [ek], what: 'mines', line: mline }); assert(eng.job && eng.job.what === 'mines', 'mine job started');
+  const tm = run(900, () => !eng.job), nm = st.mines.length;
+  console.log(`mines: ${nm} laid along ${G.lineLength(mline).toFixed(0)} m of road after ${tm.toFixed(0)} s; crate ${mc.n} left`);
+  assert(nm >= 2 && mc.n === G.ENG.mines.crate - nm, 'mines laid from the crate');
+  applyCommand(st, ctx, { team: 'blue', type: 'squadMove', groups: [ek], x: wc.x, y: wc.y }); run(60);   // engineers off the road
+  // own vehicles are safe (a blue truck drives over them)
+  for (const [v, team] of [[t1, 'blue'], [road, 'red'], [rt, 'red']]) { v.x = route.S[0]; v.y = route.S[1]; v.layer = 0; v.path = []; v.order = null; v.run = null;
+    applyCommand(st, ctx, { team, type: 'squadMove', groups: [String(v.squad)], x: route.D[0], y: route.D[1] }); run(90, () => !v.alive || v.immobile || !v.order);
+    if (team === 'blue') { assert(t1.alive && st.mines.length === nm, 'own truck drives over its own mines safely'); continue; }
+    v.x = v.alive && !v.immobile ? v.x : v.x; }
+  assert(!road.alive && st.log.some(l => /destroyed by an anti-tank mine/.test(l.msg)), 'enemy truck destroyed by a mine');
+  assert(rt.alive && rt.immobile && rt.hp === 100 - G.ENG.mines.tank && st.mines.length === nm - 2, 'enemy tank lost its tracks');
+  const at = [rt.x, rt.y]; applyCommand(st, ctx, { team: 'red', type: 'squadMove', groups: [String(rt.squad)], x: route.S[0], y: route.S[1] }); run(5); assert(Math.hypot(rt.x - at[0], rt.y - at[1]) < 0.1, 'and it stays put');
+  console.log(`mines: enemy truck destroyed, enemy tank immobilised (${rt.hp} hp)`);
+  // a tank driving through the wire flattens a gap in it
+  const bt = st.units.find(u => u.kind === 'tank' && u.team === 'blue'), n0 = st.wire.length, wd = Math.atan2(line[2][1] - line[0][1], line[2][0] - line[0][0]) + Math.PI / 2;
+  bt.x = line[1][0] - Math.cos(wd) * 15; bt.y = line[1][1] - Math.sin(wd) * 15; bt.layer = 0; bt.facing = wd;
+  applyCommand(st, ctx, { team: 'blue', type: 'squadMove', groups: [String(bt.squad)], x: line[1][0] + Math.cos(wd) * 15, y: line[1][1] + Math.sin(wd) * 15 }); run(60, () => !bt.order);
+  assert(!G.inWire(st, ...line[1]) && st.wire.length >= n0, 'tank crushed a gap in the wire');
+  JSON.parse(JSON.stringify(st));
+}
 console.log('ALL OK');
