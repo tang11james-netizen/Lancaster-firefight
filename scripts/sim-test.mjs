@@ -1,7 +1,7 @@
 // Headless check of the simulation: map conversion, pathing into a building, stairs, combat.
 import assert from 'node:assert/strict';
 import { osmToGameMap, summariseMap, estimateLevels } from '../public/src/sim/osm.js';
-import { buildTerrain, findPath, T } from '../public/src/sim/terrain.js';
+import { buildTerrain, findPath, T, groundLayer } from '../public/src/sim/terrain.js';
 import { createGame, applyCommand, step, buildingAt, centroid, nearestVehicleSpot as nvs } from '../public/src/sim/game.js';
 import { makeFixture, FIXTURE_BBOX } from '../test/fixture.mjs';
 import { decodeTerrarium, sampleDem, contourSegments, tilesForBbox, lonLatToTilePx } from '../public/src/sim/dem.js';
@@ -183,6 +183,16 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(g.buildings.some(b => b.name === 'Near bank'), 'a house on the near bank is kept');
   assert(g.farGrid && g.farGrid.runs.reduce((a, b) => a + b, 0) === g.farGrid.w * g.farGrid.h, 'far grid covers the map');
   const m6r = m6roads[0]; assert.equal(ct.type[ct.at(m6r.line[0][0], c.bounds.minY + 3)], 1, 'M6 is road all the way');
+  // Since Dec 14: with the A683 in the data it is the north line, the M6 is no longer an edge (land beyond it is generated)
+  const n = osmToGameMap(makeFixture({ boundary: true, a683: true }), FIXTURE_BBOX);
+  console.log('with the A683:', n.boundary.map(b => b.name).join(', '), n.buildings.length, 'buildings;', n.roads.filter(r => r.far).length, 'plain roads north of it');
+  assert.deepEqual(n.boundary.map(b => b.name), ['a683'], 'the A683 is the only boundary');
+  assert(n.buildings.some(b => b.name === 'Beyond the M6'), 'buildings beyond the M6 are generated');
+  assert(n.buildings.some(b => b.name === 'Between river and A683'), 'across the river, south of the A683: generated');
+  assert(!n.buildings.some(b => b.name === 'North of the A683'), 'north of the A683: no buildings');
+  assert(n.roads.some(r => r.far) && n.roads.filter(r => r.far).every(r => r.line.some(([, y]) => y < n.chains.a683[0][1] + 60)), 'north of the A683: roads only, plain');
+  assert(n.bankGrid && n.farGrid, 'far grid (north of the A683) and the Lune north bank grid');
+  const nt = buildTerrain(n); assert.notEqual(nt.type[nt.at(n.bounds.maxX - 5, n.bounds.minY + 40)], 7, 'nothing is void any more');
 }
 
 // --- bridges: you cannot drop off a bridge onto the railway below, and fences slow you down ---
@@ -204,6 +214,21 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const under = findPath(tt, bx - 20, ry, bx + 20, ry, [], { goalLayer: 0 });
   assert(under && under.every(q => !q[2]), 'walk under the bridge along the line');
   assert(tt.type.some(v => v === 9), 'fence cells in the terrain');
+  // Stuck-on-bridge bug (Dec 14): a soldier up on the bridge who has drifted just off its deck (cutting a corner)
+  // must carry on along the deck from the nearest deck cell, not be left with no way on or off.
+  let ox = bx; while (tt.deckId[tt.at(ox, ry)] >= 0) ox += 1;
+  assert.equal(groundLayer(tt, ox, ry, 1), 1, 'just off the deck mid-bridge: still up on the bridge');
+  const drift = findPath(tt, ox, ry, bx, ry + 60, [], { startLayer: 1 });
+  assert(drift && drift[0][2] === 1, 'drifted off the deck: carries on along the bridge');
+  let fl = 0, fp = [ox, ry]; for (const q of drift) { fl += Math.hypot(q[0] - fp[0], q[1] - fp[1]); fp = q; }
+  assert(fl > 30, 'and still walks off the end, not down onto the track');
+  // the end of the bridge: on walkable ground beside a ramp means stepped off
+  const rc = tt.ramp.findIndex((v, i) => v && tt.deckId[i] >= 0); let off = null;
+  for (let dy = -1; dy <= 1 && !off; dy++) for (let dx = -1; dx <= 1 && !off; dx++) { const j = rc + dy * tt.w + dx; if (tt.deckId[j] < 0 && tt.type[j] !== 5 && tt.type[j] !== 2 && tt.type[j] !== 7) off = tt.cellCentre(j % tt.w, (j / tt.w) | 0); }
+  if (off) assert.equal(groundLayer(tt, off[0], off[1], 1), 0, 'stepped off the end of the bridge: on the ground');
+  // every point of a path along a deck is a deck cell, so a walker never cuts across off the bridge
+  assert(drift.filter(q => q[2] === 1).every(q => tt.deckId[tt.at(q[0], q[1])] >= 0), 'deck path points all on the deck');
+  console.log('bridge drift: back on the deck, %d m to get off', fl.toFixed(0));
 }
 
 // --- doors: soldiers go in and out of buildings through doors ---

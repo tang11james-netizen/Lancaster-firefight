@@ -12,10 +12,11 @@ import { addDetail } from './detail.js';
 // Across the river (Skerton and the far bank) only the roads and railways are kept, up to this far from the
 // river, on a plain background. Beyond the M6 stays blank.
 export const FAR_BAND = 1500;
-// Only part of the rectangle is generated (Dec 12, for a faster load): nothing north of 7.5 km on the map grid (just
-// past the northernmost Lune bridge) and nothing in the leftmost 0.5 km. Grid numbers keep the full rectangle's
-// south-west corner as their origin, so a place keeps the same grid reference. Set to null to generate everything.
-export const CROP = { west: 500, north: 7500 };   // metres from the full rectangle's west edge / south edge
+// Only part of the rectangle is generated: nothing in the leftmost 0.5 km (Dec 12, for a faster load). Since Dec 14 the
+// map runs the full height again, up to 54.085 N (past the A683 everywhere; north of the A683 is plain, roads only).
+// Grid numbers keep the full rectangle's south-west corner as their origin, so a place keeps the same grid reference.
+// Set to null to generate everything.
+export const CROP = { west: 500, north: Infinity };   // metres from the full rectangle's west edge / south edge
 
 const TILE = (b, nx, ny) => { const out = []; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) out.push({ south: b.south + (b.north - b.south) * j / ny, north: b.south + (b.north - b.south) * (j + 1) / ny, west: b.west + (b.east - b.west) * i / nx, east: b.west + (b.east - b.west) * (i + 1) / nx }); return out; };
 const BB = b => `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;
@@ -46,7 +47,7 @@ export async function fetchOverpass(bbox = LANCASTER_BBOX, { fetchFn = fetch, on
     let data = null, err = null;
     for (let attempt = 0; attempt < 8 && !data; attempt++) {
       try {
-        const res = await fetchFn(endpoints[attempt % endpoints.length], { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(ql) });
+        const res = await fetchFn(endpoints[attempt % endpoints.length], { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(ql), signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(200000) : undefined });   // a stuck connection is retried, not waited on for ever
         if (res.status === 429 || res.status >= 500) { err = new Error(`Overpass returned ${res.status}`); await wait(Math.min(30000, 3000 * (attempt + 1))); continue; }
         if (!res.ok) { err = new Error(`Overpass returned ${res.status}`); await wait(2000); continue; }
         const text = await res.text();
@@ -304,6 +305,42 @@ export function farMask(map, luneLines, m6Lines, ref, R) {
     packed: { x0: R.minX, y0: R.minY, cell: C, w, h, runs } };
 }
 
+// The far side of a boundary polygon (everything outside it) on the same 10 m grid as farMask.
+export function outsideMask(poly, R) {
+  const C = FAR_CELL, w = Math.ceil((R.maxX - R.minX) / C) + 1, h = Math.ceil((R.maxY - R.minY) / C) + 1, far = new Uint8Array(w * h).fill(1);
+  for (let j = 0; j < h; j++) { const yy = R.minY + (j + 0.5) * C, xs = [];
+    for (let k = 0, n = poly.length; k < n; k++) { const [ax, ay] = poly[k], [bx, by] = poly[(k + 1) % n]; if ((ay > yy) !== (by > yy)) xs.push(ax + (yy - ay) / (by - ay) * (bx - ax)); }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) for (let i = Math.max(0, Math.ceil((xs[k] - R.minX) / C - 0.5)); i <= Math.min(w - 1, Math.floor((xs[k + 1] - R.minX) / C - 0.5)); i++) far[j * w + i] = 0; }
+  const runs = []; let cur = 0, len = 0;
+  for (let c = 0; c < w * h; c++) { if (far[c] === cur) len++; else { runs.push(len); cur = far[c]; len = 1; } }
+  runs.push(len);
+  const cx = x => Math.floor((x - R.minX) / C), cy = y => Math.floor((y - R.minY) / C);
+  return { far: (x, y) => { const i = cx(x), j = cy(y); return i >= 0 && j >= 0 && i < w && j < h && far[j * w + i] === 1; }, packed: { x0: R.minX, y0: R.minY, cell: C, w, h, runs } };
+}
+// One line for the A683 across the map, west to east: the shortest way along the road's ways from its westmost end to
+// its eastmost end (so a dual carriageway or a junction loop is followed once, never there and back). Ways meet where
+// they share an end; small gaps (up to 150 m, e.g. a roundabout tagged without the ref) are bridged.
+export function northEdgeChain(lines0, R, ref) {
+  const lines = lines0.filter(l => l.length >= 2); if (!lines.length) return null;
+  const nodes = [], nodeAt = p => { for (let i = 0; i < nodes.length; i++) if (Math.hypot(nodes[i][0] - p[0], nodes[i][1] - p[1]) < 2) return i; nodes.push(p); return nodes.length - 1; };
+  const edges = [];   // [a, b, length, points a->b]
+  for (const l of lines) edges.push([nodeAt(l[0]), nodeAt(l[l.length - 1]), chainLen(l), l]);
+  const deg = nodes.map(() => 0); for (const [a, b] of edges) { deg[a]++; deg[b]++; }
+  for (let i = 0; i < nodes.length; i++) if (deg[i] === 1) for (let j = 0; j < nodes.length; j++) if (j !== i) {   // bridge small gaps from loose ends
+    const d = Math.hypot(nodes[i][0] - nodes[j][0], nodes[i][1] - nodes[j][1]); if (d < 150) edges.push([i, j, d * 1.5, [nodes[i], nodes[j]]]); }
+  const adj = nodes.map(() => []); edges.forEach((e, k) => { adj[e[0]].push(k); adj[e[1]].push(k); });
+  let s = 0, t = 0; nodes.forEach((p, i) => { if (p[0] < nodes[s][0]) s = i; if (p[0] > nodes[t][0]) t = i; });
+  const dist = new Float64Array(nodes.length).fill(Infinity), via = new Int32Array(nodes.length).fill(-1), done = new Uint8Array(nodes.length); dist[s] = 0;
+  for (;;) { let u = -1; for (let i = 0; i < nodes.length; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0 || u === t) break; done[u] = 1;
+    for (const k of adj[u]) { const e = edges[k], v = e[0] === u ? e[1] : e[0]; if (dist[u] + e[2] < dist[v]) { dist[v] = dist[u] + e[2]; via[v] = k; } } }
+  if (dist[t] === Infinity) return null;
+  let chain = [nodes[t]];
+  for (let v = t; v !== s;) { const e = edges[via[v]], fwd = e[1] === v, pts = fwd ? e[3] : e[3].slice().reverse(); chain = pts.slice(0, -1).concat(chain); v = fwd ? e[0] : e[1]; }
+  const side = sidePolygon(chain, R, ref);
+  return side && !selfIntersects(side) ? chain : null;
+}
 // Shift a polyline sideways by d metres (vertex normals), so the kept area includes both banks of a river / both carriageways.
 export function offsetChain(chain, d) {
   return chain.map((p, i) => { const a = chain[Math.max(0, i - 1)], b = chain[Math.min(chain.length - 1, i + 1)];
@@ -365,7 +402,7 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
     roads: [], rails: [], platforms: [], stations: [], bridges: [], bridgeAreas: [], buildings: [], hedges: [], trees: [], woods: [],
     treeRows: [], water: [], rivers: [], areas: [],
   };
-  const riverLines = [], allRiverLines = [], m6Lines = [];
+  const riverLines = [], allRiverLines = [], m6Lines = [], a683Lines = [];
   for (const el of raw.elements || []) {
     const t = el.tags || {}, id = `${el.type[0]}${el.id}`;
     const rings = () => {
@@ -388,6 +425,7 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
       const foot = FOOT_KINDS.has(t.highway), lanes = parseInt(t.lanes, 10) || null;
       const m6 = t.highway === 'motorway' && /\bM6\b/.test(t.ref || '');
       if (m6) m6Lines.push(wayCoords(el.geometry).map(P));
+      if (/\bA683\b/.test(t.ref || '') && !/_link$/.test(t.highway)) a683Lines.push(wayCoords(el.geometry).map(P));
       map.roads.push({ id, kind: t.highway, sub: t.footway || t.service || null, name: t.name || null, ref: t.ref || null, width: r1(roadWidth(t)), area: t.area === 'yes', m6,
         foot, lanes: lanes || (foot ? 0 : t.highway === 'motorway' ? 3 : ['primary', 'trunk', 'secondary', 'tertiary', 'unclassified', 'residential'].includes(t.highway) ? 2 : 1),
         oneway: t.oneway === 'yes', sidewalk: sidewalkCount(t), bridge: !!(t.bridge && t.bridge !== 'no'), layer: parseInt(t.layer, 10) || 0,
@@ -410,6 +448,8 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
       map.treeRows.push({ id, line: line() });
     } else if (t.natural === 'wood' || t.landuse === 'forest') {
       for (const ring of rings()) map.woods.push({ id, kind: 'wood', poly: ring.map(P) });
+    } else if (t.natural === 'wetland' && t.wetland === 'tidalflat') {   // the Lune estuary's bed (mapped as tidal flats, not water): drawn as river
+      for (const ring of rings()) map.water.push({ id, tidal: true, poly: ring.map(P) });
     } else if (t.natural === 'water' || t.waterway === 'riverbank' || t.waterway === 'dock' && el.type === 'way' && false || t.landuse === 'basin' || t.landuse === 'reservoir') {
       for (const ring of rings()) map.water.push({ id, poly: ring.map(P) });
     } else if (t.waterway && el.type === 'way') {
@@ -426,14 +466,21 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
 
   // --- Trim to the river (north and west) and the M6 (east), keeping the side with Lancaster Castle. ---
   const R = map.bounds, ref = proj.toXY(REFERENCE_POINT.lat, REFERENCE_POINT.lon); let m6c = null;
+  let river = null, northLine = null;
   if (clip) {
     const chains = [];
-    let river = joinLinesTol(riverLines, 250)[0];
+    river = joinLinesTol(riverLines, 250)[0];
     if (!river) river = joinLinesTol(allRiverLines, 250)[0];                      // no way named Lune: use the longest river
-    if (river) chains.push(['river', river, 45, false]);   // river: the far bank is kept, but plain
-    m6c = joinLinesTol(m6Lines, 120); const longest = m6c.length ? chainLen(m6c[0]) : 0;
-    const m6 = m6c.filter(c => chainLen(c) > longest * 0.5).sort((a, b) => b.reduce((s, p) => s + p[0], 0) / b.length - a.reduce((s, p) => s + p[0], 0) / a.length)[0]; // eastmost carriageway
-    if (m6) chains.push(['m6', m6, 25, true]);              // M6: beyond it is blank (void)
+    // Since Dec 14 the map runs north to the A683 (the Bay Gateway, Morecambe - M6) and right across the M6: everything
+    // south of the A683 is generated in full, everything north of it is plain with roads only (as Skerton was).
+    northLine = a683Lines.length ? northEdgeChain(a683Lines, R, ref) : null;
+    if (northLine) chains.push(['a683', northLine, 25, false]);
+    else {   // older maps (and the test fixture): the river is the north edge, the M6 the east edge
+      if (river) chains.push(['river', river, 45, false]);   // river: the far bank is kept, but plain
+      m6c = joinLinesTol(m6Lines, 120); const longest = m6c.length ? chainLen(m6c[0]) : 0;
+      const m6 = m6c.filter(c => chainLen(c) > longest * 0.5).sort((a, b) => b.reduce((s, p) => s + p[0], 0) / b.length - a.reduce((s, p) => s + p[0], 0) / a.length)[0]; // eastmost carriageway
+      if (m6) chains.push(['m6', m6, 25, true]);              // M6: beyond it is blank (void)
+    }
     for (const [name, ch, margin, isVoid] of chains) {
       // strict = exactly up to the line (buildings and land stop here); poly = a margin beyond it, so bridges and both carriageways end properly.
       const strict = sidePolygon(ch, R, ref); let poly = null;
@@ -445,15 +492,17 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
   }
   // Inside the M6 (void boundaries) everything is kept. Across the river only a plain band is kept: buildings,
   // roads and railways (flagged far), no land use, trees, hedges or gardens.
-  const voids = map.boundary.filter(b => b.void), banks = map.boundary.filter(b => !b.void), riverCh = map.chains && map.chains.river;
+  const voids = map.boundary.filter(b => b.void), banks = map.boundary.filter(b => !b.void), riverCh = river, farCh = map.chains && (map.chains.a683 || map.chains.river);
   const inWide = (x, y) => voids.every(b => pointInPoly(x, y, b.poly)), inStrict = (x, y) => voids.every(b => pointInPoly(x, y, b.strict));
   // The river polygon alone can cut corners (a Lune way that stops at a weir or an island is extended in a straight
   // line), so the far bank is also found by flooding out from the castle: anything the flood cannot reach without
   // crossing the Lune (any of its ways, or its water area) is across the river.
-  const mask = clip && riverCh ? farMask(map, riverLines, [], ref, R) : null;
+  const northB = map.boundary.find(b => b.name === 'a683');
+  const mask = northB ? outsideMask(northB.strict, R) : clip && riverCh ? farMask(map, riverLines, [], ref, R) : null;
   if (mask) map.farGrid = mask.packed;
+  if (northB) { const bank = farMask(map, riverLines, [], ref, R); if (bank) map.bankGrid = bank.packed; }   // the Lune's north bank (the defenders' base)
   const nearSide = (x, y) => banks.every(b => pointInPoly(x, y, b.strict)) && (!mask || !mask.far(x, y));
-  const inBand = (x, y) => !riverCh || distToChain(x, y, riverCh) < FAR_BAND;
+  const inBand = (x, y) => !farCh || distToChain(x, y, farCh) < FAR_BAND;
   const inBounds = (x, y) => inStrict(x, y) && nearSide(x, y);
   const anyIn = pts => !map.boundary.length || pts.some(([x, y]) => inBounds(x, y));
   const nearRiver = pts => riverCh && pts.some(([x, y]) => distToChain(x, y, riverCh) < 150);
@@ -540,15 +589,15 @@ export function cropMap(map, crop) {
   for (const k of ['woods', 'areas', 'platforms', 'bridgeAreas', 'water']) map[k] = map[k].filter(o => hit(o.poly));
   map.buildings = map.buildings.filter(b => { const [x, y] = centroidOf(b.poly); return x >= R.minX && x <= R.maxX && y >= R.minY && y <= R.maxY; });
   for (const k of ['trees', 'stations']) map[k] = map[k].filter(t => t.x >= R.minX && t.x <= R.maxX && t.y >= R.minY && t.y <= R.maxY);
-  const G = map.farGrid;
-  if (G) {   // re-pack the far-bank grid for the cropped rectangle
+  for (const key of ['farGrid', 'bankGrid']) { const G = map[key];
+  if (G) {   // re-pack the far-side grid for the cropped rectangle
     const full = new Uint8Array(G.w * G.h); let k = 0, f = 0; for (const n of G.runs) { if (f) full.fill(1, k, k + n); k += n; f ^= 1; }
     const i0 = Math.max(0, Math.floor((R.minX - G.x0) / G.cell)), j0 = Math.max(0, Math.floor((R.minY - G.y0) / G.cell));
     const w = G.w - i0, h = G.h - j0, runs = []; let cur = 0, len = 0;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = full[(j + j0) * G.w + i + i0]; if (v === cur) len++; else { runs.push(len); cur = v; len = 1; } }
     runs.push(len);
-    map.farGrid = { x0: G.x0 + i0 * G.cell, y0: G.y0 + j0 * G.cell, cell: G.cell, w, h, runs };
-  }
+    map[key] = { x0: G.x0 + i0 * G.cell, y0: G.y0 + j0 * G.cell, cell: G.cell, w, h, runs };
+  } }
   return map;
 }
 export function centroidOf(poly) { let x = 0, y = 0; for (const p of poly) { x += p[0]; y += p[1]; } return [x / poly.length, y / poly.length]; }
