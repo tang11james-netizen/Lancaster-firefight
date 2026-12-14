@@ -138,6 +138,21 @@ export const VEH_SPEED = { car: 12, [T.ROAD]: 5, [T.OPEN]: 4, [T.RAIL]: 3, [T.FE
 export const vehSpeedAt = (terrain, i) => i < 0 ? 0 : terrain.carRoad[i] ? VEH_SPEED.car : VEH_SPEED[terrain.type[i]] || 0;
 export const vehPassable = (terrain, i) => i >= 0 && vehSpeedAt(terrain, i) > 0;
 
+// The layer a walker is really on. Up on a bridge (1) but standing on walkable ground right beside one of its ramps:
+// he has stepped off the end, so he is on the ground (0). Followers re-plan before they reach the next path point,
+// and without this one still counted as "on the bridge" was pulled back up onto it, and stepped off, over and over.
+export function groundLayer(terrain, x, y, layer, vehicle = false) {
+  if (!layer || !terrain.deckCells || !terrain.deckCells.length) return layer ? 1 : 0;
+  const [cx, cy] = terrain.toCell(x, y); if (!terrain.inside(cx, cy)) return 1;
+  const { w, deckId, ramp, type } = terrain, i = cy * w + cx;
+  if (deckId[i] >= 0 && (!vehicle || terrain.deckVeh[deckId[i]])) return 1;
+  const ok = vehicle ? vehPassable(terrain, i) : COST[type[i]] !== Infinity && type[i] !== T.BUILDING;
+  if (!ok) return 1;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = (cy + dy) * w + cx + dx;
+    if (terrain.inside(cx + dx, cy + dy) && ramp[j] && deckId[j] >= 0) return 0; }
+  return 1;
+}
+
 let bufs = null;
 // A* on the grid, on two layers: the ground (layer 0) and bridge decks (layer 1). A deck can only be
 // joined or left at its ramps (the ends of the bridge), so nobody drops off a bridge onto the railway or
@@ -154,9 +169,18 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   const cost = veh ? (i => { const v = carRoad[i] ? VEH_SPEED.car : VEH_SPEED[type[i]]; return v ? VEH_SPEED.car / v : Infinity; })
     : (i => type[i] === T.BUILDING ? (allow.has(building[i]) ? 1.3 : Infinity) : COST[type[i]]);
   const deckOK = d => !veh || (terrain.deckVeh && terrain.deckVeh[d]);
-  const sc = scy * w + scx, gc = tcy * w + tcx;
+  let sc = scy * w + scx; const gc = tcy * w + tcx;
   const onDeck = i => D && deckId[i] >= 0 && deckOK(deckId[i]);
-  const start = opts.startLayer && onDeck(sc) ? N + deckId[sc] : sc;
+  // Up on a bridge but just off its deck (a walker cuts a corner of a narrow, diagonal bridge): carry on from the
+  // nearest deck cell. Without this he was "on the bridge" over water with no way on or off, stuck for good.
+  const startLayer = opts.startLayer ? groundLayer(terrain, sx, sy, 1, veh) : 0;
+  if (startLayer && !onDeck(sc)) {
+    let best = -1, bd = Infinity;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const nx = scx + dx, ny = scy + dy, d = dx * dx + dy * dy;
+      if (d < bd && terrain.inside(nx, ny) && onDeck(ny * w + nx)) { bd = d; best = ny * w + nx; } }
+    if (best >= 0) sc = best;
+  }
+  const start = startLayer && onDeck(sc) ? N + deckId[sc] : sc;
   let goalLayer = opts.goalLayer;
   if (goalLayer == null) {
     goalLayer = onDeck(gc) ? 1 : 0;
@@ -223,7 +247,9 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   const pts = []; let pd = null;
   for (let k = 0; k < states.length; k++) {
     const st = states[k], n = states[k + 1];
-    const d = n == null ? null : (n >= N) !== (st >= N) ? 'L' + k : cellOf(n) - cellOf(st);
+    // On a bridge deck every cell is kept: a straight line between far-apart deck cells can leave a narrow,
+    // diagonal deck and put the walker over the water.
+    const d = n == null ? null : (n >= N) || (st >= N) ? 'L' + k : cellOf(n) - cellOf(st);
     if (d !== pd || n == null) { const c = cellOf(st); pts.push([...terrain.cellCentre(c % w, (c / w) | 0), st >= N ? 1 : 0]); }
     pd = d;
   }

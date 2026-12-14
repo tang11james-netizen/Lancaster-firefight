@@ -2,7 +2,7 @@
 // Node/WebSocket server later. All game state is plain JSON (serialisable snapshot);
 // players change it only by sending commands through applyCommand().
 import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
-import { T, CELL, DECK_HEIGHT, findPath, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable } from './terrain.js';
+import { T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable } from './terrain.js';
 
 export const TICK = 1 / 20;          // fixed simulation step (s)
 const SPEED = 1.7;                   // walking speed on open ground (m/s)
@@ -982,6 +982,7 @@ export function step(state, ctx, dt = TICK) {
         const crawl = isPinned(u) && !u.broken ? 0.35 : 1;
         const s = SPEED / slow * hill * crawl * (o.pace || 1) * MOVE_MODES[o.mode || 'normal'].speed * dt;
         if (d <= s) { u.x = px; u.y = py; u.path.shift(); u.layer = pl || 0; } else { u.x += dx / d * s; u.y += dy / d * s; }
+        if (u.layer && !pl) u.layer = groundLayer(terrain, u.x, u.y, 1);   // stepping off the end of a bridge: on the ground once off the deck
         u.facing = Math.atan2(dy, dx);
         if (o.trail) { const t = o.trail[o.trail.length - 1]; if (Math.hypot(t[0] - u.x, t[1] - u.y) > 1) { o.trail.push([u.x, u.y]); if (o.trail.length > 80) o.trail.shift(); } }
         const nb = u.layer ? null : buildingAt(terrain, u.x, u.y);
