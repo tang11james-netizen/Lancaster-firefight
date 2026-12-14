@@ -4,6 +4,7 @@ import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre,
 import { LocalServer } from './net/local.js';
 import { Link, HostServer, RemoteServer, OTHER, ROLE } from './net/online.js';
 import { makeRenderer, loadAssets } from './render.js';
+import { setupMuster } from './muster-ui.js';
 import { loadDemInBrowser } from './sim/dem.js';
 
 let TEAM = 'blue';   // the side this page plays: blue defends, red attacks (two-player games)
@@ -142,15 +143,15 @@ async function start() {
   const wait = m => { $('loading').hidden = false; $('loading').textContent = m; };
   let server;
   if (mode.kind === 'guest') {   // the other player's page: buy the force, send it to the host, then show what the host sends
-    if (!mode.started) { const army = await chooseArmy(TEAM, deployPoints(map, terrain)); mode.link.send({ t: 'army', army }); }
+    if (!mode.started) { const army = TEAM === 'blue' ? {} : await chooseArmy(TEAM); mode.link.send({ t: 'army', army }); }   // the defender buys on the map once the game is up
     wait('Waiting for the other player to choose their force…');
     server = new RemoteServer(mode.link, await mode.fullP);
   } else {
-    const army = await chooseArmy(TEAM, deployPoints(map, terrain));   // each side buys its force first
+    const army = TEAM === 'blue' ? null : await chooseArmy(TEAM);   // the attacker buys his force first; the defender buys on the map (rally posts)
     let other = null;
     if (mode.kind === 'host') { wait('Waiting for the other player to choose their force…'); other = await mode.armyP; }
     wait('Deploying…'); await new Promise(r => setTimeout(r, 20));
-    const opts = { seed: Date.now() | 0, army: TEAM === 'blue' ? army : other, redArmy: mode.kind === 'host' ? (TEAM === 'red' ? army : other) : null };
+    const opts = { seed: Date.now() | 0, muster: true, redArmy: mode.kind === 'host' ? (TEAM === 'red' ? army : other) : null };
     server = mode.kind === 'host' ? new HostServer(ctx, opts, mode.link, OTHER[TEAM]) : new LocalServer(ctx, opts);
   }
   if (mode.link) {   // two players: a line in the top bar says who is who and how the connection is
@@ -169,8 +170,9 @@ async function start() {
   const assets = await loadAssets();
   const R = makeRenderer(canvas, map, assets);
   R.resize(); addEventListener('resize', R.resize); window.game.renderer = R;
-  const blue = server.state.units.filter(u => u.team === TEAM);
-  R.cam.x = blue.reduce((s, u) => s + u.x, 0) / blue.length + 60; R.cam.y = blue.reduce((s, u) => s + u.y, 0) / blue.length + 20; R.cam.zoom = 2.2;
+  const blue = server.state.units.filter(u => u.team === TEAM), myBase = server.state.sides && server.state.sides[TEAM] && server.state.sides[TEAM].base;
+  if (blue.length) { R.cam.x = blue.reduce((s, u) => s + u.x, 0) / blue.length + 60; R.cam.y = blue.reduce((s, u) => s + u.y, 0) / blue.length + 20; R.cam.zoom = 2.2; }
+  else if (myBase) { R.cam.x = myBase.x; R.cam.y = myBase.y + 400; R.cam.zoom = 0.45; }   // the defender starts with only the supply base: show it and the roads south of it
 
   const selected = new Set(); const seenDead = new Set();
   let contours = !!map.dem;   // contour lines + light hill shading on by default
@@ -205,6 +207,7 @@ async function start() {
   const tapHouse = (wx, wy) => { const b = buildingAt(terrain, wx, wy); house = b != null && b !== house ? b : null; };   // tap a house: show its windows (tap again / elsewhere: hide)
   const keys = new Set();
   const send = cmd => server.send({ team: TEAM, ...cmd });
+  const M = setupMuster({ server, team: TEAM, map, R, send });   // rally posts, buying on the map, bridge cards
   const mine = () => server.state.units.filter(u => u.team === TEAM && u.alive);
   // Groups: a section ("1") or one of its fire teams, Alpha ("1A") and Bravo ("1B"). Clicking a soldier selects his
   // section; clicking him again selects just his fire team; again goes back to the section.
@@ -458,7 +461,7 @@ async function start() {
         if (!e.shiftKey) selGroups.clear();
         const [ax, ay] = R.screenToWorld(Math.min(box.x0, box.x1), Math.min(box.y0, box.y1)), [bx, by] = R.screenToWorld(Math.max(box.x0, box.x1), Math.max(box.y0, box.y1));
         for (const u of mine()) if (u.x >= ax && u.x <= bx && u.y >= ay && u.y <= by && squadOf(u)) selectKey(String(u.squad), true);
-      } else { const u = unitAt(wx, wy); if (u && squadOf(u)) clickSoldier(u, e.shiftKey); else if (!e.shiftKey) { selGroups.clear(); tapHouse(wx, wy); } }
+      } else { const u = unitAt(wx, wy); if (M.placing() || M.flagAt(e.offsetX, e.offsetY)) M.tap(wx, wy, e.offsetX, e.offsetY); else if (u && squadOf(u)) clickSoldier(u, e.shiftKey); else if (!e.shiftKey) { selGroups.clear(); if (!M.tap(wx, wy, e.offsetX, e.offsetY)) tapHouse(wx, wy); } }
     } else if (drag.b === 2 && selGroups.size) {
       // press = where the formation goes, drag = which way it faces
       sendMove(drag.wx, drag.wy, drag.moved ? Math.atan2(wy - drag.wy, wx - drag.wx) : null);
@@ -476,7 +479,7 @@ async function start() {
       tip.style.left = e.clientX + 14 + 'px'; tip.style.top = e.clientY + 14 + 'px'; tip.hidden = false;
     } else tip.hidden = true;
     showCursor(wx, wy);
-    if (!drag) { canvas.style.cursor = focusPlace ? 'crosshair' : handleAt(e.offsetX, e.offsetY, 13) ? 'grab' : pinAt(e.offsetX, e.offsetY) ? 'pointer' : ''; return; }
+    if (!drag) { canvas.style.cursor = focusPlace || M.placing() ? 'crosshair' : handleAt(e.offsetX, e.offsetY, 13) ? 'grab' : pinAt(e.offsetX, e.offsetY) ? 'pointer' : ''; return; }
     if (drag.b === 'edit') { moveEdit(wx, wy); canvas.style.cursor = 'grabbing'; return; }
     if (drag.b === 'focus') { if (focusDrag) focusDrag.r = Math.max(fRmin(), Math.min(fRmax(), Math.hypot(wx - focusDrag.x, wy - focusDrag.y) || fR0())); return; }
     if (drag.b === 'pin') return;
@@ -542,10 +545,11 @@ async function start() {
       const [wx, wy] = R.screenToWorld(tg.sx, tg.sy);
       showCursor(wx, wy);
       const u = unitAt(wx, wy, 24), pin = pinAt(tg.sx, tg.sy);
-      if (pin) selectKey(pin.key);   // zoomed out, the pin wins over a soldier near it
+      if (M.placing() || M.flagAt(tg.sx, tg.sy)) M.tap(wx, wy, tg.sx, tg.sy);   // placing rally posts, or a rally post / base flag
+      else if (pin) selectKey(pin.key);   // zoomed out, the pin wins over a soldier near it
       else if (u && squadOf(u)) clickSoldier(u, false);
       else if (selGroups.size) { selGroups.clear(); preview = null; place = null; edit = null; }   // a tap never moves troops (Yusuf, Dec 13): it lets go of the selection; move by dragging (touch and hold, or drag the marker)
-      else tapHouse(wx, wy);
+      else if (!M.tap(wx, wy, tg.sx, tg.sy)) tapHouse(wx, wy);   // a bridge shows its card
       syncSel(); updatePanel();
     }
     if (e.touches.length === 0) tg = null;
@@ -680,14 +684,14 @@ async function start() {
         bad: focusPlace === 'smoke' ? !smokeReach(focusDrag.x, focusDrag.y) : focusPlace === 'fire' ? !fireOk(focusDrag.x, focusDrag.y) : false, danger: !!fire && dangerClose(focusDrag.x, focusDrag.y, spread) }); }
     if (focusDrag && focusPlace === 'supply') { const f = fm[fm.length - 1]; f.n = 0; f.ammo = supplyAmmo; f.bad = !dropOk(focusDrag.x, focusDrag.y); }
     const throwRings = focusPlace === 'smoke' ? smokers().map(u => [u.x, u.y]) : focusPlace === 'fire' ? selGuns().map(u => [...gunSpot(u), artOf(u).minRange]) : focusPlace === 'supply' ? myGunSpots().map(p => [...p, SUPPLY.dropRange]) : [];
-    R.draw(st, { selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: cones(), focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })) });
+    R.draw(st, { selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: cones(), focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view() });
     playEffects(st);
-    if ((panelT -= dt) <= 0) { updatePanel(); panelT = 0.2; }
+    if ((panelT -= dt) <= 0) { updatePanel(); M.update(); panelT = 0.2; }
     const m = Math.floor(st.time / 60), s = Math.floor(st.time % 60);
     $('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
     $('pauseBtn').textContent = st.paused ? 'Resume (Space)' : 'Pause (Space)';
     document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', +x.dataset.speed === server.speed));
-    $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory: area cleared' : 'Defeat') : st.paused ? 'PAUSED: give orders, then press Space' : `Enemies spotted: ${liveVisible.size}`;
+    $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory: area cleared' : 'Defeat') : st.paused ? (M.view().rally && !mine().length ? 'PAUSED: place rally posts and buy your force, then press Space' : 'PAUSED: give orders, then press Space') : `Enemies spotted: ${liveVisible.size}`;
     if (st.log.length !== lastLog) { lastLog = st.log.length; $('log').innerHTML = st.log.slice(-5).map(l => `${Math.floor(l.t / 60)}:${String(Math.floor(l.t % 60)).padStart(2, '0')} ${l.msg}`).join('<br>'); }
     requestAnimationFrame(frame);
   }

@@ -54,10 +54,15 @@ The game starts **paused**. Give orders, then press Space.
 
 ### Buying your force (defender)
 
-Before the map appears you choose your force: you are the defender and start with **nothing**, with a budget of
-**$100 million**. Press + / − on each item, then **Deploy and start** (or **Quick start**: 1 rifle squad, 1 tank,
-2 howitzers, 2 trucks, the old fixed force). Your last force is remembered on that device. At most 8 of each. Costs are
-game numbers (my picks), in `CATALOGUE` in game.js:
+You are the defender and start with **nothing** but your supply base, with a budget of **$100 million**. The map opens
+on the base (on the A6 at Slyne, near the north end of the map). In the **Deploy** panel press **Place rally posts** and
+click (tap) roads to put up to **6 convoy rally posts** (each snaps to the nearest road within 40 m; they must be 40 m
+apart). Click a post's flag, or the base, to open its shop and press **Buy**: each purchase arrives at once as a
+column along the road, its head at the post and the rest stretching back along the road towards the base (at the base,
+northwards). More purchases at the same place queue up behind whoever is still standing there. **Quick start at the
+base** buys the old fixed force (1 rifle squad, 1 tank, 2 howitzers, 2 trucks). You can buy during the game too. At
+most 8 of each. Commands `rallyPost`, `removePost`, `buy` (game.js `applyMuster`), so it works the same in two-player
+games. The attacker still buys in the shop before the game. Costs are game numbers (my picks), in `CATALOGUE` in game.js:
 
 | Section | Item | Cost | Men |
 |---|---|---|---|
@@ -347,6 +352,15 @@ public/src/net/sync.js     state deltas: Encoder (host), applyDelta / smooth (ot
 public/src/render.js       canvas renderer (reads state only)
 public/src/main.js         input, HUD, fog of war, game loop
 ```
+
+
+### Bridges
+
+Click (tap) any bridge to see a card with its name, what it carries and goes over, its length, and what can cross it.
+Over the River Lune (`sim/bridges.js`, Yusuf's rule, Dec 14): the **cycle bridges** (the Millennium Bridge and the
+two at Halton) and the **Lune Aqueduct** towpath take **infantry only**; every other Lune bridge (Carlisle Bridge,
+Greyhound, Skerton, the M6 and Bay Gateway, Station Road and Low Road at Halton) takes **anything**, and vehicles can
+drive over them. Other bridges: road bridges take vehicles, foot and cycle bridges and railways only infantry.
 
 ### Two players online (Dec 13)
 

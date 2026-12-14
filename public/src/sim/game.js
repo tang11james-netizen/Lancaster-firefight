@@ -2,6 +2,7 @@
 // Node/WebSocket server later. All game state is plain JSON (serialisable snapshot);
 // players change it only by sending commands through applyCommand().
 import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
+import { luneCrossings } from './bridges.js';
 import { T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable } from './terrain.js';
 
 export const TICK = 1 / 20;          // fixed simulation step (s)
@@ -107,7 +108,8 @@ export const isVehicle = u => u && (u.kind === 'tank' || u.kind === 'gun' || u.k
 // of 105 mm HE or smoke shells, drive back and set it down as a crate within SUPPLY.dropRange of a gun; the gun
 // crew carry shells from the crate to the gun (SUPPLY.carry per trip), keeping at most SUPPLY.standby of each kind ready.
 // A truck that is shot up (ambushed) is lost with its load.
-export const BASES = { defender: { lat: 54.0575, lon: -2.7990, far: true, name: 'Defender supply base (north bank)' }, attacker: { lat: 54.0095, lon: -2.7870, name: 'Lancaster University supply base' } };
+// Yusuf (Dec 14): the defenders' base is near the north end of the map, by a main road: the A6 (Lancaster Road) at Slyne.
+export const BASES = { defender: { lat: 54.0812, lon: -2.7999, far: true, name: 'Defender supply base (A6, north end)' }, attacker: { lat: 54.0095, lon: -2.7870, name: 'Lancaster University supply base' } };
 // The M1083 MTV (Medium Tactical Vehicle) cargo truck: shell pallets for the guns, and up to `seats` soldiers (two rifle
 // squads, my pick) who climb in and get out where it stops.
 export const TRUCK = { name: 'M1083 MTV truck', seats: 18, boardR: 6, len: 7, wid: 2.5, eye: 2.4, hullTurn: 0.8, accel: 2, brake: 4.5, load: 15, unload: 10, pallet: 24, armour: 0.5 };
@@ -246,25 +248,12 @@ export function cleanDeploy(army, pointIds = null) {
 export function deployPoints(map, terrain) {
   const proj = makeProjection(map.bbox), out = [];
   const base = placeBase(map, terrain, proj, BASES.defender);
-  if (base) out.push({ id: 'base', name: "Defenders' base (north bank)", x: base.x, y: base.y, back: -Math.PI / 2, base: true });
-  // bridges that cross the River Lune, grouped (a road bridge and the footway beside it are one place)
-  const lune = (map.rivers || []).filter(r => r.kind === 'river' && /Lune/i.test(r.name || ''));
-  const X = (p, q, r, t) => { const d = (q[0] - p[0]) * (t[1] - r[1]) - (q[1] - p[1]) * (t[0] - r[0]); if (!d) return false;
-    const a = ((r[0] - p[0]) * (t[1] - r[1]) - (r[1] - p[1]) * (t[0] - r[0])) / d, b = ((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / d; return a >= 0 && a <= 1 && b >= 0 && b <= 1; };
-  const crosses = b => lune.some(r => { for (let i = 1; i < r.line.length; i++) for (let j = 1; j < b.line.length; j++) if (X(b.line[j - 1], b.line[j], r.line[i - 1], r.line[i])) return true; return false; });
-  const groups = [];
-  for (const b of map.bridges || []) { if (!b.line || b.line.length < 2 || !crosses(b)) continue;
-    const e0 = b.line[0], e1 = b.line[b.line.length - 1], m = [(e0[0] + e1[0]) / 2, (e0[1] + e1[1]) / 2], g = groups.find(q => Math.hypot(q.mx - m[0], q.my - m[1]) < 160);
-    if (g) g.list.push(b); else groups.push({ mx: m[0], my: m[1], list: [b] }); }
-  const nameOf = list => list.some(b => b.rail) ? 'Carlisle Bridge (railway)' : list.some(b => /Greyhound/i.test(b.name || '')) ? 'Greyhound Bridge'
-    : list.some(b => /Owen Road/i.test(b.name || '')) ? 'Skerton Bridge' : list.some(b => b.kind === 'motorway' || b.kind === 'trunk') ? 'M6 and Bay Gateway bridges'
-    : list.some(b => b.kind === 'cycleway') ? 'Cycle bridge' : 'Footbridge';
-  groups.sort((a, b) => a.mx - b.mx);
-  for (const g of groups) {
-    const ends = g.list.flatMap(b => [b.line[0], b.line[b.line.length - 1]]), s = ends.reduce((a, p) => p[1] > a[1] ? p : a), n = ends.reduce((a, p) => p[1] < a[1] ? p : a);
+  if (base) out.push({ id: 'base', name: "Defenders' supply base", x: base.x, y: base.y, back: -Math.PI / 2, base: true });
+  // bridges that cross the River Lune, grouped (a road bridge and the footway beside it are one place): see bridges.js
+  for (const g of luneCrossings(map)) {
+    const ends = g.lines.flatMap(l => [l[0], l[l.length - 1]]), s = ends.reduce((a, p) => p[1] > a[1] ? p : a), n = ends.reduce((a, p) => p[1] < a[1] ? p : a);
     const d = Math.hypot(s[0] - n[0], s[1] - n[1]) || 1, ux = (s[0] - n[0]) / d, uy = (s[1] - n[1]) / d;   // along the bridge, north to south
-    let name = nameOf(g.list); const k = out.filter(o => o.name.startsWith(name)).length; if (k) name += ` ${k + 1}`;
-    out.push({ id: 'bridge-' + Math.round(g.mx) + '-' + Math.round(g.my), name, x: s[0] + ux * DEPLOY_OFF, y: s[1] + uy * DEPLOY_OFF, back: Math.atan2(-uy, -ux), bx: s[0], by: s[1] });
+    out.push({ id: g.id, name: g.name, x: s[0] + ux * DEPLOY_OFF, y: s[1] + uy * DEPLOY_OFF, back: Math.atan2(-uy, -ux), bx: s[0], by: s[1], infantryOnly: g.infantryOnly });
   }
   return out;
 }
@@ -449,11 +438,8 @@ export const SCENARIO = {
   red: { lat: 54.0472, lon: -2.7985, count: 6 },
 };
 
-export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null } = {}) {
-  const proj = makeProjection(map.bbox);
-  const state = { version: 3, time: 0, tick: 0, paused: false, rng: seed, nextId: 1, units: [], squads: [], effects: [], smoke: [], incoming: [], craters: [], crates: [], wind: 0.25 * Math.sin(seed * 12.9898), log: [], winner: null };   // wind: the way smoke drifts (Lancaster: mostly westerly, so drifting east)
-  const deployed = isDeployed(army) ? cleanDeploy(army) : null, buy = deployed ? deployTotal(deployed) : cleanArmy(army || scenario.army || DEFAULT_ARMY); state.army = buy; if (deployed) state.deploy = deployed;
-  const redBuy = redArmy ? cleanArmy(redArmy) : null; if (redBuy) state.redArmy = redBuy;   // two players: the attacker bought a force too
+// Making soldiers and vehicles for a team: used when the game starts and when the defender buys more during the game.
+function forces(state, map, terrain) {
   const add = (team, x, y, extra = {}) => {
     const id = state.nextId++;
     const n = state.units.filter(u => u.team === team).length, wk = extra.weapon || (team === 'red' ? SQUAD[n % SQUAD.length] : 'carbine');
@@ -471,7 +457,7 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
   // A bought force for one team: sections on foot around (ax, ay), vehicles on the roads behind them. back = the angle
   // that points to their rear (blue, the defenders at the castle: west; red, the attackers from the university: south).
   // Offsets below are written for blue (x forward = east, y = to the right) and turned to face the team's way.
-  const counters = { blue: {}, red: {} };   // squads, tanks, guns and trucks are numbered across all of a side's start points
+  const counters = state.counters || (state.counters = { blue: {}, red: {} });   // squads, tanks, guns and trucks are numbered across all of a side's start points (and later purchases)
   const spawnForce = (team, buy, ax, ay, back, sid) => {
     const fx = -Math.cos(back), fy = -Math.sin(back), face = Math.atan2(fy, fx), rot = (ox, oy) => [ox * fx - oy * fy, ox * fy + oy * fx];
     const [bx0, by0] = nearestOpen(terrain, ...inMap(ax, ay));
@@ -539,9 +525,20 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
     }
     return [bx0, by0, sid];
   };
+  return { add, man, spawnForce };
+}
+
+export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null, muster = false } = {}) {
+  const proj = makeProjection(map.bbox);
+  const state = { version: 3, time: 0, tick: 0, paused: false, rng: seed, nextId: 1, units: [], squads: [], effects: [], smoke: [], incoming: [], craters: [], crates: [], wind: 0.25 * Math.sin(seed * 12.9898), log: [], winner: null };   // wind: the way smoke drifts (Lancaster: mostly westerly, so drifting east)
+  const deployed = !muster && isDeployed(army) ? cleanDeploy(army) : null, buy = muster ? {} : deployed ? deployTotal(deployed) : cleanArmy(army || scenario.army || DEFAULT_ARMY); state.army = buy; if (deployed) state.deploy = deployed;
+  if (muster) state.muster = { team: 'blue', posts: [], spent: 0, next: 1 };   // the defender starts with nothing on the map and buys at the base or a rally post (see applyMuster)
+  const redBuy = redArmy ? cleanArmy(redArmy) : null; if (redBuy) state.redArmy = redBuy;   // two players: the attacker bought a force too
+  const { add, spawnForce } = forces(state, map, terrain);
   // --- Blue (defenders): the sections bought, on foot near the castle (the first rifle squad on the castle itself) ---
   let bx0, by0;
-  if (deployed) {   // each purchase at the point the defender chose: the base on the north bank or a Lune bridge
+  if (muster) [bx0, by0] = proj.toXY(scenario.blue.lat, scenario.blue.lon);   // nothing yet: bought during the game
+  else if (deployed) {   // each purchase at the point the defender chose: the base on the north bank or a Lune bridge
     const pts = deployPoints(map, terrain); let sid = 1;
     for (const [pid, a] of Object.entries(deployed)) { const pt = pts.find(q => q.id === pid) || pts[0]; if (!pt) continue;
       const r = spawnForce('blue', a, pt.x, pt.y, pt.back, sid); sid = r[2]; if (bx0 == null) [bx0, by0] = r; }
@@ -569,6 +566,89 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
     for (const [team, role] of Object.entries(roles)) { const base = placeBase(map, terrain, proj, BASES[role]); state.sides[team] = { role, base, entries: role === 'attacker' ? southEntries(map, terrain) : [] }; } }
   if (!redBuy) for (const u of state.units) if (u.team === 'red') { let sq = state.squads.find(q => q.id === u.squad); if (!sq) state.squads.push(sq = { id: u.squad, team: 'red', name: `Enemy pair ${u.squad - 100}`, unitIds: [], formation: 'column', facing: Math.PI, spacing: SPACING, teams: [] }); sq.unitIds.push(u.id); }
   return state;
+}
+
+// --- Convoy rally posts, and buying troops during the game (Yusuf, Dec 14) ---
+// The defender starts with only his supply base on the map. He places up to RALLY.max convoy rally posts, each on a road,
+// then selects a post (or the base) and buys sections there, one at a time, from the BUDGET. Each arrives lined up in a
+// column along the road: its head at the post, the rest stretching back along the road the way it came (towards the base;
+// at the base, away from the enemy). Later purchases at the same place queue up behind whoever is still standing there.
+export const RALLY = { max: 6, snap: 40, apart: 40, gap: 6 };
+export const musterPoints = state => { const m = state.muster; if (!m) return []; const b = state.sides && state.sides[m.team] && state.sides[m.team].base;
+  return [...(b ? [{ id: 'base', name: 'Supply base', x: b.x, y: b.y, base: true }] : []), ...m.posts]; };
+export const musterLeft = state => state.muster ? Math.round((BUDGET - state.muster.spent) * 10) / 10 : 0;
+export const musterBought = (state, id) => state.muster ? (state.muster.bought || {})[id] || 0 : 0;
+function applyMuster(state, ctx, cmd) {
+  const { map, terrain } = ctx, m = state.muster; if (!m || cmd.team !== m.team) return;
+  const say = msg => state.log.push({ t: state.time, msg });
+  if (cmd.type === 'rallyPost') {
+    if (!Number.isFinite(cmd.x) || !Number.isFinite(cmd.y)) return;
+    if (m.posts.length >= RALLY.max) { say(`All ${RALLY.max} rally posts are placed`); return; }
+    const sp = nearestVehicleSpot(terrain, cmd.x, cmd.y, RALLY.snap, true); if (!sp) { say('A rally post has to be on a road'); return; }
+    if (musterPoints(state).some(q => Math.hypot(q.x - sp[0], q.y - sp[1]) < RALLY.apart)) { say('Too close to another rally post'); return; }
+    let n = 1; while (m.posts.some(q => q.n === n)) n++;
+    m.posts.push({ id: 'post-' + m.next++, n, name: `Rally post ${n}`, x: sp[0], y: sp[1] }); m.posts.sort((a, b) => a.n - b.n);
+    say(`Rally post ${n} placed`); return;
+  }
+  if (cmd.type === 'removePost') { const q = m.posts.find(p => p.id === cmd.id); if (q) { m.posts = m.posts.filter(p => p !== q); say(`${q.name} removed`); } return; }
+  // buy one of a catalogue item at a point
+  const c = CATALOGUE.find(x => x.id === cmd.item), pt = musterPoints(state).find(q => q.id === cmd.at); if (!c || !pt) return;
+  m.bought = m.bought || {};
+  if ((m.bought[c.id] || 0) >= MAX_EACH) { say(`No more than ${MAX_EACH} of each`); return; }
+  if (c.cost > BUDGET - m.spent + 1e-9) { say(`Not enough money left for a ${c.name}`); return; }
+  const base = musterPoints(state).find(q => q.base), rear = pt.base || !base || Math.hypot(base.x - pt.x, base.y - pt.y) < 150 ? [pt.x, pt.y - 2000] : [base.x, base.y];   // the map's north is the defenders' rear
+  const col = roadChain(terrain, pt.x, pt.y, rear[0], rear[1]);
+  const sid = Math.max(0, ...state.squads.filter(q => q.team === m.team && q.id < 100).map(q => q.id)) + 1, firstSq = state.squads.length;
+  forces(state, map, terrain).spawnForce(m.team, { [c.id]: 1 }, pt.x, pt.y, col.heading(0) + Math.PI, sid);
+  const fresh = state.squads.slice(firstSq); if (!fresh.length) { say(`No room for a ${c.name} at ${pt.name}`); return; }
+  layoutColumn(state, terrain, col, fresh);
+  m.spent = Math.round((m.spent + c.cost) * 10) / 10; m.bought[c.id] = (m.bought[c.id] || 0) + 1; state.army[c.id] = (state.army[c.id] || 0) + 1;
+  say(`${fresh.map(q => q.name).join(', ')} arrived at ${pt.base ? 'the supply base' : pt.name}`);
+}
+// A line along the roads from (x, y) back towards (rx, ry), up to L metres: at(s) is the point s metres back from the head,
+// heading(s) the way the column faces there (towards the head). Past the end of the road it carries on in a straight line.
+export function roadChain(terrain, x, y, rx, ry, L = 800) {
+  const { w } = terrain, ok = i => terrain.carRoad[i] && !(terrain.deckId && terrain.deckId[i] >= 0);
+  const sp = nearestVehicleSpot(terrain, x, y, 60, true) || [x, y], [cx, cy] = terrain.toCell(sp[0], sp[1]), s0 = cy * w + cx;
+  const dist = new Map([[s0, 0]]), prev = new Map(), queue = [s0];
+  for (let qi = 0; qi < queue.length; qi++) { const i = queue[qi], d = dist.get(i), ix = i % w, iy = (i - ix) / w; if (d > L) continue;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const nx = ix + dx, ny = iy + dy; if (!terrain.inside(nx, ny)) continue; const j = ny * w + nx;
+      if (dist.has(j) || !ok(j)) continue; dist.set(j, d + (dx && dy ? 1.414 : 1) * CELL); prev.set(j, i); queue.push(j); } }
+  let maxD = 0; for (const d of dist.values()) maxD = Math.max(maxD, d);
+  let end = s0, best = Infinity; for (const [i, d] of dist) { if (d < Math.min(L, maxD) * 0.6) continue; const [px, py] = terrain.cellCentre(i % w, Math.floor(i / w)), sc = Math.hypot(px - rx, py - ry) - d * 0.2; if (sc < best) { best = sc; end = i; } }
+  const cells = []; for (let i = end; i != null; i = prev.get(i)) cells.push(i); cells.reverse();
+  let pts = cells.map(i => terrain.cellCentre(i % w, Math.floor(i / w))); pts[0] = sp.slice();
+  pts = pts.map((p, k) => { if (!k || k === pts.length - 1) return p; const a = pts[Math.max(0, k - 2)], b = pts[Math.min(pts.length - 1, k + 2)]; return [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4]; });   // smooth the grid's zigzags
+  const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+  const total = cum[cum.length - 1], last = pts.length > 1 ? Math.atan2(pts[pts.length - 1][1] - pts[pts.length - 2][1], pts[pts.length - 1][0] - pts[pts.length - 2][0]) : Math.atan2(ry - sp[1], rx - sp[0]);
+  const at = s => { if (s >= total) { const e = pts[pts.length - 1], r = s - total; return [e[0] + Math.cos(last) * r, e[1] + Math.sin(last) * r]; }
+    let k = 1; while (k < cum.length - 1 && cum[k] < s) k++; const t = (s - cum[k - 1]) / ((cum[k] - cum[k - 1]) || 1); return [pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t]; };
+  const heading = s => { const a = at(Math.max(0, s - 2)), b = at(s + 2); return Math.atan2(a[1] - b[1], a[0] - b[0]); };
+  return { at, heading, length: total };
+}
+// Line up newly bought squads along a road chain, behind anyone already standing at its head.
+function layoutColumn(state, terrain, col, squads) {
+  const byId = id => state.units.find(u => u.id === id), mine = new Set(squads.flatMap(q => q.unitIds));
+  for (const q of squads) if (q.tube) mine.add(q.tube);
+  const others = state.units.filter(u => u.alive && !u.mounted && !mine.has(u.id));
+  const vlen = v => v.kind === 'tank' ? TANK.len + 4 : v.kind === 'gun' ? (v.carried ? 0 : GUN.len * 2 + 2) : TRUCK.len + 3;   // a towed gun: truck + gun
+  const need = squads.reduce((a, q) => { const v = isVehicle(q) ? byId(q.unitIds[0]) : null; return a + (v ? vlen(v) : q.unitIds.length * SPACING) + RALLY.gap; }, 0);
+  const clear = (a, b) => { for (let s = a; s <= b; s += 2) { const [x, y] = col.at(s); if (others.some(u => Math.hypot(u.x - x, u.y - y) < (isVehicle(u) ? vlen(u) / 2 + 1 : 2.5))) return false; } return true; };
+  let s = 0; while (s < 1500 && !clear(s, s + need)) s += 4;
+  const put = (u, at, face, veh) => { const [x0, y0] = col.at(at), [x, y] = veh ? (nearestVehicleSpot(terrain, x0, y0, 60) || [x0, y0]) : nearestOpen(terrain, x0, y0);
+    u.x = x; u.y = y; u.layer = 0; u.floor = 0; u.path = []; u.order = null; u.facing = face; if (u.turret != null) u.turret = face; u.building = buildingAt(terrain, x, y); };
+  for (const q of squads) {
+    const face = col.heading(s);
+    if (isVehicle(q)) { const v = byId(q.unitIds[0]), L = vlen(v), f = col.heading(s + L / 2); put(v, s + L / 2, f, true);
+      for (const id of q.unitIds.slice(1)) { const c = byId(id); if (c) { c.x = v.x; c.y = v.y; c.facing = f; c.building = null; c.layer = 0; } }
+      q.x = v.x; q.y = v.y; q.facing = f; s += L + RALLY.gap; continue; }
+    const mem = q.unitIds.map(byId).filter(Boolean);
+    mem.forEach((u, k) => put(u, s + k * SPACING, col.heading(s + k * SPACING), false));
+    const tube = q.tube && byId(q.tube); if (tube) { const g = mem.find(u => u.role === 'Gunner') || mem[0]; tube.x = g.x; tube.y = g.y; tube.facing = tube.turret = g.facing; }
+    q.formation = 'column'; q.facing = face; q.x = mem.reduce((a, u) => a + u.x, 0) / mem.length; q.y = mem.reduce((a, u) => a + u.y, 0) / mem.length;
+    for (const t of q.teams || []) { t.formation = 'column'; t.facing = face; }
+    s += mem.length * SPACING + RALLY.gap;
+  }
 }
 
 // A route through the player's own points: one path per leg, joined. Null if any leg is impossible.
@@ -623,6 +703,7 @@ function orderGroup(state, ctx, key, g, mem, x, y, facing, floorCmd, via = []) {
 export function applyCommand(state, ctx, cmd) {
   const { map, terrain } = ctx;
   if (cmd.type === 'pause') { state.paused = !!cmd.paused; return; }
+  if (cmd.type === 'rallyPost' || cmd.type === 'removePost' || cmd.type === 'buy') { applyMuster(state, ctx, cmd); return; }
   // Groups: cmd.groups (["1", "1A", ...]) or the older cmd.squadIds ([1, ...]); only your own.
   const keys = (cmd.groups || (cmd.squadIds || []).map(String)).filter(k => groupOf(state, k) && groupOwner(state, k) === cmd.team);
   const groups = keys.map(k => [k, groupOf(state, k)]);
@@ -1057,7 +1138,8 @@ export function step(state, ctx, dt = TICK) {
   state.effects = state.effects.filter(e => e.ttl > 0);
   if (state.smoke && state.smoke.length && state.tick % 20 === 0) state.smoke = state.smoke.filter(c => state.time < c.t0 || smokeDensity(c, state.time) > 0);
   const teams = new Set(state.units.filter(u => u.alive).map(u => u.team));
-  if (teams.size === 1) state.winner = [...teams][0];
+  const waiting = state.muster && !state.units.some(u => u.team === state.muster.team);   // the defender has not bought anything yet
+  if (teams.size === 1 && !waiting) state.winner = [...teams][0];
 }
 
 // One shot (or burst) at a target: hit chance from range, movement, facing, focus, suppression and cover.
