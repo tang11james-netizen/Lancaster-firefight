@@ -2,6 +2,7 @@
 // Derived data only (rebuilt from the map on client and server), never sent over the network.
 import { STOREY_HEIGHT } from './osm.js';
 import { sampleDem } from './dem.js';
+import { bridgeVehicleRule } from './bridges.js';
 
 export const CELL = 4; // metres per grid cell (the whole town is ~30 km2)
 
@@ -95,7 +96,8 @@ export function buildTerrain(map) {
   for (const f of map.fences || []) if (!f.low) strokeLine(f.line, 0.3, fence(1.4));   // garden fences (the low front walls / gates are no obstacle)
   // Bridge decks: a second layer. Ramps are the deck cells at the ends of a bridge (not where two bridge ways join).
   const deckId = new Int32Array(w * h).fill(-1), deckCells = [], ramp = new Uint8Array(w * h);
-  const bridges = [...map.roads.filter(r => r.bridge && !r.area).map(r => ({ line: r.line, rad: Math.max(1.2, r.width / 2), veh: !r.foot && r.kind !== 'steps' && r.width >= 4 })), ...map.rails.filter(r => r.bridge).map(r => ({ line: r.line, rad: 2.2, veh: false }))];
+  const vr = bridgeVehicleRule(map);   // which decks a vehicle may use (over the Lune: Yusuf's rules, see bridges.js)
+  const bridges = [...map.roads.filter(r => r.bridge && !r.area).map(r => ({ line: r.line, rad: Math.max(1.2, r.width / 2), veh: vr.road(r) })), ...map.rails.filter(r => r.bridge).map(r => ({ line: r.line, rad: 2.2, veh: vr.rail(r) }))];
   const ek = p => Math.round(p[0]) + ',' + Math.round(p[1]), ends = new Map();
   for (const b of bridges) for (const p of [b.line[0], b.line[b.line.length - 1]]) ends.set(ek(p), (ends.get(ek(p)) || 0) + 1);
   const deckVehL = [];   // can a vehicle drive on this deck cell (a road bridge, not a footbridge or a railway bridge)

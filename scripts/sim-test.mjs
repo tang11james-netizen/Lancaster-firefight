@@ -862,4 +862,36 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(!G.inWire(st, ...line[1]) && st.wire.length >= n0, 'tank crushed a gap in the wire');
   JSON.parse(JSON.stringify(st));
 }
+// The defender's start (Dec 14): only the supply base; rally posts on roads; troops bought there arrive in a column on the road.
+{
+  const G = await import('../public/src/sim/game.js'), B = await import('../public/src/sim/bridges.js');
+  const st = createGame(map, terrain, { seed: 5, muster: true }), send = c => applyCommand(st, ctx, { team: 'blue', ...c });
+  assert.equal(st.units.filter(u => u.team === 'blue').length, 0, 'the defender starts with nothing');
+  st.paused = false; for (let i = 0; i < 20; i++) step(st, ctx); assert.equal(st.winner, null, 'no defeat before buying anything');
+  const roads = map.roads.filter(r => !r.bridge && !r.foot && !r.area && r.width >= 4), spot = roads[0].line[Math.floor(roads[0].line.length / 2)];
+  send({ type: 'rallyPost', x: spot[0], y: spot[1] }); assert.equal(st.muster.posts.length, 1, 'a rally post on a road');
+  send({ type: 'rallyPost', x: spot[0] + 5, y: spot[1] }); assert.equal(st.muster.posts.length, 1, 'not on top of another one');
+  send({ type: 'rallyPost', team: 'red', x: spot[0] + 200, y: spot[1] }); applyCommand(st, ctx, { team: 'red', type: 'rallyPost', x: spot[0] + 200, y: spot[1] }); assert.equal(st.muster.posts.length, 1, 'only the defender');
+  const post = st.muster.posts[0];
+  for (const item of ['rifle', 'truck', 'tank']) send({ type: 'buy', at: post.id, item });
+  assert.equal(st.muster.spent, 3 + 2 + 20); assert.equal(G.musterLeft(st), 75);
+  const sq = st.squads.filter(q => q.team === 'blue'); assert.equal(sq.length, 3, 'squad, truck and tank');
+  const men = st.units.filter(u => u.squad === sq[0].id); assert(men.every(u => Math.hypot(u.x - post.x, u.y - post.y) < 60), 'the squad is at the head of the column');
+  assert.equal(sq[0].formation, 'column');
+  const onRoad = u => { const i = terrain.at(u.x, u.y); return i >= 0 && terrain.carRoad[i]; };
+  assert(st.units.filter(u => u.team === 'blue' && !u.mounted).filter(onRoad).length >= st.units.filter(u => u.team === 'blue' && !u.mounted).length * 0.7, 'lined up along the road');
+  const tank = st.units.find(u => u.kind === 'tank' && u.team === 'blue'); assert(Math.hypot(tank.x - post.x, tank.y - post.y) > 25, 'the tank queues behind the others');
+  for (let k = 0; k < 9; k++) send({ type: 'buy', at: 'base', item: 'rifle' }); assert.equal(G.musterBought(st, 'rifle'), G.MAX_EACH, 'at most MAX_EACH');
+  send({ type: 'buy', at: 'base', item: 'tank' }); send({ type: 'buy', at: 'base', item: 'tank' }); assert(st.muster.spent <= G.BUDGET, 'never past the budget');
+  send({ type: 'removePost', id: post.id }); assert.equal(st.muster.posts.length, 0);
+  JSON.parse(JSON.stringify(st));
+  // bridges: a cycle bridge over the Lune takes infantry only; a road bridge over it takes anything
+  const ry = 0, m2 = { rivers: [{ kind: 'river', name: 'River Lune', line: [[-500, ry], [800, ry]] }], roads: [], rails: [], bridges: [] };
+  m2.bridges.push({ id: 'tc', name: null, kind: 'cycleway', rail: false, width: 2.2, line: [[0, ry - 30], [0, ry + 30]] }, { id: 'tr', name: 'Test Road', kind: 'tertiary', rail: false, width: 2, line: [[300, ry - 30], [300, ry + 30]] });
+  const lc = B.luneCrossings(m2); assert.equal(lc.length, 2, 'two Lune crossings');
+  assert(lc.find(c => c.ids.includes('tc')).infantryOnly && !lc.find(c => c.ids.includes('tr')).infantryOnly, 'cycle bridge: infantry only; road bridge (even a narrow one): anything');
+  const rule = B.bridgeVehicleRule(m2); assert.equal(rule.road({ id: 'tr', kind: 'tertiary', width: 2 }), true); assert.equal(rule.road({ id: 'tc', kind: 'cycleway', width: 2.2, foot: true }), false);
+  const info = B.bridgeAt(m2, 0, ry); assert(info && info.infantryOnly && info.crosses === 'River Lune', 'tapping the cycle bridge');
+  console.log(`rally posts: ${sq.map(q => q.name).join(', ')} at the post; $${st.muster.spent}M spent; bridge card: ${info.name}, ${info.takes}`);
+}
 console.log('ALL OK');
