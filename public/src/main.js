@@ -1,6 +1,6 @@
 import { LANCASTER_BBOX, fetchOverpass, osmToGameMap, summariseMap } from './sim/osm.js';
 import { buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
-import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionSpread, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, armyCost, cleanArmy, loadName } from './sim/game.js';
+import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionSpread, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, armyCost, cleanArmy, loadName, deployPoints, isDeployed, cleanDeploy, deployTotal, deployCost, ridersOf } from './sim/game.js';
 import { LocalServer } from './net/local.js';
 import { Link, HostServer, RemoteServer, OTHER, ROLE } from './net/online.js';
 import { makeRenderer, loadAssets } from './render.js';
@@ -25,40 +25,55 @@ async function loadMap() {
   return map;
 }
 
-// The defender's shop: before the game starts, spend the budget on sections. Resolves with the army ({ id: count }).
+// The shop: before the game starts, spend the budget on sections. The attacker's army is { id: count }; the defender
+// also picks where each purchase starts (Yusuf, Dec 14): the defenders' base on the north bank or one of the bridges over
+// the Lune, so his army is { pointId: { id: count } }.
 const ARMY_KEY = 'lancaster-army';
-function chooseArmy(team = 'blue') {
-  const attacker = team === 'red', KEY = attacker ? ARMY_KEY + '-attacker' : ARMY_KEY;
+function chooseArmy(team = 'blue', points = []) {
+  const attacker = team === 'red', KEY = attacker ? ARMY_KEY + '-attacker' : ARMY_KEY + '-deploy', deploy = !attacker && points.length > 0;
+  const ids = points.map(p => p.id);
   return new Promise(resolve => {
     let last = null; try { last = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
-    let army = last ? cleanArmy(last) : {};
+    let army = deploy ? (last ? cleanDeploy(isDeployed(last) ? last : { base: last }, ids) : {}) : (last ? cleanArmy(last) : {});
+    let at = ids[0];
+    const total = () => deploy ? deployTotal(army) : army, cost = () => deploy ? deployCost(army) : armyCost(army);
     const el = document.createElement('div'); el.id = 'shop'; document.body.appendChild(el);
     const money = v => `$${(Math.round(v * 10) / 10).toLocaleString()}M`;
     const sections = [...new Set(CATALOGUE.map(c => c.section))];
     el.innerHTML = `<div class="box"><header><h2>${attacker ? 'Attacker' : 'Defender'}: choose your force</h2>
-      <div class="money">Budget <b>${money(BUDGET)}</b> · Spent <b id="shopSpent"></b> · Left <b id="shopLeft"></b><span class="bar"><i id="shopBar"></i></span></div></header>
+      <div class="money">Budget <b>${money(BUDGET)}</b> · Spent <b id="shopSpent"></b> · Left <b id="shopLeft"></b><span class="bar"><i id="shopBar"></i></span></div>
+      ${deploy ? `<div class="deploy"><span>Start at:</span>${points.map(p => `<button data-at="${esc(p.id)}">${esc(p.name)} <i></i></button>`).join('')}</div>` : ''}</header>
       <div class="list">${sections.map(sec => `<h3>${sec}</h3>` + CATALOGUE.filter(c => c.section === sec).map(c => `<div class="item" data-id="${c.id}">
         <span class="nm">${c.name}<span class="cost">${money(c.cost)}</span></span>
         <span class="qty"><button data-d="-1" aria-label="fewer">−</button><span>0</span><button data-d="1" aria-label="more">+</button></span>
-        <small>${c.men} ${c.men === 1 ? 'man' : 'men'}. ${c.desc}</small></div>`).join('')).join('')}</div>
-      <footer><button class="go" id="shopGo">Deploy and start</button><button id="shopQuick">Quick start (1 squad, 1 tank, 2 guns, 2 trucks)</button><button id="shopClear">Clear</button>
-      <span class="note">${attacker ? 'Your troops start north of Lancaster University, vehicles on the roads behind them; your supply base is at the university.' : 'Your troops start near Lancaster Castle, vehicles on the roads behind them; your supply base is north of the river.'} Up to ${MAX_EACH} of each. Your last force is remembered.</span></footer></div>`;
-    const refresh = () => { const spent = armyCost(army), left = BUDGET - spent;
+        <small>${c.men} ${c.men === 1 ? 'man' : 'men'}. ${c.desc} <em class="all"></em></small></div>`).join('')).join('')}</div>
+      <footer><button class="go" id="shopGo">Deploy and start</button><button id="shopQuick">Quick start (1 squad, 1 tank, 2 guns, 2 trucks${deploy ? ', at the base' : ''})</button><button id="shopClear">Clear</button>
+      <span class="note">${attacker ? 'Your troops start north of Lancaster University, vehicles on the roads behind them; your supply base is at the university.' : deploy ? 'Pick a start point above, then buy what starts there. At a bridge they start just south of it, facing south; your supply base is north of the river.' : 'Your troops start near Lancaster Castle; your supply base is north of the river.'} Up to ${MAX_EACH} of each in all. Your last force is remembered.</span></footer></div>`;
+    const here = () => deploy ? (army[at] || {}) : army;
+    const refresh = () => { const spent = cost(), left = BUDGET - spent, tot = total();
       $('shopSpent').textContent = money(spent); $('shopLeft').textContent = money(left); $('shopBar').style.width = Math.min(100, spent / BUDGET * 100) + '%';
-      for (const it of el.querySelectorAll('.item')) { const c = CATALOGUE.find(x => x.id === it.dataset.id), n = army[c.id] || 0;
+      for (const b of el.querySelectorAll('[data-at]')) { const a = army[b.dataset.at] || {}, n = Object.values(a).reduce((x, y) => x + y, 0); b.classList.toggle('on', b.dataset.at === at); b.querySelector('i').textContent = n ? `(${n})` : ''; }
+      for (const it of el.querySelectorAll('.item')) { const c = CATALOGUE.find(x => x.id === it.dataset.id), n = here()[c.id] || 0, all = tot[c.id] || 0;
         it.querySelector('.qty span').textContent = n; it.classList.toggle('has', n > 0);
-        it.querySelector('[data-d="-1"]').disabled = n <= 0; it.querySelector('[data-d="1"]').disabled = n >= MAX_EACH || c.cost > left + 1e-9; }
+        it.querySelector('.all').textContent = deploy && all > n ? `(${all} in all)` : '';
+        it.querySelector('[data-d="-1"]').disabled = n <= 0; it.querySelector('[data-d="1"]').disabled = all >= MAX_EACH || c.cost > left + 1e-9; }
       $('shopGo').disabled = spent <= 0; };
-    el.addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (!b) return; const id = b.closest('.item').dataset.id;
-      const next = { ...army, [id]: Math.max(0, (army[id] || 0) + +b.dataset.d) }; if (armyCost(next) <= BUDGET + 1e-9) army = next; if (!army[id]) delete army[id]; refresh(); });
+    el.addEventListener('click', e => {
+      const t = e.target.closest('button[data-at]'); if (t) { at = t.dataset.at; refresh(); return; }
+      const b = e.target.closest('button[data-d]'); if (!b) return; const id = b.closest('.item').dataset.id, d = +b.dataset.d;
+      const cur = here(), nx = { ...cur, [id]: Math.max(0, (cur[id] || 0) + d) }; if (!nx[id]) nx[id] = undefined;
+      const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
+      const next = deploy ? clean({ ...army, [at]: Object.keys(clean(nx)).length ? clean(nx) : undefined }) : clean(nx);
+      const ok = d < 0 || ((deploy ? deployCost(next) : armyCost(next)) <= BUDGET + 1e-9 && ((deploy ? deployTotal(next) : next)[id] || 0) <= MAX_EACH);
+      if (ok) army = next;
+      refresh(); });
     const done = a => { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch {} el.hidden = true; el.innerHTML = ''; resolve(a); };
-    $('shopGo').onclick = () => done(cleanArmy(army));
-    $('shopQuick').onclick = () => done({ ...DEFAULT_ARMY });
+    $('shopGo').onclick = () => done(deploy ? cleanDeploy(army, ids) : cleanArmy(army));
+    $('shopQuick').onclick = () => done(deploy ? { [ids[0]]: { ...DEFAULT_ARMY } } : { ...DEFAULT_ARMY });
     $('shopClear').onclick = () => { army = {}; refresh(); };
     refresh();
   });
 }
-
 
 // The first screen: play alone, or two players on two devices (one starts a game and picks a side and gets a code,
 // the other joins with the code). Resolves with { kind: 'solo' | 'host' | 'guest', team, link, armyP, fullP, started }.
@@ -87,7 +102,7 @@ function lobby() {
     const host = async team => {
       show(`<div class="body"><p>Connecting…</p></div>`);
       const link = new Link(); let armyRes; const armyP = new Promise(r => { armyRes = r; });
-      link.on('army', m => armyRes(cleanArmy(m.army || {})));   // the other player's force, whenever it comes
+      link.on('army', m => armyRes(isDeployed(m.army) ? cleanDeploy(m.army) : cleanArmy(m.army || {})));   // the other player's force, whenever it comes
       try { await link.open({ t: 'host', team }); } catch (e) { home(e.message); return; }
       show(`<header><h2>You ${team === 'blue' ? 'defend' : 'attack'}</h2></header><div class="body"><p>Tell the other player to open the game on their device and type this code under "Join a game":</p>
         <div class="code">${esc(link.code)}</div><p>Waiting for them to join…</p><button id="lbCancel">Cancel</button></div>`);
@@ -127,11 +142,11 @@ async function start() {
   const wait = m => { $('loading').hidden = false; $('loading').textContent = m; };
   let server;
   if (mode.kind === 'guest') {   // the other player's page: buy the force, send it to the host, then show what the host sends
-    if (!mode.started) { const army = await chooseArmy(TEAM); mode.link.send({ t: 'army', army }); }
+    if (!mode.started) { const army = await chooseArmy(TEAM, deployPoints(map, terrain)); mode.link.send({ t: 'army', army }); }
     wait('Waiting for the other player to choose their force…');
     server = new RemoteServer(mode.link, await mode.fullP);
   } else {
-    const army = await chooseArmy(TEAM);   // each side buys its force first
+    const army = await chooseArmy(TEAM, deployPoints(map, terrain));   // each side buys its force first
     let other = null;
     if (mode.kind === 'host') { wait('Waiting for the other player to choose their force…'); other = await mode.armyP; }
     wait('Deploying…'); await new Promise(r => setTimeout(r, 20));
@@ -351,7 +366,7 @@ async function start() {
     const out = myGroups().map(([key, g, sq]) => { const veh = (g.kind === 'gun' || g.kind === 'truck') && st_().units.find(u => u.id === g.unitIds[0] && u.alive), c = veh ? [veh.x, veh.y] : squadCentre(st_(), g); if (!c) return null; const [sx, sy] = R.worldToScreen(c[0], c[1]);
       const kind = g.kind || (sq.type === 'medic' ? 'medic' : 'infantry'), gu = gunOfGroup(st_(), g);
       const title = g.kind === 'tank' ? 'Tank' : g.kind === 'gun' ? (gu && gu.wpn === 'm120' ? 'Heavy mortar' : 'Artillery') : g.kind === 'mortar' ? 'Mortar' : g.kind === 'truck' ? 'Supply' : sq.type === 'medic' ? 'Medics' : sq.type === 'engineer' ? 'Engineers' : 'Infantry';
-      const label = g.kind === 'tank' ? `${g.name} · ${TANK.name}` : g.kind === 'gun' || g.kind === 'mortar' ? `${g.name.replace(/ \(\d+ mm\)/, '')} · ${gu ? artOf(gu).short : ''}` : g.kind === 'truck' ? `${g.name} · M1083 FMTV` : sq.type === 'medic' ? g.name : `${sq.type === 'engineer' ? 'Eng. squad' : 'Squad'} ${sq.id}${g !== sq ? ' · ' + g.name + ' Team' : ''}`;
+      const label = g.kind === 'tank' ? `${g.name} · ${TANK.name}` : g.kind === 'gun' || g.kind === 'mortar' ? `${g.name.replace(/ \(\d+ mm\)/, '')} · ${gu ? artOf(gu).short : ''}` : g.kind === 'truck' ? `${g.name} · M1083 MTV` : sq.type === 'medic' ? g.name : `${sq.type === 'engineer' ? 'Eng. squad' : 'Squad'} ${sq.id}${g !== sq ? ' · ' + g.name + ' Team' : ''}`;
       return { key, x: c[0], y: c[1], sx, sy, ax: sx, ay: sy, kind, title, label, sel: selGroups.has(key) || selGroups.has(String(sq.id)) }; }).filter(Boolean);
     // Each pin's point sits right on its own troops, even when groups are crowded together (Yusuf, Dec 13): pins may
     // overlap. The selected group's pin is drawn last, so it is on top; lower pins are drawn over higher ones.
@@ -391,14 +406,17 @@ async function start() {
   const focusAll = () => myGroups().filter(([, g]) => g.focus).map(([key, g, sq]) => ({ ...g.focus, key, c: squadCentre(st_(), g), sel: selGroups.has(key) || selGroups.has(String(sq.id)) }))
     .concat(mySquads().filter(sq => sq.focus && sq.teams && sq.teams.length && !sq.teams.some(t => t.focus)).map(sq => ({ ...sq.focus, key: String(sq.id), c: squadCentre(st_(), sq), sel: selGroups.has(String(sq.id)) })));
   let focusPlace = null, focusDrag = null;   // 'watch' | 'suppress' while choosing where; {x, y, r} while dragging the radius
-  const startFocus = mode => { if (!selGroups.size) return; if (mode === 'fire' && !selGun()) return; if (mode === 'supply' && !selTrucks().length) return; focusPlace = mode; $('focusHint').hidden = false; const touch = matchMedia('(pointer: coarse)').matches;
-    $('focusHint').textContent = mode === 'supply' ? `Supply run (${supplyAmmo === 'he' ? 'HE' : 'smoke'}): ${touch ? 'tap' : 'click'} where the crate goes, within ${SUPPLY.dropRange} m of a gun (dashed rings). An empty truck fetches a pallet from the supply base first.${touch ? '' : ' Esc cancels.'}`
+  const startFocus = mode => { if (!selGroups.size) return; if (mode === 'fire' && !selGun()) return; if (mode === 'supply' && !selTrucks().length) return; if (mode === 'board' && !riders().length) return; focusPlace = mode; $('focusHint').hidden = false; const touch = matchMedia('(pointer: coarse)').matches;
+    $('focusHint').textContent = mode === 'board' ? `Get in a truck: ${touch ? 'tap' : 'click'} the truck. The men walk to it and climb in once it has stopped (${TRUCK.seats} seats).${touch ? '' : ' Esc cancels.'}`
+      : mode === 'supply' ? `Supply run (${supplyAmmo === 'he' ? 'HE' : 'smoke'}): ${touch ? 'tap' : 'click'} where the crate goes, within ${SUPPLY.dropRange} m of a gun (dashed rings). An empty truck fetches a pallet from the supply base first.${touch ? '' : ' Esc cancels.'}`
       : mode === 'fire' ? `Fire mission (${artyRounds} rounds ${artyAmmo === 'smoke' ? 'smoke' : 'HE'}): ${touch ? 'tap' : 'click'} the target area, drag out to widen it (${artSel().minR}-${artSel().maxR} m). At least ${artSel().minRange} m from the ${selGun().carried || selGun().wpn === 'm120' ? 'mortar' : 'gun'} (dashed ring), at most ${(artSel().maxRange / 1000).toFixed(1)} km.${touch ? '' : ' Esc cancels.'}`
       : mode === 'smoke' ? `Smoke: ${touch ? 'tap' : 'click'} where to throw it, drag out to cover a wider area (2 or 3 grenades). Thrown up to ${SMOKE.range} m.${touch ? '' : ' Esc cancels.'}`
       : (mode === 'watch' ? 'Watch: ' : 'Suppress: ') + (touch ? 'tap the area (drag to size it)' : 'click the area (drag to size it). Esc cancels.'); };
   const fR0 = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? 25 : focusPlace === 'smoke' ? 4 : 12, fRmax = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? (selGun() ? artSel().maxR : GUN.maxR) : focusPlace === 'smoke' ? SMOKE.maxArea : 40, fRmin = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? (selGun() ? artSel().minR : GUN.minR) : focusPlace === 'smoke' ? 4 : 5;
   // artillery: the selected gun, how many rounds the next fire mission has, and whether a spot is far enough from it
   let artyRounds = 6, artyAmmo = 'he', supplyAmmo = 'he';
+  // groups that can ride in a truck: foot soldiers (not vehicles or mortar sections) who are not already in one
+  const riders = () => selKeys().filter(k => { const g = groupOf(st_(), k); return g && !isVehicle(g) && g.kind !== 'mortar' && !g.unitIds.some(id => st_().units.find(u => u.id === id && u.ride)); });
   const selTrucks = () => selKeys().map(k => groupOf(st_(), k)).filter(g => g && g.kind === 'truck').map(g => st_().units.find(v => v.id === g.unitIds[0])).filter(u => u && u.alive);
   const runText = v => { const r = v.run; return r.phase === 'toBase' ? 'driving to the supply base' : r.phase === 'loading' ? `loading (${Math.ceil(r.t)} s)` : r.phase === 'toDrop' ? 'driving to the guns' : `unloading (${Math.ceil(r.t)} s)`; };
   const myGunSpots = () => mine().filter(u => u.kind === 'gun').map(u => gunSpot(u));
@@ -411,7 +429,9 @@ async function start() {
   const smokers = () => selKeys().flatMap(k => groupOf(st_(), k).unitIds).map(id => st_().units.find(u => u.id === id)).filter(u => u && u.alive && !u.broken && u.kind !== 'tank' && u.smoke > 0);
   const smokeReach = (x, y) => smokers().some(u => Math.hypot(u.x - x, u.y - y) <= SMOKE.range && throwClear(terrain, u, x, y));
   const endFocus = () => { focusPlace = null; focusDrag = null; $('focusHint').hidden = true; };
-  const sendFocus = (x, y, r) => { if (focusPlace === 'supply') { send({ type: 'supply', groups: selKeys(), ammo: supplyAmmo, x, y }); endFocus(); updatePanel(); return; }
+  const sendFocus = (x, y, r) => { if (focusPlace === 'board') { const t = mine().filter(u => u.kind === 'truck').sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+      if (t && Math.hypot(t.x - x, t.y - y) < Math.max(12, 30 / R.cam.zoom)) send({ type: 'board', groups: riders(), truck: t.id }); endFocus(); updatePanel(); return; }
+    if (focusPlace === 'supply') { send({ type: 'supply', groups: selKeys(), ammo: supplyAmmo, x, y }); endFocus(); updatePanel(); return; }
     if (focusPlace === 'fire') { send({ type: 'fireMission', groups: selKeys(), x, y, r, rounds: artyRounds, ammo: artyAmmo }); endFocus(); updatePanel(); return; } if (focusPlace === 'smoke') send({ type: 'smoke', groups: selKeys(), x, y, r: r <= 5 ? 0 : r }); else send({ type: 'focus', groups: selKeys(), mode: focusPlace, x, y, r }); endFocus(); updatePanel(); };
   const clearFocus = () => { if (selGroups.size) send({ type: 'focus', groups: selKeys(), mode: null }); endFocus(); updatePanel(); };
   const setMode = mode => { if (!selGroups.size) return; send({ type: 'pace', groups: selKeys(), mode }); updatePanel(); };
@@ -548,6 +568,7 @@ async function start() {
     else if (k === '1') setFormation('line'); else if (k === '2') setFormation('column'); else if (k === '3') setFormation('double'); else if (k === '4') setFormation('arrow');
     else if (k === '[' || k === '-') changeSpacing(-1); else if (k === ']' || k === '=' || k === '+') changeSpacing(+1);
     else if (k === 't') startFocus('watch'); else if (k === 'f') startFocus('suppress'); else if (k === 'k') startFocus('smoke'); else if (k === 'r') startFocus('fire'); else if (k === 'l') { supplyAmmo = 'he'; startFocus('supply'); } else if (k === 'backspace' || k === 'delete') clearFocus();
+    else if (k === 'b') startFocus('board'); else if (k === 'u') { if (selTrucks().length) send({ type: 'unload', groups: selKeys() }); }
     else if (k === 'z') setMode('sneak'); else if (k === 'n') setMode('normal'); else if (k === 'h') setMode('hurry');
     else if (k === 'tab') { e.preventDefault(); cycleTeam(); syncSel(); updatePanel(); }
     else if (k === 'escape' && focusPlace) endFocus();
@@ -567,6 +588,7 @@ async function start() {
   document.querySelectorAll('#moveCtl button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
   $('watchBtn').onclick = () => startFocus('watch'); $('smokeBtn').onclick = () => startFocus('smoke'); $('supBtn').onclick = () => startFocus('suppress'); $('clearFocusBtn').onclick = clearFocus;
   $('fireBtn').onclick = () => startFocus('fire');
+  $('boardBtn').onclick = () => startFocus('board'); $('unloadBtn').onclick = () => { if (selTrucks().length) send({ type: 'unload', groups: selKeys() }); updatePanel(); };
   document.querySelectorAll('#artyCtl button[data-ammo]').forEach(b => b.onclick = () => { artyAmmo = b.dataset.ammo; updatePanel(); if (focusPlace === 'fire') startFocus('fire'); });
   $('supplyHe').onclick = () => { supplyAmmo = 'he'; startFocus('supply'); }; $('supplySmoke').onclick = () => { supplyAmmo = 'smoke'; startFocus('supply'); }; $('ceaseBtn').onclick = () => { if (selGun()) send({ type: 'ceaseFire', groups: selKeys() }); updatePanel(); };
   document.querySelectorAll('#artyCtl button[data-rounds]').forEach(b => b.onclick = () => { artyRounds = +b.dataset.rounds; updatePanel(); if (focusPlace === 'fire') startFocus('fire'); });
@@ -591,6 +613,9 @@ async function start() {
     document.querySelectorAll('#teamCtl button').forEach(b => b.classList.toggle('on', ks.length === 1 && ks[0] === String(parseInt(ks[0], 10)) + b.dataset.team));
     if (gs.length) $('tForm').textContent = 'Formation: ' + FORMATIONS[gs[0].formation];
     $('moveCtl').hidden = !gs.length; $('focusCtl').hidden = !gs.length || gs.every(g => g.kind === 'gun' || g.kind === 'truck');
+    { const tr = selTrucks(), carry = tr.filter(v => ridersOf(st, v).length); $('unloadCtl').hidden = !carry.length; $('rideState').textContent = carry.map(v => `${v.name}: ${ridersOf(st, v).length} of ${TRUCK.seats} seats taken`).join(' · ');
+      const canRide = riders().length > 0 && mine().some(u => u.kind === 'truck'), inTruck = gs.filter(g => !isVehicle(g)).map(g => g.unitIds.map(id => st.units.find(u => u.id === id)).find(u => u && u.alive && u.ride)).filter(Boolean);
+      $('boardCtl').hidden = !canRide && !inTruck.length; $('boardBtn').hidden = !canRide; $('boardState').textContent = inTruck.map(u => `in ${(st.units.find(v => v.id === u.ride) || {}).name || 'a truck'}`).join(' · '); }
     { const tr = selTrucks(); $('supplyCtl').hidden = !tr.length;
       if (tr.length) $('supplyState').textContent = tr.map(v => `${v.name}: ${v.load ? `${v.load.n} ${loadName(v.load)} on board` : 'empty'}${v.run ? ' · ' + runText(v) : ''}`).join(' · '); }
     document.querySelectorAll('#artyCtl button[data-ammo]').forEach(b => b.classList.toggle('on', b.dataset.ammo === artyAmmo));
@@ -614,19 +639,19 @@ async function start() {
       }
       if (u.kind === 'truck') {
         const doing = !u.alive ? 'destroyed' : u.run ? runText(u) : u.path.length ? `driving, ${Math.round((u.speed || 0) * 3.6)} km/h` : 'parked';
-        return `<div class="u" title="${TRUCK.name}"><span>${u.name} <small style="color:#666">M1083 FMTV</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
+        return `<div class="u" title="${TRUCK.name}"><span>${u.name} <small style="color:#666">M1083 MTV</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
           + `<div class="ud">${u.load ? `${u.load.n} ${loadName(u.load)} rounds on board` : 'empty'} · ${doing}</div>`;
       }
       if (u.kind === 'gun') {
         const A = artOf(u), what = u.carried || u.wpn === 'm120' ? 'mortar' : 'gun';
         const doing = !u.alive ? 'knocked out' : u.deploy === 'carried' ? 'carried by the section' : u.deploy === 'limbering' ? (u.deployT > 0 ? `hitching up the ${what} (${Math.ceil(u.deployT)} s)` : 'crew climbing in') : u.path.length ? `towing, ${Math.round((u.speed || 0) * 3.6)} km/h` : u.deploy === 'emplacing' ? `setting up the ${what} (${Math.ceil(A.emplace - u.deployT)} s)`
           : u.mission ? (u.mission.laid ? `firing (${u.mission.left} to go)` : `laying the ${what}`) + (u.mission.spotter ? `, observed by ${u.mission.spotter}` : ', unobserved (wide spread)') : u.deploy === 'ready' ? 'ready to fire' : 'hitched up';
-        return `<div class="u" title="${A.name}"><span>${u.name} <small style="color:#666">${A.short}${u.carried ? '' : ' + Humvee'}</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
+        return `<div class="u" title="${A.name}"><span>${u.name} <small style="color:#666">${A.short}${u.carried ? '' : ' + M1083 MTV'}</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
           + `<div class="ud">ready at the ${what}: HE ${u.shells}, smoke ${u.smokeShells || 0} · ${doing}${(() => { const [gx, gy] = gunSpot(u), cs = (st.crates || []).filter(c => c.team === u.team && (c.cal || 'm119') === (u.wpn || 'm119') && Math.hypot(c.x - gx, c.y - gy) <= SUPPLY.crateRange); return cs.length ? ' · crates: ' + cs.map(c => `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`).join(', ') : ' · no crate nearby'; })()}</div>`;
       }
       const bd = u.building != null && map.buildings[u.building];
       const where = bd ? `in ${bd.name || bd.type.replace(/_/g, ' ')}, ${u.floor ? 'floor ' + u.floor : 'ground floor'}` : '';
-      const doing = !u.alive ? 'dead' : u.driver ? 'at the wheel' : u.mounted ? 'riding in the Humvee' : u.broken ? 'BROKEN, fleeing' : u.stairsLeft > 0 ? 'on the stairs' : u.sup >= 65 ? 'pinned down' : u.path.length ? 'moving' : u.targetId ? 'firing' : u.atGun ? (u.tag === 'M' ? 'at the mortar' : 'working the gun') : 'holding';
+      const doing = !u.alive ? 'dead' : u.driver ? 'at the wheel' : u.ride ? `riding in ${(st.units.find(v => v.id === u.ride) || {}).name || 'a truck'}` : u.board ? 'going to the truck' : u.mounted ? 'riding in the truck' : u.broken ? 'BROKEN, fleeing' : u.stairsLeft > 0 ? 'on the stairs' : u.sup >= 65 ? 'pinned down' : u.path.length ? 'moving' : u.targetId ? 'firing' : u.atGun ? (u.tag === 'M' ? 'at the mortar' : 'working the gun') : 'holding';
       const pat = u.treat != null && st.units.find(v => v.id === u.treat);
       const doing2 = u.fetch ? (u.fetch.n ? `carrying ${u.fetch.n} rounds back` : 'fetching rounds from the crate') : pat && u.alive ? (u.path.length ? `going to treat ${pat.name}` : `treating ${pat.name} (${Math.round(pat.hp)} hp)`) : doing;
       const W = WEAPONS[u.weapon], short = ({ carbine: 'M4A1', m249: 'M249', gren: 'M4A1/M320', dmr: 'M110A1', sniper: 'M2010', rifle: 'Rifle', lmg: 'LMG', smg: 'SMG' }[u.weapon] || W.name) + (u.at ? ` · ${AT[u.at.kind].short} ${u.at.n}` : '');

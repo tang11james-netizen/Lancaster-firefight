@@ -98,3 +98,9 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #net { position: fixed; top: 52px; left: 8px; z-index: 5; background: rgba(250,248,240,.92); border: 1px solid #8a8470; border-radius: 4px; padding: 4px 10px; font-size: 13px; }
 #net[hidden] { display: none; }
 #net .bad { color: #a3301f; }
+/* Defender start points in the shop */
+#shop .deploy { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: 14px; }
+#shop .deploy button { font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid #8a8470; background: #fff; cursor: pointer; min-height: 38px; }
+#shop .deploy button.on { background: #44607a; color: #fff; border-color: #34495d; }
+#shop .deploy button i { font-style: normal; font-weight: 700; }
+#shop .item small em { font-style: normal; font-weight: 600; color: #44607a; }
