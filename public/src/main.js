@@ -729,4 +729,14 @@ async function start() {
   send({ type: 'pause', paused: true }); // start paused, Firefight-style: plan first
   requestAnimationFrame(frame);
 }
+// The instructions (desktop: top right; touch: under the attribution) fold down to one small button, remembered.
+function foldable(id, title) {
+  const el = $(id); if (!el) return;
+  const body = document.createElement('div'); body.className = 'fold-body'; while (el.firstChild) body.appendChild(el.firstChild);
+  const btn = document.createElement('button'); btn.className = 'fold-btn'; el.append(btn, body);
+  const key = 'lf-fold-' + id, set = f => { el.classList.toggle('folded', f); btn.textContent = f ? title + ' ▸' : 'Hide ' + title.toLowerCase() + ' ▾'; try { localStorage.setItem(key, f ? '1' : '0'); } catch {} };
+  let f = false; try { f = localStorage.getItem(key) === '1'; } catch {}
+  set(f); btn.onclick = e => { e.stopPropagation(); set(!el.classList.contains('folded')); };
+}
+foldable('help', 'Instructions'); foldable('touchHelp', 'Instructions');
 start();

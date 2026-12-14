@@ -29,7 +29,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
   #touchBar { display: flex; position: fixed; bottom: 8px; right: 8px; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; }
   #touchBar button { font: inherit; font-size: 16px; padding: 12px 14px; border-radius: 8px; border: 1px solid #5d5a4a; background: #fbf9f1; }
   #touchBar button:active { background: #ffd23a; }
-  #touchHelp { display: block; position: fixed; top: 56px; left: 8px; max-width: 360px; font-size: 12px; background: rgba(250,248,240,.92); border: 1px solid #8a8470; border-radius: 4px; padding: 6px 10px; }
+  #touchHelp { display: block; position: fixed; top: 120px; right: 8px; max-width: 360px; font-size: 12px; background: rgba(250,248,240,.92); border: 1px solid #8a8470; border-radius: 4px; padding: 6px 10px; }
   #topbar button { font-size: 15px; padding: 8px 12px; }
   #speed button { padding: 8px 12px; }
   #panel { bottom: 8px; left: 8px; }
@@ -139,3 +139,9 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #panel .menu > button.sub.open { background: #e6e0cc; }
 #panel .submenu { display: flex; flex-direction: column; gap: 3px; padding-left: 14px; }
 #panel .submenu button { text-align: left; padding: 6px 8px; }
+
+.fold-btn { display: block; margin: 0 0 4px auto; font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 6px; border: 1px solid #8a8470; background: #fff; cursor: pointer; }
+.folded .fold-body { display: none; }
+.folded .fold-btn { margin: 0; }
+#help.folded, #touchHelp.folded { padding: 4px; }
+@media (pointer: coarse) { .fold-btn { font-size: 15px; padding: 8px 12px; } }
