@@ -4,6 +4,15 @@
 name: Build map
 on:
   workflow_dispatch:
+    inputs:
+      bbox:
+        description: 'Optional download area south,west,north,east (blank = the game map)'
+        required: false
+        default: ''
+      keep_raw:
+        description: 'Also save the raw OpenStreetMap download (gzipped) so the map can be rebuilt without downloading'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['.github/workflows/build-map.yml']
@@ -17,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node scripts/fetch-map.mjs
+      - run: node scripts/fetch-map.mjs ${{ inputs.bbox && format('--bbox {0}', inputs.bbox) || '' }}
       - run: node scripts/diagnose-map.mjs || true
       - run: ls -la public/data
       - name: Save the map in the repository
@@ -25,5 +34,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f public/data/lancaster.json public/data/lancaster-dem.json
+          if [ "${{ inputs.keep_raw }}" = "true" ]; then gzip -kf public/data/lancaster-raw.json && git add -f public/data/lancaster-raw.json.gz; fi
           git commit -m "Map built from OpenStreetMap" || echo "no change"
+          git pull --rebase --autostash || true
           git push
