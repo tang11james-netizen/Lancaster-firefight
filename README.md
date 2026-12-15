@@ -66,13 +66,14 @@ south). For each, Yusuf marked several candidate sites on the map; when the game
 | 4 | Royal Lancaster Infirmary, University of Cumbria, Aldcliffe |
 | 5 | Jamea Al Kauthar, Moorside Primary School, Summerhouse Farm |
 
-An objective falls when attackers are inside it and **no defenders are left in it** for 10 seconds in a row; it stays
-taken. The attackers win by taking objective 5; the defenders win if the **35-minute** clock (game time, paused time
-doesn't count) runs out first. Wiping out the other side still wins too. **Defenders may not enter the no-entry zone**
-(the north of the map past the dashed blue line, Morecambe and the attackers' base): a defender who reaches its edge
-stops, and rally posts can't go there. The card at the top shows the clock, the current objective and a chip per
-objective (tap to look at it). Tap **Objectives** to hide or restore the list while keeping the clock visible. Outlines were traced from Yusuf's screenshots as lat/lon, so they survive map changes.
-Numbers (`INVASION` in invasion.js) are my picks.
+Only living soldiers on foot inside the active outline count. Each outline follows the terrain grid and includes
+whole buildings where possible. Vehicles and passengers do not count. Attackers need a majority. At 2 to 1 it
+takes 20 game seconds to capture, at 3 to 1 it takes 10, and at 5 to 1 or higher it takes 5. One unopposed
+attacker takes 10 seconds. Ties pause progress and a defending majority rolls it back. The objective card shows
+the counts, progress and time left at the current pace. Tap **Objectives** to fold the list away.
+
+Captured sites stay taken. Attackers win by taking all five in order. Defenders win if the **35-minute** game
+clock expires first. The dashed line near Morecambe marks the area defenders cannot enter.
 
 **Invasion funds** start at £80M for the defender and £100M for the attacker. In
 a two-player game the attacker's opening shop comes out of his purse and he can buy more during the game at his
@@ -83,15 +84,23 @@ nobody left on the map and not enough money for the cheapest item has lost. At m
 
 ### Buying your force (defender)
 
-You are the defender and start with **nothing** but your supply base, with a budget of **£80 million**. The map opens
-on the base (at Lancaster University, at the south edge of the map; before Dec 15 it was on the A6 at Slyne). In the **Deploy** panel press **Place rally posts** and
-click (tap) roads to put up to **6 convoy rally posts** (each snaps to the nearest road within 40 m; they must be 40 m
-apart). Click a post's flag, or the base, to open its shop and press **Buy**: each purchase arrives at once as a
-column along the road, its head at the post and the rest stretching back along the road towards the base (at the base,
-away from the attackers' base). More purchases at the same place queue up behind whoever is still standing there. **Quick start at the
-base** buys the old fixed force (1 rifle squad, 1 tank, 2 L118s, 2 trucks). You can buy during the game too. At
-most 8 of each. Commands `rallyPost`, `removePost`, `buy` (game.js `applyMuster`), so it works the same in two-player
-games. The attacker still buys in the shop before the game. Costs are game numbers (my picks), in `CATALOGUE` in game.js:
+All defender purchases start at the **Army base** at Lancaster University. Tap the base to buy units.
+**Quick start at the base** buys a rifle squad, a tank, two L118s with their own trucks and two general logistics
+trucks. The **Supply warehouse** is a separate collection point nearby.
+
+Tap any unclaimed objective in the list to plan ahead, even while paused.
+
+- **Defences** lets you draw wire and sandbag walls. Tap to mark a single mine or drag to mark several.
+  Plans wait for an engineer squad and the matching crate inside this zone. If supplies run out, unfinished
+  sections wait for the next delivery. Sandbags give nearby soldiers cover across the wall while allowing them to fire.
+- **Posts** lets you tap a point or drag to choose its facing. Pick the floor and press **Save post**.
+  Arriving infantry fill vacancies. Spare soldiers wait inside buildings where space is available.
+  A reserve takes over when a soldier dies or falls below 65 health.
+- **Logistics** sends an idle general truck to collect a squad at the army base, a crate at the warehouse,
+  or a remaining crate at another friendly objective. Pick the destination objective first, choose a pickup and
+  truck, then press **Send truck**. The driver unloads and waits at the destination.
+
+Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 
 | Section | Item | Cost | Men |
 |---|---|---|---|
@@ -208,10 +217,11 @@ number inside a building).
   120 mm round.
 - **Artillery** includes the British L118 Light Gun with a six-person crew. Select the gun or one
   of its crew to give orders. Shift-select additional sections to include them in the same mission.
-  - **Transport** uses the standard logistics truck. A move order calls the nearest reachable idle truck
-    without passengers. The truck picks up the section, drops it off and becomes available again.
-    You can then select that truck for a supply run or another move. If all trucks are busy, wait for
-    one to finish or buy another and repeat the order. Moving cancels the section's current mission.
+  - **Transport** is included with each L118, heavy mortar and C-RAM. Its assigned truck moves the unit,
+    crew and supplies. It waits between orders and can collect supplies for its own team. General trucks can
+    still resupply these units. Select the unit to replace a lost truck for £2M or a lost crew for 25% of
+    the unit price. Replacement crews leave the army base by assigned truck if available, otherwise on foot.
+    An uncrewed unit changes sides after five seconds with uncontested enemy infantry nearby.
   - **L118 missions** show a dashed outline around the target circle. The game widens this area with each
     kilometre and stretches it into an ellipse at longer distances. After the first impact, subsequent
     shots use a smaller area while a friendly soldier can see the target. A new mission resets the bonus.
@@ -228,14 +238,10 @@ number inside a building).
   - A shell or mortar impact within 50 m of any soldier sends the dismounted squad to cover. They resume their destination after 60 seconds without another nearby impact. **Stop** cancels the saved destination.
   - Every soldier carries a sledgehammer. Select infantry inside a building and choose **Break wall** if a neighbour shares a wall at that level. **Cross opening** reuses it from either side.
   - Choose **Infantry supplies** in a truck's resupply menu. A dropped crate refills ammunition, frag grenades and smoke grenades once per soldier within 100 m. For distant supplies, select the squad and choose **Send runner**. The squad receives its supplies on the runner's return. Both sides can collect dropped ammunition, including compatible shell crates.
-  - **C-RAM** appears under **Air defence**. Move it with a spare logistics truck, then supply it with dedicated crates. Its shield and circle show the game unit and its area. It can miss, and each attempt uses a charge. The default maps have no aircraft spawns. Custom scenarios can include flyovers.
-- **Sides and supply bases.** One side defends, the other attacks (for now you are the **defenders**; the red side is
-  the attackers but has no attack plan yet). Since Dec 15 (Invasion) the defenders' supply base is at **Lancaster University** and the
-  attackers' in **Morecambe** (the nearest proper road to each). A base (dashed ring with a flag) has unlimited
-  ammunition (construction supplies come later).
+  - **C-RAM** appears under **Air defence**. Its assigned truck moves it and collects its dedicated crates. Its shield and circle show the game unit and its area. It can miss, and each attempt uses a charge. The default maps have no aircraft spawns. Custom scenarios can include flyovers.
 - **Supply trucks** have a fixed driver and a soldier in the cab. Each crate takes six of the
   18 rear seats. A truck can carry three crates, two crates with six passengers, one crate with
-  twelve passengers, or eighteen passengers alone. The crew of a towed gun also needs rear space.
+  twelve passengers, or eighteen passengers alone. Assigned trucks keep space for their crews.
   - **Drop crate** stops the truck and puts the first crate behind it.
   - **Resupply** drives to base, fills all free crate spaces with the selected supply type, and
     returns to the starting point with the crates on board. Existing cargo stays on board.

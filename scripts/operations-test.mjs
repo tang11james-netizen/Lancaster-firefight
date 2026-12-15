@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { makeFixture, FIXTURE_BBOX } from '../test/fixture.mjs';
+import { osmToGameMap } from '../public/src/sim/osm.js';
+import { buildTerrain } from '../public/src/sim/terrain.js';
+import { controlRate, invasionStep } from '../public/src/sim/invasion.js';
+import { behindBags, idleTruck } from '../public/src/sim/operations.js';
+import { inZone } from '../public/src/sim/zones.js';
+import * as G from '../public/src/sim/game.js';
+
+const map = osmToGameMap(makeFixture(),FIXTURE_BBOX);
+map.buildings = [{type:'house',levels:3,poly:[[0,12],[28,12],[28,32],[0,32],[0,12]]}];
+for (const key of ['hedges','woods','trees','water','rivers','fences','railFences']) map[key] = [];
+const terrain = buildTerrain(map), ctx = {map,terrain};
+const box = x => [[x-65,-65],[x+65,-65],[x+65,65],[x-65,65]];
+const start = () => {
+  const s = G.createGame(map,terrain,{muster:true,redArmy:{rifle:1}});
+  s.paused=false;
+  s.invasion.noEntry=[];
+  for (let i=0;i<2;i++) {
+    const x = i*150;
+    Object.assign(s.invasion.objectives[i],{x,y:0,poly:box(x),holes:[],drop:{x,y:0}});
+  }
+  for (const u of s.units) Object.assign(u,{x:375,y:-300,ammo:0,frags:0,grenades:0,building:null});
+  Object.assign(s.sides.blue.base,{x:-135,y:0});
+  Object.assign(s.sides.blue.warehouse,{x:-80,y:-90});
+  return s;
+};
+const run = (s,sec) => { for(let i=0;i<20*sec;i++) G.step(s,ctx); };
+const send = (s,type,fields={}) => G.applyCommand(s,ctx,{team:'blue',type,zone:0,...fields});
+const buy = (s,item) => {
+  const n=s.units.length;
+  send(s,'buy',{at:'base',item});
+  return s.units.slice(n);
+};
+{
+  const s=start(), red=s.units.slice(), blue=buy(s,'rifle'), truck=buy(s,'truck')[0];
+  const enter = u => Object.assign(u,{x:10,y:0,building:null});
+  enter(truck); enter(red[0]); enter(blue[0]); enter(blue[1]); blue[1].mounted=true;
+  invasionStep(s,2);
+  assert.equal(s.inv.def,1); assert.equal(s.inv.att,1); assert.equal(s.inv.hold,0);
+  enter(red[1]); invasionStep(s,2); assert(s.inv.hold>0);
+  const progress=s.inv.hold;
+  blue[1].mounted=false; invasionStep(s,1); assert.equal(s.inv.hold,progress);
+  enter(blue[2]); invasionStep(s,1); assert(s.inv.hold<progress);
+  assert(controlRate(4,1)>controlRate(2,1));
+  assert.equal(controlRate(4,2), controlRate(2,1));
+  assert.equal(controlRate(4,2), -controlRate(2,4));
+  assert.equal(controlRate(2,1), 0.5);
+  for (const u of red) enter(u);
+  for(let n=0;n<400 && !s.inv.cur;n++) invasionStep(s,0.05);
+  assert.equal(s.inv.cur,1,'captured with surviving defenders');
+}
+{
+  const s=start();
+  const post={action:'post',x:10,y:20,floor:2,face:1};
+  send(s,'plan',{...post,team:'red'}); send(s,'plan',{...post,floor:3}); send(s,'plan',{...post,x:180});
+  assert.equal(s.plans[0].posts.length,0);
+  send(s,'plan',post); send(s,'plan',{...post,floor:0});
+  const [p,q]=s.plans[0].posts;
+  run(s,1); assert(!p.unit);
+  const men=buy(s,'rifle');
+  for(const m of men) Object.assign(m,{x:0,y:0,building:null});
+  run(s,45);
+  const occupant = p => men.find(u=>u.id===p.unit);
+  assert(occupant(p) && occupant(q));
+  assert.equal(occupant(p).floor,2); assert.equal(occupant(q).floor,0);
+  assert.equal(occupant(p).facing,1);
+  assert(men.every(u=>u.building===0),'reserves indoors');
+  assert.equal(new Set(men.map(u=>u.x+' '+u.y+' '+u.floor)).size,men.length,'one place per reserve');
+  const a=occupant(p), b=occupant(q);
+  a.hp=20; b.alive=false; run(s,40);
+  assert(occupant(p) && occupant(p)!==a && occupant(p).floor===2);
+  assert(occupant(q) && occupant(q)!==b && occupant(q).floor===0);
+  assert.equal(a.floor,0,'injured soldier leaves upper post');
+  send(s,'plan',{action:'remove',id:p.id}); assert.equal(s.plans[0].posts.length,1);
+}
+{
+  const s=start(), eng=buy(s,'engineer');
+  for(const what of ['sandbags','wire','mines']) send(s,'plan',{action:'build',what,line:[[-20,-15],[-8,-15]]});
+  send(s,'plan',{action:'build',what:'mines',line:[[-9,-8]]});
+  assert.equal(s.plans[0].jobs[3].tasks.length,1);
+  run(s,2);
+  assert(s.plans[0].jobs.every(j=>!j.squad));
+  for(const u of eng) Object.assign(u,{x:-23,y:-10,building:null});
+  run(s,2); assert(s.plans[0].jobs.every(j=>!j.squad),'wait for crates');
+  for(const ammo of ['wire','mines','sandbags']) s.crates.push({id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad(ammo)});
+  s.crates.find(k=>k.ammo==='sandbags').n=2;
+  run(s,50);
+  assert(s.plans[0].jobs[0].tasks.length,'partial delivery leaves work outstanding');
+  s.crates.push({id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad('sandbags')});
+  run(s,180);
+  assert.equal(s.sandbags.reduce((sum,w)=>sum+Math.hypot(w.b[0]-w.a[0],w.b[1]-w.a[1]),0),12);
+  assert(s.plans[0].jobs.every(j=>j.status==='Built'),JSON.stringify(s.plans[0]));
+  assert(s.wire.length && s.mines.length && s.sandbags.length);
+  assert(behindBags(s,{x:-18,y:-14},{x:-18,y:-30}));
+  assert(!behindBags(s,{x:-18,y:-14},{x:-18,y:0}));
+}
+{
+  const s=start(), v=buy(s,'truck')[0], men=buy(s,'rifle');
+  const order = (cargo,fields) => send(s,'dispatch',{truck:v.id,cargo,...fields});
+  order('supplies',{ammo:'sandbags'}); assert.equal(v.trip.from.x,s.sides.blue.warehouse.x);
+  order('troops',{squad:men[0].squad}); assert.equal(v.trip.type,'supplies');
+  run(s,160);
+  assert(idleTruck(s,v,'blue'),JSON.stringify(v.trip));
+  assert(s.crates.length && inZone(s.invasion.objectives[0],s.crates[0].x,s.crates[0].y),JSON.stringify(s.log.slice(-5)));
+  const crate=s.crates[0]; crate.n=53;
+  order('transfer',{source:0,zone:1,crate:crate.id}); assert.equal(crate.reserved,v.id);
+  send(s,'stop',{groups:[String(v.squad)]}); assert(!crate.reserved && !v.trip);
+  order('transfer',{source:0,zone:1,crate:crate.id}); run(s,140);
+  assert.equal(s.crates.length,1); assert.equal(s.crates[0].n,53);
+  assert(inZone(s.invasion.objectives[1],s.crates[0].x,s.crates[0].y));
+  order('troops',{squad:men[0].squad});
+  assert.equal(v.trip.from.x,s.sides.blue.base.x); run(s,240);
+  assert(men.every(u=>!u.mounted && !u.pickup && inZone(s.invasion.objectives[0],u.x,u.y)),JSON.stringify(s.log.slice(-6)));
+}
+{
+  const s=start(), v=buy(s,'truck')[0], squad=buy(s,'rifle')[0].squad;
+  send(s,'dispatch',{truck:v.id,cargo:'troops',squad});
+  assert(s.units.some(u=>u.pickup===v.id));
+  s.inv.cur=1; run(s,1);
+  assert(!v.trip && !s.units.some(u=>u.pickup===v.id),'lost objective cancels pending troop collection');
+  send(s,'plan',{action:'post',x:10,y:20,floor:0});
+  assert.equal(s.plans[0].posts.length,0);
+}
+{
+  const s=start(), g=buy(s,'l118')[0], truck=s.units.find(u=>u.id===g.transport), spare=buy(s,'truck')[0];
+  assert(truck && truck.fixedGun===g.id && !idleTruck(s,truck,'blue'));
+  run(s,35); truck.alive=false;
+  send(s,'squadMove',{groups:[String(g.squad)],x:0,y:0});
+  assert(!g.towTruck && !spare.towGun && !g.order);
+  send(s,'supply',{groups:[String(spare.squad)],ammo:'he',x:g.x,y:g.y});
+  assert(spare.run,'ordinary trucks still supply an immobilised gun');
+  const money=G.fundsLeft(s,'blue');
+  send(s,'replaceTruck',{gun:g.id}); assert(g.transport!==truck.id && g.transport!==spare.id);
+  assert.equal(G.fundsLeft(s,'blue'),money-2000000);
+  Object.assign(g,{x:0,y:0});
+  G.crewOf(s,g).forEach(u=>u.alive=false);
+  send(s,'replaceCrew',{gun:g.id}); send(s,'replaceCrew',{gun:g.id});
+  assert.equal(G.crewOf(s,g).filter(u=>u.alive).length,6);
+  assert.equal(G.fundsLeft(s,'blue'),money-2375000);
+  assert.equal(s.units.find(u=>u.id===g.transport).trip.crewGun,g.id);
+  let rode=false;
+  for(let i=0;i<150;i++) {
+    run(s,1);
+    if (G.crewOf(s,g).some(c=>c.alive && c.ride===g.transport)) rode=true;
+  }
+  assert(rode && G.crewWork(s,g)>0,'new crew rode in assigned truck and joined unit');
+  G.crewOf(s,g).forEach(u=>u.alive=false);
+  const enemy=s.units.find(u=>u.team==='red');
+  Object.assign(enemy,{x:g.x,y:g.y,building:null});
+  run(s,6); assert.equal(g.team,'red');
+  send(s,'replaceCrew',{gun:g.id}); assert.equal(G.crewWork(s,g),0);
+  assert.equal(G.groupOwner(s,String(g.squad)),'red');
+}
+{
+  const s=start(), g=buy(s,'cram')[0], v=s.units.find(u=>u.id===g.transport);
+  assert(v.fixedGun===g.id && v.loads[0].ammo==='cram');
+  send(s,'dispatch',{truck:v.id,cargo:'supplies',ammo:'wire'});
+  assert(!v.trip);
+  send(s,'supply',{groups:[String(v.squad)],ammo:'sandbags',x:g.x,y:g.y});
+  assert(!v.run);
+  send(s,'supply',{groups:[String(v.squad)],ammo:'cram',x:g.x,y:g.y});
+  assert(v.run);
+  run(s,45);
+  assert(!v.run && s.crates.some(k=>k.ammo==='cram'));
+}
+console.log('Objective capture, posts, reserves, blueprints, deliveries, transfers, dedicated transport and crew replacement OK');

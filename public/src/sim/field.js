@@ -169,7 +169,7 @@ function issue(k, u) {
   k.n--;
 }
 export function supplyNearby(s, k) {
-  if (k.ammo !== 'infantry') return;
+  if (k.reserved || k.ammo !== 'infantry') return;
   for (const u of s.units) {
     if (k.n <= 0) break;
     if (onFoot(u) && !u.runner && needs(u) && distance(u, k) <= SUPPLY_RADIUS && unused(k, u)) {
@@ -185,7 +185,7 @@ export function sendRunner(s, ctx, units) {
     if (group.some(u => u.runner)) continue;
     const u = group.slice().reverse().find(p => available(p) && !p.breach && !p.order?.lead);
     if (!u) continue;
-    const crates = s.crates.filter(k => k.ammo === 'infantry' && k.n > 0 &&
+    const crates = s.crates.filter(k => !k.reserved && k.ammo === 'infantry' && k.n > 0 &&
       group.some(p => needs(p) && unused(k, p) && distance(p, k) > SUPPLY_RADIUS));
     crates.sort((a, b) => distance(a, u) - distance(b, u));
     const resume = objective(u), home = { x: u.x, y: u.y, building: u.building, floor: u.floor, layer: u.layer };
@@ -205,7 +205,7 @@ function runnerStep(s, ctx, u) {
   if (u.order) return;
   const group = members(s, u);
   if (!r.carry) {
-    const k = s.crates.find(c => c.id === r.crate);
+    const k = s.crates.find(c => !c.reserved && c.id === r.crate);
     r.carry = [];
     if (k && distance(k, u) <= 3 && (k.layer || 0) === u.layer) {
       for (const p of group) if (k.n > 0 && needs(p) && unused(k, p)) {

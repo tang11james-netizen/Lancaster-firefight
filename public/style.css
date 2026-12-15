@@ -191,3 +191,38 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
   #topbar > b, #status { display: none; }
   #touchBar { max-width: 45vw; }
 }
+
+/* Objective planning uses the deployment panel's side of the map. */
+.planning :is(#muster, #panel, #touchBar, #touchHelp, #help, #bridgeCard, #tooltip) { display: none !important; }
+#planner {
+  position: fixed; z-index: 22; inset: 54px auto auto 8px;
+  width: min(352px, 38vw); max-height: calc(100dvh - 84px); overflow: auto;
+  box-sizing: border-box; padding: 12px; border: 1px solid #878979; border-radius: 9px;
+  background: #faf9f2f7; color: #233739; box-shadow: 0 3px 15px #17201124;
+}
+#planner header, #planner nav, #planner footer, #planList > div { display:flex; align-items:center; gap:5px; }
+#planner header { justify-content:space-between; font-size:16px; margin-bottom:9px; }
+#planner button, #planner select, #transportCtl button {
+  font: inherit; min-height:36px; border:1px solid #959888; color:inherit; border-radius:5px;
+  background:white; cursor:pointer; padding:5px 8px; margin:2px;
+}
+#planner nav button { flex:1; font-weight:600; margin:0; }
+#planner button.active, #planner #dispatch:not(:disabled), #planner #postSave { background:#234f59; border-color:#234f59; color:white; }
+#planner button:disabled { color:#78786e; background:#edece3; cursor:default; }
+#planner select { width:100%; margin:3px 0 7px; }
+#planHint { margin:12px 0; font-size:13px; }
+#planner footer { justify-content:flex-end; margin-top:8px; border-top:1px solid #dad8cd; padding-top:6px; }
+#planner footer button, #closePlan, #planList button { min-width:36px; font-size:18px; }
+#planner #dispatch { width:100%; margin:4px 0; }
+#planner summary { cursor:pointer; padding:8px 0; font-weight:600; }
+#planList > div { border-top:1px solid #dad8cd; padding:6px 0; justify-content:space-between; }
+#planList { margin-top:8px; }
+#transportCtl { margin:5px 0; color:#294850; }
+@media (max-width: 820px) {
+  #planner { width: min(325px, 44vw); }
+  #planner nav { flex-wrap:wrap; }
+  .planning #invasion { left: 46vw; right: 6px; width:auto; max-width:none; }
+}
+
+.planning #topbar > #pauseBtn { display:inline-block; font-size:13px; padding:6px; }
+.planning #log { pointer-events:none; bottom:10px; max-height:62px; }

@@ -1,6 +1,4 @@
-// The defender's start (Yusuf, Dec 14): instead of a shop before the game, the map opens on the supply base. Place up to
-// six convoy rally posts on roads, then tap a post (or the base) and buy troops there; each purchase arrives in a column
-// along the road. Also: tap any bridge to see what it is and what can cross it.
+// Invasion defenders purchase units at the army base. Attackers can also use rally posts.
 import { CATALOGUE, MAX_EACH, DEFAULT_ARMY, RALLY, musterOf, musterPoints as mPoints, musterLeft as mLeft, musterBought as mBought } from './sim/game.js';
 import { bridgeAt } from './sim/bridges.js';
 
@@ -37,12 +35,20 @@ export function setupMuster({ server, team, map, R, send }) {
     $('mHint').textContent = placing ? `${touch() ? 'Tap' : 'Click'} a road to put a convoy rally post there (${RALLY.max - m.posts.length} left). ${touch() ? 'Tap' : 'Click'} a post again to select it.`
       : p ? `Buy for ${p.base ? 'the supply base' : p.name}: each one arrives in a column along the road, its head at the ${p.base ? 'base' : 'post'}.`
       : `${touch() ? 'Tap' : 'Click'} the supply base or a rally post (flags) to buy troops there. Then press ${touch() ? 'Pause / Go' : 'Space'} to start. ${touch() ? 'Tap' : 'Click'} a bridge to see what can cross it.`;
+    if (team === 'blue' && st().invasion) {
+      $('mPlace').textContent = 'Buy at army base'; $('mPlace').disabled = false;
+      $('mHint').textContent = 'All units arrive at the army base. Trucks collect supplies at the warehouse. Tap an objective to plan or request a delivery.';
+    }
     $('mShop').hidden = !p;
-    if (p) { $('mAt').textContent = p.base ? 'Supply base' : p.name; $('mRemove').hidden = !!p.base;
+    if (p) { $('mAt').textContent = p.name; $('mRemove').hidden = !!p.base;
       for (const it of el.querySelectorAll('.item')) { const c = CATALOGUE.find(x => x.id === it.dataset.id), n = musterBought(st(), c.id), b = it.querySelector('button');
         b.disabled = n >= MAX_EACH || c.cost > left + 1e-9; it.querySelector('em').textContent = n ? `(${n} on the map${n >= MAX_EACH ? ', the most allowed at once' : ''})` : ''; } }
   };
-  $('mPlace').onclick = () => { placing = !placing; if (placing) at = null; update(); };
+  $('mPlace').onclick = () => {
+    if (team === 'blue' && st().invasion) {
+      at = 'base'; const p = point(); R.cam.x = p.x; R.cam.y = p.y; R.cam.zoom = 1; update(); return;
+    }
+    placing = !placing; if (placing) at = null; update(); };
   $('mQuick').onclick = () => { for (const [id, n] of Object.entries(DEFAULT_ARMY)) for (let k = 0; k < n; k++) send({ type: 'buy', at: 'base', item: id }); at = 'base'; setTimeout(update, 50); };
   $('mClose').onclick = () => { at = null; update(); };
   $('mRemove').onclick = () => { if (at && at !== 'base') send({ type: 'removePost', id: at }); at = null; setTimeout(update, 50); };
