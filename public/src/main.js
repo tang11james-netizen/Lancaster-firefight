@@ -1,7 +1,7 @@
 import { gridRef } from './grid.js';
 import { LANCASTER_BBOX, fetchOverpass, osmToGameMap, summariseMap } from './sim/osm.js';
 import { buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
-import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionArea, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, armyCost, cleanArmy, loadName, deployPoints, isDeployed, cleanDeploy, deployTotal, deployCost, rearSeats, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
+import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, driveDestination, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionArea, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, armyCost, cleanArmy, loadName, deployPoints, isDeployed, cleanDeploy, deployTotal, deployCost, rearSeats, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
 import { LocalServer } from './net/local.js';
 import { Link, HostServer, RemoteServer, OTHER, ROLE } from './net/online.js';
 import { makeRenderer, loadAssets } from './render.js';
@@ -279,7 +279,7 @@ async function start() {
     const g = groupOf(st_(), key); if (!g) return null; const n = g.unitIds.filter(alive).length; if (!n) return null;
     const fb = failed.get(key) || {}, x = over.x ?? fb.x ?? g.x, y = over.y ?? fb.y ?? g.y; if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
     const facing = over.facing ?? fb.facing ?? g.facing ?? 0, S = over.spacing ?? g.spacing ?? SPACING, f = g.formation;
-    if (isVehicle(g)) { const t = nearestVehicleSpot(terrain, x, y, 40) || [x, y], vlen = g.kind === 'gun' ? GUN.len : g.kind === 'truck' ? TRUCK.len : TANK.len, L = vlen / 2 + Math.max(4, 34 / R.cam.zoom);   // a vehicle: where it will stop, and an arrow
+    if (isVehicle(g)) { const t = driveDestination(terrain, x, y) || [x, y], vlen = g.kind === 'gun' ? GUN.len : g.kind === 'truck' ? TRUCK.len : TANK.len, L = vlen / 2 + Math.max(4, 34 / R.cam.zoom);   // a vehicle: where it will stop, and an arrow
       return { key, x, y, facing, spacing: S, formation: f, n, k: 1, tank: true, vlen, vwid: g.kind === 'gun' ? GUN.wid : g.kind === 'truck' ? TRUCK.wid : TANK.wid, bad: !over.x && failed.has(key), slots: [[x, y]], targets: [t], buildings: [], band: [], ends: [], arrow: [x + Math.cos(facing) * L, y + Math.sin(facing) * L] }; }
     const pl = planFormation(terrain, f, n, x, y, facing, S);
     const fx = Math.cos(facing), fy = Math.sin(facing), ax = LATERAL(f) ? [-fy, fx] : [fx, fy];

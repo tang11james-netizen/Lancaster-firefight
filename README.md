@@ -208,7 +208,7 @@ number inside a building).
     kilometre and stretches it into an ellipse at longer distances. After the first impact, subsequent
     shots use a smaller area while a friendly soldier can see the target. A new mission resets the bonus.
   - **Crew activity** is visible at close zoom. Three counters move through pass, load and fire animations.
-    The L118 has a game limit of eight rounds per minute. With sound enabled, zoom in to hear the grid
+    The L118 varies between six and eight rounds per game minute during continuous fire. Crew or ammunition shortages can interrupt a mission. With sound enabled, zoom in to hear the grid
     when ordering a mission. Stay near the crew to hear the loading sound and “Fire!” before each shot.
     The game uses local, synthesized voice clips generated with Flite and a synthesized metallic sound.
   - **Fire mission:** **R** (or **Fire mission** in the panel), pick **3, 6 or 12 rounds**, then click / tap the target

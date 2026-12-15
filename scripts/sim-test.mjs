@@ -628,7 +628,8 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
     if (gun.deploy === 'ready' && readyAt == null) readyAt = st.time; if (st.craters.length && first == null) first = st.time; for (const r of reds) peak = Math.max(peak, r.sup); }
   assert.equal(times.length, 6);
   assert(times.slice(1).every((t, i) => t - times[i] >= 7.5 - 1e-7), 'at most eight rounds per minute');
-  assert(times.slice(1).some((t, i) => t - times[i] < 7.56), 'full crew reaches the maximum');
+  assert(times.slice(1).every((t, i) => t - times[i] <= 10 + 1e-7), 'at least six while continuously firing');
+  assert(times.slice(1).some((t, i) => t - times[i] > 8), 'varied intervals below maximum rate');
   assert.deepEqual([...cues.values()], ['grid', ...Array(6).fill(['load', 'fire']).flat()]);
   const roofs = st.craters.filter(c => c.kind === 'roof');
   console.log('artillery: %d m away, gun set up after %ss, first round landed at %ss, %d craters (%s), %d on roofs, red in the house: suppression peak %d', dist.toFixed(0), readyAt?.toFixed(1), first?.toFixed(1), st.craters.length, [...new Set(st.craters.map(c => c.kind))].join('/'), roofs.length, Math.round(peak));
