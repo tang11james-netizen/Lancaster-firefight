@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { createGame } from '../public/src/sim/game.js';
+import { openingPins, roadPin } from '../public/src/sim/attack.js';
+import { createGame, DEFAULT_ARMY, step, applyCommand } from '../public/src/sim/game.js';
 import { buildTerrain, findPath } from '../public/src/sim/terrain.js';
 import { setupInvasion, CANDIDATES, inNoEntry } from '../public/src/sim/invasion.js';
 import { inZone } from '../public/src/sim/zones.js';
@@ -23,3 +24,35 @@ for (const o of sites.values()) {
   assert(!path.some(([x,y]) => inNoEntry(game,ctx,x,y)), 'Forbidden route to ' + o.name);
 }
 console.log(total,'sites with accessible warehouse routes and in-zone drop points');
+
+// Exercise the suggested pins and physical pickup journeys on the bundled map.
+const start = createGame(map,t,{muster:true, redArmy:{}});
+const pins = openingPins(start,ctx);
+assert(pins.length>1);
+for (const p of pins) {
+  const s=JSON.parse(JSON.stringify(start));
+  for (const [item,n] of Object.entries(DEFAULT_ARMY)) for(let i=0;i<n;i++)
+    applyCommand(s,ctx,{type:'buy',team:'red',at:'road',item,...p});
+  assert.equal(s.squads.length,8, 'Quick start fits at '+JSON.stringify(p));
+  assert(s.units.every(u=>inNoEntry(s,ctx,u.x,u.y) && t.carRoad[t.at(u.x,u.y)]));
+}
+for (const o of sites.values()) {
+  const s=JSON.parse(JSON.stringify(start));
+  s.inv.cur=1; s.tick=1; s.paused=false;
+  s.invasion.objectives[0]={...o,n:1};
+  const send=(type,fields)=>applyCommand(s,ctx,{team:'red',type,zone:0,...fields});
+  let p;
+  for (let d=80; d>0 && !p; d-=20) for (let j=0;j<16 && !p;j++) {
+    const a=j*Math.PI/8;
+    p=roadPin(s,ctx,o.drop.x+d*Math.cos(a),o.drop.y+d*Math.sin(a),0);
+  }
+  assert(p,'Army base road at '+o.name);
+  send('armyBase',p);
+  send('buy',{at:'army-1',item:'truck'});
+  const truck=s.units[0];
+  assert.equal(truck?.kind,'truck',o.name);
+  send('collectSupplies',{truck:truck.id,ammo:'infantry'});
+  for(let i=0;i<20*180 && truck.run;i++) step(s,ctx);
+  assert(truck.loads.length===1 && inZone(o,truck.x,truck.y),'Supply pickup at '+o.name);
+}
+console.log(pins.length,'protected road pins and', sites.size, 'captured objective pickups OK');

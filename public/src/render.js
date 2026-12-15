@@ -1,4 +1,5 @@
 import { CRAM, HOLE_RADIUS, SUPPLY_RADIUS } from './sim/field.js';
+import { BASE_RADIUS } from './sim/attack.js';
 import { gridRef } from './grid.js';
 // Top-down canvas renderer. Reads game state, never changes it.
 import { centroid, isPinned, gunSpot, GUN } from './sim/game.js';
@@ -598,17 +599,18 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.fillStyle = PD; ctx.beginPath(); ctx.arc(wx, wy, 2.5, 0, 7); ctx.fill();
         ctx.fillStyle = p.sel ? '#ffd23a' : PL; ctx.strokeStyle = PD; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(sx, py, 13, Math.PI * 0.8, Math.PI * 2.2); ctx.lineTo(sx, sy); ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#163a66';
+        ctx.fillStyle = PD;
         if (p.kind === 'tank') { ctx.fillRect(sx - 7, py - 2, 14, 7); ctx.beginPath(); ctx.arc(sx, py - 2, 4, Math.PI, 0); ctx.fill(); ctx.fillRect(sx, py - 5, 9, 2); }   // a tank: hull, turret, gun
         else if (p.kind === 'truck') { ctx.fillRect(sx - 9, py - 4, 12, 8); ctx.fillRect(sx + 4, py - 2, 5, 6); ctx.beginPath(); ctx.arc(sx - 5, py + 5, 2, 0, 7); ctx.arc(sx + 5, py + 5, 2, 0, 7); ctx.fill(); }   // a lorry
         else if (p.kind === 'gun') { ctx.beginPath(); ctx.arc(sx - 3, py + 3, 3.5, 0, 7); ctx.fill(); ctx.save(); ctx.translate(sx - 3, py + 1); ctx.rotate(-0.55); ctx.fillRect(0, -1.3, 12, 2.6); ctx.restore(); ctx.fillRect(sx - 9, py + 3, 8, 2); }   // a field gun: wheel, raised barrel, trail
         else if (p.kind === 'mortar') { ctx.save(); ctx.translate(sx, py + 4); ctx.rotate(-0.9); ctx.fillRect(0, -2, 13, 4); ctx.restore(); ctx.fillRect(sx - 7, py + 4, 11, 2.5); ctx.fillRect(sx + 2, py - 2, 1.6, 8); }   // a mortar: tube, base plate, bipod
         else if (p.kind === 'medic') { ctx.fillStyle = '#fff'; ctx.fillRect(sx - 8, py - 8, 16, 16); ctx.fillStyle = '#c0282d'; ctx.fillRect(sx - 2.5, py - 6.5, 5, 13); ctx.fillRect(sx - 6.5, py - 2.5, 13, 5); }   // a red cross
         else { ctx.beginPath(); ctx.arc(sx, py - 6, 3, 0, 7); ctx.fill(); ctx.fillRect(sx - 2.5, py - 3, 5, 8); ctx.fillRect(sx - 8, py - 1, 9, 2); }   // a soldier: head, body, rifle
-        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.fillStyle = '#1d4f8a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.fillStyle = PD;
         ctx.font = '12px system-ui'; ctx.strokeText(p.label, sx, py - 14); ctx.fillText(p.label, sx, py - 14);
         ctx.font = 'bold 13px system-ui'; ctx.strokeText(p.title, sx, py - 28); ctx.fillText(p.title, sx, py - 28); }
     }
+    drawDeploymentPins(view.rally);
     // Selection box (screen space).
     if (box) {
       ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
@@ -856,7 +858,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x, b.y - 22 * k); ctx.stroke();   // flag
       ctx.fillStyle = `rgba(${col},1)`; ctx.beginPath(); ctx.moveTo(b.x, b.y - 22 * k); ctx.lineTo(b.x + 14 * k, b.y - 18 * k); ctx.lineTo(b.x, b.y - 14 * k); ctx.fill();
       ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
-      const label = `${side.warehouse ? 'ARMY BASE' : 'SUPPLY BASE'}${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
+      const label = `${side.warehouse ? 'ARMY BASE' : state.invasion && side.role==='attacker' ? 'MORECAMBE HQ' : 'SUPPLY BASE'}${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
       if (side.warehouse) {
         const {x,y,r} = side.warehouse;
         ctx.strokeStyle = '#704b10'; ctx.fillStyle = '#e8b14560'; ctx.lineWidth = 2*k;
@@ -874,10 +876,48 @@ export function makeRenderer(canvas, map, assets = {}) {
     for (const [w, col] of [[10 * k + 4, 'rgba(255,210,58,.9)'], [3 * k, 'rgba(60,45,0,.9)']]) { ctx.strokeStyle = col; ctx.lineWidth = w;
       for (const l of lines) { ctx.beginPath(); ctx.moveTo(l[0][0], l[0][1]); for (const p of l) ctx.lineTo(p[0], p[1]); ctx.stroke(); } }
   }
-  // Convoy rally posts: a blue flag with the post's number on the road; the place whose shop is open gets a yellow ring.
+  // Keep the labels legible over grid lines and unit markers at any zoom.
+  function drawDeploymentPins(r) {
+    if (!r) return;
+    ctx.save(); ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+    ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='bold 13px system-ui';
+    ctx.lineJoin='round'; ctx.lineWidth=2;
+    for (const q of r.pickups) {
+      const [x,y] = worldToScreen(q.x,q.y);
+      ctx.fillStyle='#694716'; ctx.strokeStyle='white';
+      ctx.fillRect(x-7,y-7,14,14); ctx.strokeRect(x-7,y-7,14,14);
+      ctx.lineWidth=3;
+      const label='Supplies '+(q.zone+1);
+      ctx.strokeText(label,x,y-18); ctx.fillText(label,x,y-18);
+    }
+    for (const p of r.points) {
+      if (!p.road && p.zone==null) continue;
+      const [x,y] = worldToScreen(p.x,p.y);
+      const active = r.at===p.id;
+      ctx.fillStyle = active ? '#792716' : '#a63929';
+      ctx.strokeStyle = active ? '#ffda75' : '#fff';
+      ctx.lineWidth = active ? 3 : 2;
+      ctx.beginPath();
+      ctx.moveTo(x,y); ctx.lineTo(x-8,y+15); ctx.lineTo(x-55,y+15);
+      ctx.lineTo(x-55,y+46); ctx.lineTo(x+55,y+46); ctx.lineTo(x+55,y+15);
+      ctx.lineTo(x+8,y+15); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle='white'; ctx.fillText(p.name,x,y+31);
+    }
+    ctx.restore();
+  }
   function drawRally(r) {
     if (!r) return; const k = 1 / cam.zoom;
+    if (r.area) {
+      ctx.save(); ctx.beginPath();
+      for (const path of [r.area.poly,...r.area.holes]) {
+        ctx.moveTo(...path[0]); for (const p of path.slice(1)) ctx.lineTo(...p); ctx.closePath();
+      }
+      ctx.lineJoin='round'; ctx.lineWidth=2*BASE_RADIUS;
+      ctx.strokeStyle='#0f787037'; ctx.fillStyle='#0f787037';
+      ctx.stroke(); ctx.fill('evenodd'); ctx.restore();
+    }
     for (const q of r.points) {
+      if (q.road || q.zone!=null) continue;
       if (q.id === r.at) { ctx.strokeStyle = 'rgba(255,210,58,.95)'; ctx.lineWidth = 4 * k; ctx.beginPath(); ctx.arc(q.x, q.y, q.base ? 40 : Math.max(10, 16 * k), 0, 7); ctx.stroke(); }
       if (q.base) continue;   // the base has its own flag (drawBases)
       ctx.fillStyle = 'rgba(42,92,184,.18)'; ctx.strokeStyle = 'rgba(42,92,184,.9)'; ctx.lineWidth = 2 * k; ctx.setLineDash([5 * k, 4 * k]); ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(6, 9 * k), 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);

@@ -1,10 +1,10 @@
 import { planner } from './planner.js';
 import { sharedWalls, opening, structureLimits, CRAM, SHELL_PRICE } from './sim/field.js';
-import { groupOwner, crewPrice, crewOf, crewWork, fundsLeft, DEFENDER_BUDGET, freeDrop, supplyName } from './sim/game.js';
+import { groupOwner, crewPrice, crewOf, crewWork, fundsLeft, freeDrop, supplyName } from './sim/game.js';
 import { gridRef } from './grid.js';
 import { LANCASTER_BBOX, fetchOverpass, osmToGameMap, summariseMap } from './sim/osm.js';
 import { buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
-import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, driveDestination, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionArea, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, armyCost, cleanArmy, loadName, deployPoints, isDeployed, cleanDeploy, deployTotal, deployCost, rearSeats, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
+import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, driveDestination, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionArea, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, rearSeats, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
 import { LocalServer } from './net/local.js';
 import { Link, HostServer, RemoteServer, OTHER, ROLE } from './net/online.js';
 import { makeRenderer, loadAssets } from './render.js';
@@ -31,59 +31,8 @@ async function loadMap() {
   return map;
 }
 
-// The shop: before the game starts, spend the budget on sections. The attacker's army is { id: count }; the defender
-// also picks where each purchase starts (Yusuf, Dec 14): the defenders' base on the north bank or one of the bridges over
-// the Lune, so his army is { pointId: { id: count } }.
-const ARMY_KEY = 'lancaster-army';
-function chooseArmy(team = 'blue', points = []) {
-  const attacker = team === 'red', KEY = attacker ? ARMY_KEY + '-attacker' : ARMY_KEY + '-deploy', deploy = !attacker && points.length > 0;
-  const budget = attacker ? BUDGET : DEFENDER_BUDGET;
-  const ids = points.map(p => p.id);
-  return new Promise(resolve => {
-    let last = null; try { last = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
-    let army = deploy ? (last ? cleanDeploy(isDeployed(last) ? last : { base: last }, ids) : {}) : (last ? cleanArmy(last, budget) : {});
-    let at = ids[0];
-    const total = () => deploy ? deployTotal(army) : army, cost = () => deploy ? deployCost(army) : armyCost(army);
-    const el = document.createElement('div'); el.id = 'shop'; document.body.appendChild(el);
-    const money = v => `£${(Math.round(v * 10) / 10).toLocaleString()}M`;
-    const sections = [...new Set(CATALOGUE.map(c => c.section))];
-    el.innerHTML = `<div class="box"><header><h2>${attacker ? 'Attacker' : 'Defender'}: choose your force</h2>
-      <div class="money">Budget <b>${money(budget)}</b> · Spent <b id="shopSpent"></b> · Left <b id="shopLeft"></b><span class="bar"><i id="shopBar"></i></span></div>
-      ${deploy ? `<div class="deploy"><span>Start at:</span>${points.map(p => `<button data-at="${esc(p.id)}">${esc(p.name)} <i></i></button>`).join('')}</div>` : ''}</header>
-      <div class="list">${sections.map(sec => `<h3>${sec}</h3>` + CATALOGUE.filter(c => c.section === sec).map(c => `<div class="item" data-id="${c.id}">
-        <span class="nm">${c.name}<span class="cost">${money(c.cost)}</span></span>
-        <span class="qty"><button data-d="-1" aria-label="fewer">−</button><span>0</span><button data-d="1" aria-label="more">+</button></span>
-        <small>${c.men} ${c.men === 1 ? 'man' : 'men'}. ${c.desc} <em class="all"></em></small></div>`).join('')).join('')}</div>
-      <footer><button class="go" id="shopGo">Deploy and start</button><button id="shopQuick">Quick start (1 squad, 1 tank, 2 guns, 2 trucks${deploy ? ', at the base' : ''})</button><button id="shopClear">Clear</button>
-      <span class="note">${attacker ? 'Invasion: your troops start just outside your supply base in Morecambe, vehicles on the roads behind them. Take objectives 1 to 5 in order (picked at random from the marked sites) before the clock runs out: capture progresses when your troops outnumber the defenders. Money is your tickets: what you don\'t spend now stays in your purse to buy reinforcements at your base (or your rally posts) during the game, and each objective you take earns £20M more.' : deploy ? 'Pick a start point above, then buy what starts there. At a bridge they start just south of it, facing south; your supply base is at Lancaster University.' : 'Your troops start near Lancaster Castle; your supply base is at Lancaster University.'} Up to ${MAX_EACH} of each in all. Your last force is remembered.</span></footer></div>`;
-    const here = () => deploy ? (army[at] || {}) : army;
-    const refresh = () => { const spent = cost(), left = budget - spent, tot = total();
-      $('shopSpent').textContent = money(spent); $('shopLeft').textContent = money(left); $('shopBar').style.width = Math.min(100, spent / budget * 100) + '%';
-      for (const b of el.querySelectorAll('[data-at]')) { const a = army[b.dataset.at] || {}, n = Object.values(a).reduce((x, y) => x + y, 0); b.classList.toggle('on', b.dataset.at === at); b.querySelector('i').textContent = n ? `(${n})` : ''; }
-      for (const it of el.querySelectorAll('.item')) { const c = CATALOGUE.find(x => x.id === it.dataset.id), n = here()[c.id] || 0, all = tot[c.id] || 0;
-        it.querySelector('.qty span').textContent = n; it.classList.toggle('has', n > 0);
-        it.querySelector('.all').textContent = deploy && all > n ? `(${all} in all)` : '';
-        it.querySelector('[data-d="-1"]').disabled = n <= 0; it.querySelector('[data-d="1"]').disabled = all >= MAX_EACH || c.cost > left + 1e-9; }
-      $('shopGo').disabled = spent <= 0; };
-    el.addEventListener('click', e => {
-      const t = e.target.closest('button[data-at]'); if (t) { at = t.dataset.at; refresh(); return; }
-      const b = e.target.closest('button[data-d]'); if (!b) return; const id = b.closest('.item').dataset.id, d = +b.dataset.d;
-      const cur = here(), nx = { ...cur, [id]: Math.max(0, (cur[id] || 0) + d) }; if (!nx[id]) nx[id] = undefined;
-      const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
-      const next = deploy ? clean({ ...army, [at]: Object.keys(clean(nx)).length ? clean(nx) : undefined }) : clean(nx);
-      const ok = d < 0 || ((deploy ? deployCost(next) : armyCost(next)) <= budget + 1e-9 && ((deploy ? deployTotal(next) : next)[id] || 0) <= MAX_EACH);
-      if (ok) army = next;
-      refresh(); });
-    const done = a => { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch {} el.hidden = true; el.innerHTML = ''; resolve(a); };
-    $('shopGo').onclick = () => done(deploy ? cleanDeploy(army, ids) : cleanArmy(army, budget));
-    $('shopQuick').onclick = () => done(deploy ? { [ids[0]]: { ...DEFAULT_ARMY } } : { ...DEFAULT_ARMY });
-    $('shopClear').onclick = () => { army = {}; refresh(); };
-    refresh();
-  });
-}
-
 // The first screen: play alone, or two players on two devices (one starts a game and picks a side and gets a code,
-// the other joins with the code). Resolves with { kind: 'solo' | 'host' | 'guest', team, link, armyP, fullP, started }.
+// the other joins with the code). Resolves with { kind: 'solo' | 'host' | 'guest', team, link, readyP, fullP, started }.
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function lobby() {
   return new Promise(resolve => {
@@ -93,29 +42,31 @@ function lobby() {
     const home = err => {
       show(`<header><h2>Lancaster Firefight</h2></header><div class="body">${err ? `<p class="err">${esc(err)}</p>` : ''}
         <button class="go" id="lbSolo">Play alone (you defend)</button>
+        <button id="lbPractice">Practise attacking (no opponent)</button>
         <h3>Two players, on two devices</h3>
         <p>One of you starts a game and picks a side. The other joins with the 4-letter code and gets the other side.</p>
         <button id="lbHost">Start a game for two</button>
         <div class="row"><input id="lbCode" maxlength="4" placeholder="Code" autocapitalize="characters" autocomplete="off" spellcheck="false"><button id="lbJoin">Join a game</button></div></div>`);
       $('lbSolo').onclick = () => done({ kind: 'solo', team: 'blue' });
+      $('lbPractice').onclick = () => done({ kind:'solo', team:'red' });
       $('lbHost').onclick = pickSide;
       $('lbJoin').onclick = join; $('lbCode').onkeydown = e => { if (e.key === 'Enter') join(); };
     };
     const pickSide = () => {
       show(`<header><h2>Start a game for two</h2></header><div class="body"><p>Which side do you play? The other player gets the other side.</p>
-        <button class="go" data-team="blue">Defend (start at the castle)</button><button class="go red" data-team="red">Attack (start at the university)</button><button id="lbBack">Back</button></div>`);
+        <button class="go" data-team="blue">Defend (army base)</button><button class="go red" data-team="red">Attack (deploy on protected roads)</button><button id="lbBack">Back</button></div>`);
       el.querySelectorAll('[data-team]').forEach(b => b.onclick = () => host(b.dataset.team)); $('lbBack').onclick = () => home();
     };
     const host = async team => {
       show(`<div class="body"><p>Connecting…</p></div>`);
-      const link = new Link(); let armyRes; const armyP = new Promise(r => { armyRes = r; });
-      link.on('army', m => armyRes(isDeployed(m.army) ? cleanDeploy(m.army) : cleanArmy(m.army || {})));   // the other player's force, whenever it comes
+      const link = new Link();
+      const readyP = new Promise(resolve => link.on('ready', resolve));
       try { await link.open({ t: 'host', team }); } catch (e) { home(e.message); return; }
       show(`<header><h2>You ${team === 'blue' ? 'defend' : 'attack'}</h2></header><div class="body"><p>Tell the other player to open the game on their device and type this code under "Join a game":</p>
         <div class="code">${esc(link.code)}</div><p>Waiting for them to join…</p><button id="lbCancel">Cancel</button></div>`);
       $('lbCancel').onclick = () => { link.close(); home(); };
       let joined = false;
-      link.on('peer', () => { if (joined) return; joined = true; link.send({ t: 'hello', team: OTHER[team], started: false }); done({ kind: 'host', team, link, armyP }); });
+      link.on('peer', () => { if (joined) return; joined = true; link.send({ t: 'hello', team: OTHER[team], started: false }); done({ kind: 'host', team, link, readyP }); });
     };
     const join = async () => {
       const code = $('lbCode').value.trim().toUpperCase(); if (code.length !== 4) { $('lbCode').focus(); return; }
@@ -149,16 +100,14 @@ async function start() {
   $('loading').hidden = true;
   const wait = m => { $('loading').hidden = false; $('loading').textContent = m; };
   let server;
-  if (mode.kind === 'guest') {   // the other player's page: buy the force, send it to the host, then show what the host sends
-    if (!mode.started) { const army = TEAM === 'blue' ? {} : await chooseArmy(TEAM); mode.link.send({ t: 'army', army }); }   // the defender buys on the map once the game is up
-    wait('Waiting for the other player to choose their force…');
+  if (mode.kind === 'guest') {
+    if (!mode.started) mode.link.send({ t:'ready' });
+    wait('Waiting for the host to load the map…');
     server = new RemoteServer(mode.link, await mode.fullP);
   } else {
-    const army = TEAM === 'blue' ? null : await chooseArmy(TEAM);   // the attacker buys his force first; the defender buys at the army base
-    let other = null;
-    if (mode.kind === 'host') { wait('Waiting for the other player to choose their force…'); other = await mode.armyP; }
+    if (mode.kind === 'host') { wait('Waiting for the other player to load the map…'); await mode.readyP; }
     wait('Deploying…'); await new Promise(r => setTimeout(r, 20));
-    const opts = { seed: Date.now() | 0, muster: true, redArmy: mode.kind === 'host' ? (TEAM === 'red' ? army : other) : null };
+    const opts = { seed:Date.now() | 0, muster:true, redArmy:mode.kind === 'host' || TEAM === 'red' ? {} : null };
     server = mode.kind === 'host' ? new HostServer(ctx, opts, mode.link, OTHER[TEAM]) : new LocalServer(ctx, opts);
   }
   if (mode.link) {   // two players: a line in the top bar says who is who and how the connection is
@@ -250,7 +199,8 @@ async function start() {
   const keys = new Set();
   const send = cmd => server.send({ team: TEAM, ...cmd });
   const plans = planner({server,team:TEAM,map,terrain,R,send,canvas});
-  const M = setupMuster({ server, team: TEAM, map, R, send });   // rally posts, buying on the map, bridge cards
+  document.body.classList.toggle('attacking',TEAM==='red');
+  const M = setupMuster({ server, team: TEAM, map, terrain, R, send, cancelFocus:()=>endFocus() });
   const mine = () => server.state.units.filter(u => u.team === TEAM && u.alive);
   // Groups: a section ("1") or one of its fire teams, Alpha ("1A") and Bravo ("1B"). Clicking a soldier selects his
   // section; clicking him again selects just his fire team; again goes back to the section.
@@ -457,7 +407,7 @@ async function start() {
   const startFocus = mode => { if (!selGroups.size) return; if (mode === 'fire' && !selGun()) return; if (mode === 'supply' && !selTrucks().length) return; if (mode === 'board' && !riders().length) return; if (isEngLoad(mode) && !selEngineers().length) return; focusPlace = mode; drawLine = null; $('resupplyMenu').hidden = true; $('focusHint').hidden = false; const touch = matchMedia('(pointer: coarse)').matches;
     $('focusHint').textContent = mode === 'board' ? `Get in a truck: ${touch ? 'tap' : 'click'} the truck. The men walk to it and climb in once it has stopped (18 rear seats minus six per crate).${touch ? '' : ' Esc cancels.'}`
       : mode === 'supply' ? (freeDrop(supplyAmmo) ? `Deliver to map (${supplyName(supplyAmmo)}): ${touch ? 'tap' : 'click'} where the crates go, anywhere the truck can drive. An empty truck collects supplies first.`
-        : `Deliver to map (${supplyAmmo === 'he' ? 'HE' : 'smoke'} shells): ${touch ? 'tap' : 'click'} where the crates go, within ${SUPPLY.dropRange} m of a gun (dashed rings). An empty truck fetches a pallet from the supply base first.`) + (touch ? '' : ' Esc cancels.')
+        : `Deliver to map (${supplyAmmo === 'he' ? 'HE' : 'smoke'} shells): ${touch ? 'tap' : 'click'} where the crates go, within ${SUPPLY.dropRange} m of a gun (dashed rings). An empty truck visits a supply pickup first.`) + (touch ? '' : ' Esc cancels.')
       : mode === 'wire' ? `Barbed wire: ${touch ? 'touch' : 'press'} where it starts and draw the line (up to ${ENG.maxLine} m). Not through buildings or water. The engineers carry ${ENG.wire.coil} m coils from the crate.${touch ? '' : ' Esc cancels.'}`
       : mode === 'mines' ? `Anti-tank mines: ${touch ? 'touch' : 'press'} where the line starts and draw it, one mine every ${ENG.mines.gap} m. Lay them across a road the enemy will use.${touch ? '' : ' Esc cancels.'}`
       : mode === 'fire' ? `Fire mission (${artyRounds} rounds ${artyAmmo === 'smoke' ? 'smoke' : 'HE'}): ${touch ? 'tap' : 'click'} the target area, drag out to widen it (${artSel().minR}-${artSel().maxR} m). At least ${artSel().minRange} m from the ${selGun().carried || selGun().wpn === 'm120' ? 'mortar' : 'gun'} (dashed ring), at most ${(artSel().maxRange / 1000).toFixed(1)} km.${touch ? '' : ' Esc cancels.'}`
@@ -476,7 +426,7 @@ async function start() {
   // groups that can ride in a truck: foot soldiers (not vehicles or mortar sections) who are not already in one
   const riders = () => selKeys().filter(k => { const g = groupOf(st_(), k); return g && !isVehicle(g) && g.kind !== 'mortar' && !g.unitIds.some(id => st_().units.find(u => u.id === id && u.ride)); });
   const selTrucks = () => selKeys().map(k => groupOf(st_(), k)).filter(g => g && g.kind === 'truck').map(g => st_().units.find(v => v.id === g.unitIds[0])).filter(u => u && u.alive);
-  const runText = v => { const r = v.run; return r.phase === 'toBase' ? 'driving to resupply' : r.phase === 'loading' ? `loading (${Math.ceil(r.t)} s)` : r.phase === 'toDrop' && r.refill ? 'returning from base' : r.phase === 'toDrop' ? (freeDrop(r.ammo) ? 'driving to the drop point' : 'driving to the guns') : `unloading (${Math.ceil(r.t)} s)`; };
+  const runText = v => { const r = v.run; return r.phase === 'toBase' ? 'collecting from ' + (r.pickup?.name || 'base') : r.phase === 'loading' ? `loading (${Math.ceil(r.t)} s)` : r.phase === 'toDrop' && r.refill ? 'returning from base' : r.phase === 'toDrop' ? (freeDrop(r.ammo) ? 'driving to the drop point' : 'driving to the guns') : `unloading (${Math.ceil(r.t)} s)`; };
   const myGunSpots = () => mine().filter(u => u.kind === 'gun' && u.wpn !== 'cram').map(u => gunSpot(u));
   const dropOk = (x, y) => freeDrop(supplyAmmo) ? !!nearestVehicleSpot(terrain, x, y, 30) : myGunSpots().some(([gx, gy]) => Math.hypot(x - gx, y - gy) <= SUPPLY.dropRange);
   const selGuns = () => [...new Set(selKeys().map(k => gunOfGroup(st_(), groupOf(st_(), k))))].filter(u => u && u.alive && u.wpn !== 'cram');
@@ -505,6 +455,9 @@ async function start() {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('mousedown', e => { const [wx, wy] = R.screenToWorld(e.offsetX, e.offsetY);
     if (e.button === 0 && plans.drawing()) return;
+    if (e.button === 0 && !focusPlace && (M.placing() || M.flagAt(e.offsetX,e.offsetY))) {
+      drag = { b:0, sx:e.offsetX, sy:e.offsetY, wx, wy, moved:false, cx:R.cam.x, cy:R.cam.y }; return;
+    }
     if (e.button === 0 && isDraw()) { drawLine = [[wx, wy]]; drag = { b: 'draw' }; return; }
     if (e.button === 0 && focusPlace) { focusDrag = { x: wx, y: wy, r: fR0() }; drag = { b: 'focus' }; return; }
     if (e.button === 0) { const h = handleAt(e.offsetX, e.offsetY, 13); if (h) { startEdit(h, wx, wy); drag = { b: 'edit' }; return; } }
@@ -570,7 +523,7 @@ async function start() {
     } else {
       if (isDraw()) { drawLine = [R.screenToWorld(ts[0][0], ts[0][1])]; tg = { mode: 'draw', moved: true }; return; }
       if (focusPlace) { const [wx, wy] = R.screenToWorld(ts[0][0], ts[0][1]); focusDrag = { x: wx, y: wy, r: fR0() }; tg = { mode: 'focus', moved: true }; return; }
-      const h = handleAt(ts[0][0], ts[0][1], 26);
+      const h = !M.placing() && !M.flagAt(...ts[0]) && handleAt(ts[0][0], ts[0][1], 26);
       if (h) { const [wx, wy] = R.screenToWorld(ts[0][0], ts[0][1]); startEdit(h, wx, wy); tg = { mode: 'edit', moved: true }; return; }
       tg = { mode: 'one', sx: ts[0][0], sy: ts[0][1], lx: ts[0][0], ly: ts[0][1], moved: false };
       // touch and hold (squad selected): place the formation, then drag to turn it
@@ -644,7 +597,7 @@ async function start() {
     else if (k === 'z') setMode('sneak'); else if (k === 'n') setMode('normal'); else if (k === 'h') setMode('hurry');
     else if (k === 'tab') { e.preventDefault(); cycleTeam(); syncSel(); updatePanel(); }
     else if (k === 'escape' && focusPlace) endFocus();
-    else if (k === 'escape') { selGroups.clear(); preview = null; placeSpacing = null; place = null; edit = null; drag = null; syncSel(); updatePanel(); }
+    else if (k === 'escape') { M.cancelPlacement(); selGroups.clear(); preview = null; placeSpacing = null; place = null; edit = null; drag = null; syncSel(); updatePanel(); }
     else if (e.ctrlKey && k === 'a') { e.preventDefault(); selectAll(); }
     else keys.add(k);
   });
@@ -727,6 +680,7 @@ async function start() {
       <div class="objs">${V.objectives.map((q, k) => `<button data-obj="${k}" class="${k < I.cur ? 'taken' : k === I.cur ? 'now' : ''}" title="${esc(q.compound)}">${q.n} ${esc(q.name)}</button>`).join('')}</div>`;
     el.querySelectorAll('[data-obj]').forEach(b => b.onclick = e => { e.stopPropagation(); const q = V.objectives[+b.dataset.obj];
       endFocus(); plans.open(+b.dataset.obj);
+      if (M.objective(+b.dataset.obj)) return;
       let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity; for (const [x, y] of q.poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
       R.cam.zoom = Math.max(0.3, Math.min(2.5, (innerHeight * 0.45) / Math.max(40, y1 - y0), (innerWidth * 0.6) / Math.max(40, x1 - x0))); R.cam.x = (x0 + x1) / 2 - (plans.active() ? $('planner').offsetWidth/2 : 0) / R.cam.zoom;
       R.cam.y = (y0 + y1) / 2 - 68 / R.cam.zoom; });   // fit it, a little below the middle so its name shows
@@ -885,7 +839,7 @@ async function start() {
     $('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
     $('pauseBtn').textContent = st.paused ? 'Resume (Space)' : 'Pause (Space)';
     document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', +x.dataset.speed === server.speed));
-    $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory' : 'Defeat') + (st.winReason ? `: ${st.winReason}` : st.winner === TEAM ? ': area cleared' : '') : st.paused ? (M.view().rally && !mine().length ? 'PAUSED · Buy at the army base, then resume' : 'PAUSED: give orders, then press Space') : `Enemies spotted: ${liveVisible.size}`;
+    $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory' : 'Defeat') + (st.winReason ? `: ${st.winReason}` : st.winner === TEAM ? ': area cleared' : '') : st.paused ? (M.view().rally && !mine().length ? TEAM === 'red' ? 'PAUSED · Choose a deployment pin' : 'PAUSED · Buy at the army base, then resume' : 'PAUSED: give orders, then press Space') : `Enemies spotted: ${liveVisible.size}`;
     if (st.log.length !== lastLog) { lastLog = st.log.length; $('log').innerHTML = st.log.slice(-5).map(l => `${Math.floor(l.t / 60)}:${String(Math.floor(l.t % 60)).padStart(2, '0')} ${l.msg}`).join('<br>'); }
     requestAnimationFrame(frame);
   }

@@ -1116,8 +1116,8 @@ assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.
   for (const u of blue) { u.alive = false; u.hp = 0; } const r0 = red[0]; r0.x = d0.x; r0.y = d0.y;
   const a0 = st.musters.red.money; for (let i = 0; i < 20 * 11; i++) step(st, ctx); assert.equal(st.inv.cur, 1); assert(Math.abs(st.musters.red.money - (a0 + IV.INVASION.bonus)) < 1e-6, 'bonus for the capture');
   assert.equal(st.winner, null, 'the defender has nobody left but still has money: still in it');
-  st.musters.blue.money = 1; step(st, ctx); assert.equal(st.winner, 'red', 'nobody left and no money: lost (money is tickets)');
   for (let k = 0; k < 10; k++) applyCommand(st, ctx, { team: 'red', type: 'buy', at: 'base', item: 'medic' }); assert.equal(G.musterBought(st, 'medic', 'red'), G.MAX_EACH, 'at most MAX_EACH on the map at once');
+  st.musters.blue.money = 1; step(st, ctx); assert.equal(st.winner, 'red', 'nobody left and no money: lost (money is tickets)');
   JSON.parse(JSON.stringify(st));
   console.log(`invasion money: defender $${st.musters.blue.money}M, attacker $${st.musters.red.money}M; winner ${st.winner} (${st.winReason})`);
 }

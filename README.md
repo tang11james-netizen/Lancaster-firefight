@@ -75,12 +75,24 @@ the counts, progress and time left at the current pace. Tap **Objectives** to fo
 Captured sites stay taken. Attackers win by taking all five in order. Defenders win if the **35-minute** game
 clock expires first. The dashed line near Morecambe marks the area defenders cannot enter.
 
-**Invasion funds** start at £80M for the defender and £100M for the attacker. In
-a two-player game the attacker's opening shop comes out of his purse and he can buy more during the game at his
-Morecambe base or his own rally posts (same Deploy panel). The defenders earn **£2M a minute** while at least one of
-them is inside the objective being fought for; the attackers get **£20M for each objective** they take. A side with
-nobody left on the map and not enough money for the cheapest item has lost. At most 8 of each item on the map at once
-(bought ones with anyone still alive), so losses can be replaced.
+**Invasion funds** start at £80M for the defender and £100M for the attacker. Defenders earn £2M per minute
+while at least one soldier is inside the active objective. Attackers earn £20M per capture. A side with nobody
+left on the map and too little money for the cheapest item loses. Each side can have eight of each item in play.
+
+### Deploying as the attacker
+
+While the clock is at zero, tap **Deploy here** on a protected road. Buy troops and vehicles there, then choose
+another pin to split your force. **Pick another road** lets you set a custom pin inside the protected zone.
+**Quick start here** deploys a preset force. Starting the clock closes road deployment for the match.
+Morecambe HQ remains available for reinforcements.
+
+Tap a captured objective in the list to manage it. **Place army base** allows one permanent base on a vehicle
+road inside the zone or within 100 m of its edge. The highlight shows the permitted area. Tap the base to
+buy any unit. Standard personal loads come with the unit. Extra supplies come from the objective itself.
+
+**Collect supplies** works as soon as the objective falls. Choose a crate and an idle logistics truck, then tap
+**Send truck**. It loads one crate at the supply marker and waits there. Ordinary resupply runs use the nearest
+captured objective and return to the starting point. Before the first capture they use Morecambe HQ.
 
 ### Buying your force (defender)
 
@@ -138,7 +150,6 @@ roads behind them.
   move and they are not pinned down), and patch him up at 4 hp a second, to 80 hp. Two medics never treat the same man.
 - **Combat engineers:** building bridges, barbed wire and tank traps, demolishing the enemy's, and anti-personnel /
   anti-vehicle mines come in the next step.
-- The attacker (red) has no shop yet: it is still the old enemy pairs in the buildings round Dalton Square.
 
 You command a 9-man US Army rifle squad, Firefight-style, in two fire teams:
 
@@ -404,11 +415,9 @@ drive over them. Other bridges: road bridges take vehicles, foot and cycle bridg
 
 ### Two players online (Dec 13)
 
-The first screen offers **Play alone** (you defend against the old red pairs at Dalton Square) or
-**two players on two devices**: one player taps *Start a game for two*, picks Defend or Attack and gets a
-4-letter code; the other types the code under *Join a game* and gets the other side. Each buys a force in
-the shop. The defender starts with £80M and the attacker with £100M. The attacking force starts about 300 m from the Morecambe supply base, facing
-the defenders. Both can pause, resume and change speed.
+Use **Play alone** to defend, or **Practise attacking** to try deployment and capture without an opponent.
+For two players, tap **Start a game for two**, pick a side and share the four-letter code. The other player
+enters the code under **Join a game**. Both players buy units on the map and can pause, resume or change speed.
 
 How it works: the starting player's page runs the simulation (`HostServer` in `net/online.js`, a
 `LocalServer` that also sends the state). `server.mjs` only pairs the two pages by code (`/play`

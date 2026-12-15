@@ -6,7 +6,7 @@ import { T } from './sim/terrain.js';
 const $ = id => document.getElementById(id);
 const store = { wire:'Barbed wire', mines:'Mines', sandbags:'Sandbags' };
 const floorName = f => f ? 'Floor ' + f : 'Ground';
-function options(el, rows, empty) {
+export function options(el, rows, empty) {
   const key = JSON.stringify(rows);
   if (key === el.dataset.list) return;
   el.dataset.list = key;
@@ -14,6 +14,15 @@ function options(el, rows, empty) {
   el.replaceChildren(...rows.map(([value,label]) => new Option(label,value)));
   if (!rows.length) el.add(new Option(empty,''));
   if (rows.some(r => String(r[0]) === old)) el.value = old;
+}
+
+export function supplyOptions() {
+  const loads = [['/infantry','Infantry supplies'], ['/cram','C-RAM ammunition']];
+  for (const [a,label] of Object.entries(store)) loads.push(['/'+a,label]);
+  for (const [cal,spec] of Object.entries(ART)) if (cal !== 'cram') {
+    for (const ammo of ['he','smoke']) loads.push([cal+'/'+ammo,spec.cal + ' ' + ammo.toUpperCase()]);
+  }
+  return loads;
 }
 
 export function planner({server,team,map,terrain,R,send,canvas}) {
@@ -105,12 +114,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     command({action:'post', ...draft, floor:+$('postFloor').value});
     selectTool('post');
   };
-  const loads = [['/infantry','Infantry supplies'], ['/cram','C-RAM ammunition']];
-  for (const [a,label] of Object.entries(store)) loads.push(['/'+a,label]);
-  for (const [cal,spec] of Object.entries(ART)) if (cal !== 'cram') {
-    for (const ammo of ['he','smoke']) loads.push([cal+'/'+ammo,spec.cal + ' ' + ammo.toUpperCase()]);
-  }
-  options($('stockList'),loads);
+  options($('stockList'),supplyOptions());
   $('tripType').onchange = update;
   $('dispatch').onclick = () => {
     const [cal,ammo] = $('stockList').value.split('/'), [source,crate] = $('crateList').value.split('/').map(Number);
