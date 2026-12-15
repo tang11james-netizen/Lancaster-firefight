@@ -1,6 +1,7 @@
 // Authoritative game simulation. No DOM, no rendering: the same module can run in a
 // Node/WebSocket server later. All game state is plain JSON (serialisable snapshot);
 // players change it only by sending commands through applyCommand().
+import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, ATTACKER_BASE } from './invasion.js';
 import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
 import { luneCrossings } from './bridges.js';
 import { T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable } from './terrain.js';
@@ -102,14 +103,14 @@ const GUN_NOISE = { still: 30, sneak: 90, normal: 180, hurry: 300 };
 export const isGun = u => u && u.kind === 'gun';
 export const isVehicle = u => u && (u.kind === 'tank' || u.kind === 'gun' || u.kind === 'truck');
 // --- Sides and supply ---
-// Each side has a role and a supply base. The defenders' base is on the north bank of the Lune (Skerton), the
-// attackers' at Lancaster University; attacking vehicles come in on any road across the south edge of the map.
+// Each side has a role and a supply base: the defenders' at Lancaster University, the attackers' in Morecambe (Dec 15).
 // A base has unlimited ammunition (and construction supplies, for later). Supply trucks drive there, load a pallet
 // of 105 mm HE or smoke shells, drive back and set it down as a crate within SUPPLY.dropRange of a gun; the gun
 // crew carry shells from the crate to the gun (SUPPLY.carry per trip), keeping at most SUPPLY.standby of each kind ready.
 // A truck that is shot up (ambushed) is lost with its load.
-// Yusuf (Dec 14): the defenders' base is near the north end of the map, by a main road: the A6 (Lancaster Road) at Slyne.
-export const BASES = { defender: { lat: 54.0812, lon: -2.7999, far: true, name: 'Defender supply base (A6, north end)' }, attacker: { lat: 54.0095, lon: -2.7870, name: 'Lancaster University supply base' } };
+// Yusuf (Dec 15, Invasion): the attackers' base is in Morecambe (the area he drew in red, west edge of the map), the
+// defenders' at Lancaster University (south edge). Before that (Dec 14) the defenders' base was on the A6 at Slyne.
+export const BASES = { defender: { lat: 54.0095, lon: -2.7870, name: 'Defender supply base (Lancaster University)' }, attacker: { lat: ATTACKER_BASE.lat, lon: ATTACKER_BASE.lon, name: 'Attacker supply base (Morecambe)' } };
 // The M1083 MTV (Medium Tactical Vehicle) cargo truck: shell pallets for the guns, and up to `seats` soldiers (two rifle
 // squads, my pick) who climb in and get out where it stops.
 export const TRUCK = { name: 'M1083 MTV truck', seats: 18, boardR: 6, len: 7, wid: 2.5, eye: 2.4, hullTurn: 0.8, accel: 2, brake: 4.5, load: 15, unload: 10, pallet: 24, armour: 0.5 };
@@ -144,14 +145,6 @@ function placeBase(map, terrain, proj, def) {
       const d = Math.hypot(px - x, py - y); if (d < bd) { bd = d; best = [px, py]; } }
     if (best) return { x: best[0], y: best[1], r: SUPPLY.baseR, name: def.name }; }
   return null;
-}
-// Where vehicles can come onto the map from the south: the proper roads that cross the bottom edge (one point each).
-function southEntries(map, terrain) {
-  const out = [], row = terrain.h - 2; let run = null;
-  for (let ix = 0; ix < terrain.w; ix++) { let road = false; for (let r = row; r >= row - 2 && !road; r--) road = !!terrain.carRoad[r * terrain.w + ix];
-    if (road && !run) run = [ix, ix]; else if (road) run[1] = ix; else if (run) { out.push(run); run = null; } }
-  if (run) out.push(run);
-  return out.map(([a, b]) => { const ix = Math.round((a + b) / 2); for (let r = row; r >= row - 2; r--) if (terrain.carRoad[r * terrain.w + ix]) return terrain.cellCentre(ix, r); return terrain.cellCentre(ix, row); }).slice(0, 20);
 }
 const smallArmsProof = e => e.kind === 'tank' || e.kind === 'gun' || e.mounted;   // armour, or inside it: rifles can't hurt them, nobody shoots at them (a supply truck is soft-skinned: it can be shot up)
 // Who can see where the shells land (the closest of your men, or the tank, with a clear view of the spot), or null.
@@ -445,8 +438,8 @@ export const squadCentre = (state, sq) => { const m = sq.unitIds.map(id => state
 const NAMES = ['Ash', 'Brook', 'Carr', 'Dale', 'Esk', 'Fell', 'Gill', 'Holm', 'Ings', 'Keld', 'Lund', 'Moss', 'Nab', 'Orme', 'Pike'];
 
 // Lancaster Castle (blue start) and Dalton Square (red defenders): lat/lon so it is map-independent.
-// Two-player games: the attackers start this far north of their university base (metres), so their rear stays on the map.
-export const RED_START = 450;
+// Two-player games: the attackers start this far out from their Morecambe base towards the defenders (metres), so their rear stays on the map.
+export const RED_START = 300;
 export const SCENARIO = {
   blue: { lat: 54.0496, lon: -2.8024, count: 9 },
   red: { lat: 54.0472, lon: -2.7985, count: 6 },
@@ -542,7 +535,7 @@ function forces(state, map, terrain) {
   return { add, man, spawnForce };
 }
 
-export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null, muster = false } = {}) {
+export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null, muster = false, invasion = muster } = {}) {
   const proj = makeProjection(map.bbox);
   const state = { version: 3, time: 0, tick: 0, paused: false, rng: seed, nextId: 1, units: [], squads: [], effects: [], smoke: [], incoming: [], craters: [], crates: [], wire: [], mines: [], wind: 0.25 * Math.sin(seed * 12.9898), log: [], winner: null };   // wind: the way smoke drifts (Lancaster: mostly westerly, so drifting east)
   const deployed = !muster && isDeployed(army) ? cleanDeploy(army) : null, buy = muster ? {} : deployed ? deployTotal(deployed) : cleanArmy(army || scenario.army || DEFAULT_ARMY); state.army = buy; if (deployed) state.deploy = deployed;
@@ -558,9 +551,9 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
       const r = spawnForce('blue', a, pt.x, pt.y, pt.back, sid); sid = r[2]; if (bx0 == null) [bx0, by0] = r; }
     if (bx0 == null) [bx0, by0] = proj.toXY(scenario.blue.lat, scenario.blue.lon);
   } else [bx0, by0] = spawnForce('blue', buy, ...proj.toXY(scenario.blue.lat, scenario.blue.lon), Math.PI, 1);
-  if (redBuy) {   // --- Red (attackers, a second player): their own bought force, north of Lancaster University, facing north ---
-    const [ux, uy] = proj.toXY(BASES.attacker.lat, BASES.attacker.lon);
-    spawnForce('red', redBuy, ux, uy - RED_START, Math.PI / 2, 201);
+  if (redBuy) {   // --- Red (attackers, a second player): their own bought force, just out from their Morecambe base towards the defenders' ---
+    const [ux, uy] = proj.toXY(BASES.attacker.lat, BASES.attacker.lon), [dx, dy] = proj.toXY(BASES.defender.lat, BASES.defender.lon), dd = Math.hypot(dx - ux, dy - uy) || 1;
+    spawnForce('red', redBuy, ux + (dx - ux) / dd * RED_START, uy + (dy - uy) / dd * RED_START, Math.atan2(uy - dy, ux - dx), 201);
   } else {
     // Red defenders: pairs on the upper floors of buildings near Dalton Square.
     { const [rx, ry] = proj.toXY(scenario.red.lat, scenario.red.lon); const used = new Set();
@@ -577,7 +570,8 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
   }
   // The two sides: who defends and who attacks, and where each one's supply base is.
   { const roles = scenario.sides || { blue: 'defender', red: 'attacker' }; state.sides = {};
-    for (const [team, role] of Object.entries(roles)) { const base = placeBase(map, terrain, proj, BASES[role]); state.sides[team] = { role, base, entries: role === 'attacker' ? southEntries(map, terrain) : [] }; } }
+    for (const [team, role] of Object.entries(roles)) { const base = placeBase(map, terrain, proj, BASES[role]); state.sides[team] = { role, base, entries: [] }; } }   // (the attackers no longer come in from the south edge: their base is in Morecambe)
+  if (invasion) setupInvasion(state, map, () => rng(state));
   if (!redBuy) for (const u of state.units) if (u.team === 'red') { let sq = state.squads.find(q => q.id === u.squad); if (!sq) state.squads.push(sq = { id: u.squad, team: 'red', name: `Enemy pair ${u.squad - 100}`, unitIds: [], formation: 'column', facing: Math.PI, spacing: SPACING, teams: [] }); sq.unitIds.push(u.id); }
   return state;
 }
@@ -599,6 +593,7 @@ function applyMuster(state, ctx, cmd) {
     if (!Number.isFinite(cmd.x) || !Number.isFinite(cmd.y)) return;
     if (m.posts.length >= RALLY.max) { say(`All ${RALLY.max} rally posts are placed`); return; }
     const sp = nearestVehicleSpot(terrain, cmd.x, cmd.y, RALLY.snap, true); if (!sp) { say('A rally post has to be on a road'); return; }
+    if (inNoEntry(state, ctx, sp[0], sp[1])) { say('Not in the defenders\' no-entry zone'); return; }
     if (musterPoints(state).some(q => Math.hypot(q.x - sp[0], q.y - sp[1]) < RALLY.apart)) { say('Too close to another rally post'); return; }
     let n = 1; while (m.posts.some(q => q.n === n)) n++;
     m.posts.push({ id: 'post-' + m.next++, n, name: `Rally post ${n}`, x: sp[0], y: sp[1] }); m.posts.sort((a, b) => a.n - b.n);
@@ -610,7 +605,9 @@ function applyMuster(state, ctx, cmd) {
   m.bought = m.bought || {};
   if ((m.bought[c.id] || 0) >= MAX_EACH) { say(`No more than ${MAX_EACH} of each`); return; }
   if (c.cost > BUDGET - m.spent + 1e-9) { say(`Not enough money left for a ${c.name}`); return; }
-  const base = musterPoints(state).find(q => q.base), rear = pt.base || !base || Math.hypot(base.x - pt.x, base.y - pt.y) < 150 ? [pt.x, pt.y - 2000] : [base.x, base.y];   // the map's north is the defenders' rear
+  const base = musterPoints(state).find(q => q.base), foe = Object.entries(state.sides || {}).find(([t]) => t !== m.team), fb = foe && foe[1].base;
+  const away = base && fb ? (() => { const d = Math.hypot(base.x - fb.x, base.y - fb.y) || 1; return [pt.x + (base.x - fb.x) / d * 2000, pt.y + (base.y - fb.y) / d * 2000]; })() : [pt.x, pt.y + 2000];
+  const rear = pt.base || !base || Math.hypot(base.x - pt.x, base.y - pt.y) < 150 ? away : [base.x, base.y];   // the defenders' rear: back towards their base (at the base: away from the enemy's)
   const col = roadChain(terrain, pt.x, pt.y, rear[0], rear[1]);
   const sid = Math.max(0, ...state.squads.filter(q => q.team === m.team && q.id < 100).map(q => q.id)) + 1, firstSq = state.squads.length;
   forces(state, map, terrain).spawnForce(m.team, { [c.id]: 1 }, pt.x, pt.y, col.heading(0) + Math.PI, sid);
@@ -1094,6 +1091,7 @@ export function step(state, ctx, dt = TICK) {
   if (state.paused || state.winner) return;
   const { map, terrain } = ctx;
   state.time += dt; state.tick++;
+  const ne = noEntryBefore(state, ctx);   // Invasion: defenders are kept out of the no-entry zone
   for (const u of state.units) {
     if (!u.alive) continue;
     if (u.kind === 'tank') { u.sup = 0; u.morale = 100; u.broken = false; tankMove(state, ctx, u, dt); continue; }   // armour: rifle fire does not pin a tank crew
@@ -1205,6 +1203,8 @@ export function step(state, ctx, dt = TICK) {
   for (const e of state.effects) e.ttl -= dt;
   state.effects = state.effects.filter(e => e.ttl > 0);
   if (state.smoke && state.smoke.length && state.tick % 20 === 0) state.smoke = state.smoke.filter(c => state.time < c.t0 || smokeDensity(c, state.time) > 0);
+  noEntryAfter(state, ctx, ne);
+  invasionStep(state, dt); if (state.winner) return;
   const teams = new Set(state.units.filter(u => u.alive).map(u => u.team));
   const waiting = state.muster && !state.units.some(u => u.team === state.muster.team);   // the defender has not bought anything yet
   if (teams.size === 1 && !waiting) state.winner = [...teams][0];

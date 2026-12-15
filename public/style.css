@@ -145,3 +145,13 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 .folded .fold-btn { margin: 0; }
 #help.folded, #touchHelp.folded { padding: 4px; }
 @media (pointer: coarse) { .fold-btn { font-size: 15px; padding: 8px 12px; } }
+/* Invasion: the clock and the objectives (top centre) */
+#invasion { position: fixed; top: 52px; left: 396px; z-index: 6; background: rgba(250,248,240,.94); border: 1px solid #8a8470; border-radius: 6px; padding: 5px 10px; font-size: 13px; max-width: min(560px, calc(100vw - 420px)); text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+#invasion[hidden] { display: none; }
+#invasion .clock { font-weight: 700; font-variant-numeric: tabular-nums; }
+#invasion .clock.low { color: #a3301f; }
+#invasion .objs { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
+#invasion .objs button { font: inherit; font-size: 12px; padding: 3px 7px; border-radius: 10px; border: 1px solid #8a8470; background: #fff; cursor: pointer; }
+#invasion .objs button.now { background: #e6a000; border-color: #b07a00; color: #fff; font-weight: 700; }
+#invasion .objs button.taken { background: #c0392b; border-color: #8e2a20; color: #fff; text-decoration: line-through; }
+@media (pointer: coarse) { #invasion { font-size: 14px; } #invasion .objs button { font-size: 13px; padding: 6px 9px; } }

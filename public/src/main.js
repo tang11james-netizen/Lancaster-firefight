@@ -49,7 +49,7 @@ function chooseArmy(team = 'blue', points = []) {
         <span class="qty"><button data-d="-1" aria-label="fewer">−</button><span>0</span><button data-d="1" aria-label="more">+</button></span>
         <small>${c.men} ${c.men === 1 ? 'man' : 'men'}. ${c.desc} <em class="all"></em></small></div>`).join('')).join('')}</div>
       <footer><button class="go" id="shopGo">Deploy and start</button><button id="shopQuick">Quick start (1 squad, 1 tank, 2 guns, 2 trucks${deploy ? ', at the base' : ''})</button><button id="shopClear">Clear</button>
-      <span class="note">${attacker ? 'Your troops start north of Lancaster University, vehicles on the roads behind them; your supply base is at the university.' : deploy ? 'Pick a start point above, then buy what starts there. At a bridge they start just south of it, facing south; your supply base is north of the river.' : 'Your troops start near Lancaster Castle; your supply base is north of the river.'} Up to ${MAX_EACH} of each in all. Your last force is remembered.</span></footer></div>`;
+      <span class="note">${attacker ? 'Invasion: your troops start just outside your supply base in Morecambe, vehicles on the roads behind them. Take objectives 1 to 5 in order (picked at random from the marked sites) before the clock runs out: an objective falls when no defenders are left in it.' : deploy ? 'Pick a start point above, then buy what starts there. At a bridge they start just south of it, facing south; your supply base is at Lancaster University.' : 'Your troops start near Lancaster Castle; your supply base is at Lancaster University.'} Up to ${MAX_EACH} of each in all. Your last force is remembered.</span></footer></div>`;
     const here = () => deploy ? (army[at] || {}) : army;
     const refresh = () => { const spent = cost(), left = BUDGET - spent, tot = total();
       $('shopSpent').textContent = money(spent); $('shopLeft').textContent = money(left); $('shopBar').style.width = Math.min(100, spent / BUDGET * 100) + '%';
@@ -172,7 +172,8 @@ async function start() {
   R.resize(); addEventListener('resize', R.resize); window.game.renderer = R;
   const blue = server.state.units.filter(u => u.team === TEAM), myBase = server.state.sides && server.state.sides[TEAM] && server.state.sides[TEAM].base;
   if (blue.length) { R.cam.x = blue.reduce((s, u) => s + u.x, 0) / blue.length + 60; R.cam.y = blue.reduce((s, u) => s + u.y, 0) / blue.length + 20; R.cam.zoom = 2.2; }
-  else if (myBase) { R.cam.x = myBase.x; R.cam.y = myBase.y + 400; R.cam.zoom = 0.45; }   // the defender starts with only the supply base: show it and the roads south of it
+  else if (myBase) { const foe = Object.entries(server.state.sides || {}).find(([t]) => t !== TEAM), fb = foe && foe[1].base, d = fb ? Math.hypot(fb.x - myBase.x, fb.y - myBase.y) || 1 : 1;
+    R.cam.x = myBase.x + (fb ? (fb.x - myBase.x) / d * 400 : 0); R.cam.y = myBase.y + (fb ? (fb.y - myBase.y) / d * 400 : -400); R.cam.zoom = 0.45; }   // the defender starts with only the supply base: show it and the roads towards the enemy
 
   const selected = new Set(); const seenDead = new Set();
   let contours = !!map.dem;   // contour lines + light hill shading on by default
@@ -630,6 +631,19 @@ async function start() {
     server.speed = +b.dataset.speed; document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', x === b));
   });
 
+  // Invasion card: time left, the objective being fought for, and a chip per objective (tap one to look at it).
+  let invKey = '';
+  function updateInvasion(st) {
+    const V = st.invasion, I = st.inv, el = $('invasion'); if (!V || !I) { el.hidden = true; return; }
+    const left = Math.max(0, V.limit - st.time), mm = Math.floor(left / 60), ss = Math.floor(left % 60), o = V.objectives[I.cur], att = TEAM !== 'blue';
+    const line = o ? `Objective ${o.n} of ${V.objectives.length}: <b>${esc(o.name)}</b> <small>(${esc(o.compound)})</small>` + (I.def ? ` · defenders in it: ${I.def}` : '') + (I.hold > 0 ? ` · <b>${att ? 'taking it' : 'being taken'}: ${Math.ceil(V.hold - I.hold)} s</b>` : '')
+      : 'All five objectives taken';
+    const key = `${I.cur}|${mm}:${ss}|${line}`; if (key === invKey && !el.hidden) return; invKey = key; el.hidden = false;
+    el.innerHTML = `<div><b>Invasion</b> · <span class="clock${left < 300 ? ' low' : ''}">${mm}:${String(ss).padStart(2, '0')}</span> left · ${line}</div>
+      <div class="objs">${V.objectives.map((q, k) => `<button data-obj="${k}" class="${k < I.cur ? 'taken' : k === I.cur ? 'now' : ''}" title="${esc(q.compound)}">${q.n} ${esc(q.name)}</button>`).join('')}</div>`;
+    el.querySelectorAll('[data-obj]').forEach(b => b.onclick = e => { e.stopPropagation(); const q = V.objectives[+b.dataset.obj]; let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity; for (const [x, y] of q.poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      R.cam.zoom = Math.max(0.3, Math.min(2.5, (innerHeight * 0.45) / Math.max(40, y1 - y0), (innerWidth * 0.6) / Math.max(40, x1 - x0))); R.cam.x = (x0 + x1) / 2; R.cam.y = (y0 + y1) / 2 - 50 / R.cam.zoom; });   // fit it, a little below the middle so its name shows
+  }
   function updatePanel() {
     const st = server.state; syncSel(); const sel = st.units.filter(u => selected.has(u.id));
     const ks = selKeys(), gs = ks.map(k => groupOf(st, k));
@@ -717,12 +731,12 @@ async function start() {
       drawLine: drawLine && drawLine.length ? { pts: drawLine, what: focusPlace, bad: drawLine.length > 1 && !lineOk(terrain, drawLine), len: lineLength(drawLine) } : null,
       jobs: mySquads().flatMap(sq => [sq, ...(sq.teams || [])]).filter(g => g.job).map(g => g.job) });
     playEffects(st);
-    if ((panelT -= dt) <= 0) { updatePanel(); M.update(); panelT = 0.2; }
+    if ((panelT -= dt) <= 0) { updatePanel(); M.update(); updateInvasion(st); panelT = 0.2; }
     const m = Math.floor(st.time / 60), s = Math.floor(st.time % 60);
     $('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
     $('pauseBtn').textContent = st.paused ? 'Resume (Space)' : 'Pause (Space)';
     document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', +x.dataset.speed === server.speed));
-    $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory: area cleared' : 'Defeat') : st.paused ? (M.view().rally && !mine().length ? 'PAUSED: place rally posts and buy your force, then press Space' : 'PAUSED: give orders, then press Space') : `Enemies spotted: ${liveVisible.size}`;
+    $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory' : 'Defeat') + (st.winReason ? `: ${st.winReason}` : st.winner === TEAM ? ': area cleared' : '') : st.paused ? (M.view().rally && !mine().length ? 'PAUSED: place rally posts and buy your force, then press Space' : 'PAUSED: give orders, then press Space') : `Enemies spotted: ${liveVisible.size}`;
     if (st.log.length !== lastLog) { lastLog = st.log.length; $('log').innerHTML = st.log.slice(-5).map(l => `${Math.floor(l.t / 60)}:${String(Math.floor(l.t % 60)).padStart(2, '0')} ${l.msg}`).join('<br>'); }
     requestAnimationFrame(frame);
   }

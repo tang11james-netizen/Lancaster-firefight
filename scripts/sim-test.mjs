@@ -672,8 +672,8 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const { SUPPLY, TRUCK, groupOf, gunSpot, shellImpact } = await import('../public/src/sim/game.js');
   const st = createGame(map, terrain, { seed: 9 }); st.paused = false; for (const u of st.units) if (u.team === 'red') { u.x = u.y = -1e6; u.building = null; u.ammo = 0; }
   assert(st.sides.blue.role === 'defender' && st.sides.blue.base && st.sides.red.role === 'attacker' && st.sides.red.base, 'each side has a role and a supply base');
-  assert(st.sides.red.entries.length >= 1, 'attackers have entry roads on the south edge'); assert(st.sides.blue.base.y < st.sides.red.base.y, 'the defenders\' base is north of the attackers\'');
-  console.log('sides: defender base at (%d, %d), attacker base at (%d, %d), %d southern entry roads', st.sides.blue.base.x, st.sides.blue.base.y, st.sides.red.base.x, st.sides.red.base.y, st.sides.red.entries.length);
+  assert(st.sides.blue.base.y > st.sides.red.base.y && st.sides.blue.base.x > st.sides.red.base.x, 'the defenders\' base (Lancaster University) is south-east of the attackers\' (Morecambe)');
+  console.log('sides: defender base at (%d, %d), attacker base at (%d, %d)', st.sides.blue.base.x, st.sides.blue.base.y, st.sides.red.base.x, st.sides.red.base.y);
   const trucks = st.units.filter(u => u.kind === 'truck'); assert.equal(trucks.length, 2, 'a supply truck per gun'); assert(groupOf(st, '5').kind === 'truck');
   const [t1] = trucks, gun = st.units.find(u => u.kind === 'gun'); assert(t1.load && t1.load.n === TRUCK.pallet && t1.load.ammo === 'he', 'starts with a pallet of HE');
   for (let i = 0; i < 20 * 30; i++) step(st, ctx); assert.equal(gun.deploy, 'ready');
@@ -909,5 +909,42 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const rule = B.bridgeVehicleRule(m2); assert.equal(rule.road({ id: 'tr', kind: 'tertiary', width: 2 }), true); assert.equal(rule.road({ id: 'tc', kind: 'cycleway', width: 2.2, foot: true }), false);
   const info = B.bridgeAt(m2, 0, ry); assert(info && info.infantryOnly && info.crosses === 'River Lune', 'tapping the cycle bridge');
   console.log(`rally posts: ${sq.map(q => q.name).join(', ')} at the post; $${st.muster.spent}M spent; bridge card: ${info.name}, ${info.takes}`);
+}
+// Invasion (Dec 15): five objectives picked from the candidates, taken in order when no defenders are left in them;
+// the clock runs out -> the defenders win; defenders can't walk into the no-entry zone.
+{
+  const IV = await import('../public/src/sim/invasion.js');
+  const st = createGame(map, terrain, { seed: 11, muster: true }), V = st.invasion;
+  assert(V && V.objectives.length === 5, 'five objectives'); V.objectives.forEach((o, k) => { assert.equal(o.n, k + 1); assert(o.pick >= 0 && o.pick < IV.CANDIDATES[k].length && o.name && o.compound && o.poly.length >= 3); });
+  const picks = new Set(); for (let s = 1; s <= 40; s++) picks.add(createGame(map, terrain, { seed: s, muster: true }).invasion.objectives[0].pick); assert(picks.size >= 4, 'objective 1 is picked at random');
+  assert.equal(createGame(map, terrain, { seed: 3 }).invasion, undefined, 'only in the Invasion games (muster), not the old tests');
+  st.paused = false; const send = c => applyCommand(st, ctx, { team: 'blue', ...c });
+  const roads = map.roads.filter(r => !r.bridge && !r.foot && !r.area && r.width >= 4), spot = roads[0].line[Math.floor(roads[0].line.length / 2)];
+  send({ type: 'rallyPost', x: spot[0], y: spot[1] }); send({ type: 'buy', at: st.muster.posts[0].id, item: 'rifle' });
+  const men = st.units.filter(u => u.team === 'blue' && u.alive); assert.equal(men.length, 9);
+  for (const u of st.units) if (u.team === 'red') { u.x = u.y = -1e6; u.ammo = 0; }
+  const red = st.units.find(u => u.team === 'red'), d0 = men[0], sq = (x, y, r) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
+  // objective 1 around the first defender (the others well away from it)
+  V.objectives[0].poly = sq(d0.x, d0.y, 30); for (const u of men.slice(1)) { u.x = d0.x + 400; u.y = d0.y; }
+  red.x = d0.x + 10; red.y = d0.y; red.building = null; for (const u of men) { u.ammo = 0; u.grenades = 0; }
+  for (let i = 0; i < 20 * 15; i++) step(st, ctx);
+assert.equal(st.inv.cur, 0, 'not taken while a defender is in it'); assert.equal(st.inv.def, 1); assert.equal(st.inv.att, 1);
+  d0.alive = false; d0.hp = 0; for (let i = 0; i < 20 * 5; i++) step(st, ctx); assert.equal(st.inv.cur, 0, 'taken only after holding it');
+  for (let i = 0; i < 20 * 6; i++) step(st, ctx); assert.equal(st.inv.cur, 1, 'taken: no defenders left'); assert.equal(st.inv.taken.length, 1);
+  assert(st.log.some(l => /Objective 1/.test(l.msg)));
+  // no-entry zone: a square just east of a defender; he is sent through it and stops at its edge
+  const w = men[1]; for (const u of men.slice(2)) { u.alive = false; } const L = roads[0].line, at = t => [L[0][0] + (L[1][0] - L[0][0]) * t, L[0][1] + (L[1][1] - L[0][1]) * t];
+  [w.x, w.y] = at(0.3); w.building = null; w.path = []; w.order = null;
+  const goal = at(0.6), path = findPath(terrain, w.x, w.y, goal[0], goal[1], []); assert(path, 'a walk along the road');
+  const mid = at(0.45); V.noEntry = [sq(mid[0], mid[1], 12)]; delete ctx._noEntry;
+  applyCommand(st, ctx, { team: 'blue', type: 'move', unitIds: [w.id], x: goal[0], y: goal[1] }); assert(w.order, 'he sets off');
+  for (let i = 0; i < 20 * 120; i++) { const px = w.x, py = w.y; step(st, ctx); assert(!IV.pointInPoly(w.x, w.y, V.noEntry[0]), 'never inside the no-entry zone'); }
+  assert(st.log.some(l => /no-entry/.test(l.msg)), 'he was stopped at its edge');
+  send({ type: 'rallyPost', x: mid[0], y: mid[1] }); assert.equal(st.muster.posts.length, 1, 'no rally post in the zone');
+  delete ctx._noEntry;
+  // the clock
+  st.time = V.limit - 0.01; step(st, ctx); assert.equal(st.winner, 'blue', 'time up: the defenders win'); assert(/time/.test(st.winReason));
+  JSON.parse(JSON.stringify(st));
+  console.log('invasion: objectives ' + V.objectives.map(o => `${o.n} ${o.name} (${o.pick + 1}/${o.of})`).join(', '));
 }
 console.log('ALL OK');
