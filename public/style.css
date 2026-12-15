@@ -161,3 +161,6 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #objectiveDetails { margin-top: 4px; }
 @media (pointer: coarse) { #toggleObjectives { min-height: 44px; } }
 @media (max-width: 680px) { #invasion { left: auto; right: 6px; max-width: calc(100vw - 36px); } }
+#refillType { font: inherit; max-width: 100%; padding: 5px; border-radius: 4px; color: #26303a; background: white; }
+#supplyState { display: block; margin-top: 5px; }
+@media (pointer: coarse) { #supplyCtl > button, #refillType { min-height: 42px; margin: 2px 0; } }

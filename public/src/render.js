@@ -1,3 +1,4 @@
+import { gridRef } from './grid.js';
 // Top-down canvas renderer. Reads game state, never changes it.
 import { centroid, isPinned, gunSpot, GUN } from './sim/game.js';
 import { contourSegments } from './sim/dem.js';
@@ -345,6 +346,17 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.stroke(); };
     ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(25,35,50,.16)'; lines(false);
     ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(25,35,50,.38)'; lines(true);
+    // Label the local cells directly. At low zoom label only the larger divisions.
+    const step = [100, 200, 500, 1000, 2000].find(m => m % minor === 0 && m * z >= 145) || 2000;
+    ctx.font = '600 11px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.strokeStyle = 'rgba(255,254,238,.8)'; ctx.lineWidth = 3; ctx.fillStyle = 'rgba(35,54,65,.85)';
+    for (let e = Math.ceil((x0 - B.minX) / step) * step; B.minX + e < x1; e += step) {
+      for (let n = Math.ceil((B.maxY - y1) / step) * step; B.maxY - n > y0; n += step) {
+        const x = B.minX + e, y = B.maxY - n, [sx, sy] = worldToScreen(x, y);
+        const ref = gridRef(map, x + 1, y - 1);
+        ctx.strokeText(ref, sx + 5, sy - 4); ctx.fillText(ref, sx + 5, sy - 4);
+      }
+    }
     // Grid numbers along the left and bottom of the screen: km east and north of the map's south-west corner.
     const fmt = m => minor >= 1000 ? String(Math.round(m / 1000)).padStart(2, '0') : (m / 1000).toFixed(minor % 100 === 0 ? 1 : minor % 50 === 0 ? 2 : 3) + (Math.abs(m % 1000) < 1e-6 ? ' km' : '');
     ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'middle';
@@ -388,7 +400,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     if (view.grid) drawGrid();
     // Shots.
     for (const e of state.effects) {
-      if (e.kind === 'toss') continue;   // drawn with the smoke, further down
+      if (e.kind === 'toss' || e.kind === 'crew') continue;   // drawn with the smoke, further down
       if (e.kind === 'cannon') { const t = 1 - e.ttl / 0.3; ctx.fillStyle = `rgba(255,230,140,${0.9 * (1 - t)})`; ctx.beginPath(); ctx.arc(e.ax, e.ay, 1.5 + t * 3, 0, 7); ctx.fill();   // muzzle flash and the round's track
         ctx.strokeStyle = `rgba(255,220,120,${0.8 * (1 - t)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); continue; }
       if (e.kind === 'blast') { if (e.ttl > e.show) continue; const t = 1 - e.ttl / e.show, sc = e.scale || (e.big ? 2 : 1), r = (1.5 + t * 6) * sc;   // grenade burst (a tank round: twice the size, a 105 mm shell: three times)
@@ -421,7 +433,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (f.c) { ctx.lineWidth = 1.2 * k; ctx.beginPath(); ctx.moveTo(f.c[0], f.c[1]); ctx.lineTo(f.x, f.y); ctx.stroke(); }
       ctx.setLineDash([]);
       ctx.fillStyle = `rgba(${col},1)`; ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(f.mode === 'supply' ? (f.bad ? (f.ammo === 'wire' || f.ammo === 'mines' ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `FIRE MISSION · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
+      ctx.fillText(f.mode === 'supply' ? (f.bad ? (f.ammo === 'wire' || f.ammo === 'mines' ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
       if (f.mode === 'fire' && !f.bad) { ctx.font = `bold ${10 * k}px system-ui`; ctx.fillText(!f.spotter ? 'NO SPOTTER' : f.corrected ? `OBSERVED: ${f.spotter}` : 'WATCHED · awaiting first impact', f.x, f.y - 14 * k);
         if (f.danger) ctx.fillText('DANGER CLOSE: own troops near', f.x, f.y + 14 * k); } }
     // The tank's route: a line of dots (drag one to bend the route), bigger dots for the player's own route points; red if impossible.
@@ -464,6 +476,49 @@ export function makeRenderer(canvas, map, assets = {}) {
     // Under cover: a unit on the ground under a bridge deck, or under trees, is drawn first and the deck or the
     // canopy is drawn again over it (see-through), so it is plain to see that it is underneath; then everyone else.
     const shown = state.units.filter(u => !u.mounted && (u.team === team || visible.has(u.id) || (seenDead && seenDead.has(u.id))));
+    const poses = new Map(), gestures = [];
+    if (cam.zoom >= 3) for (const gun of shown) {
+      if (gun.wpn !== 'l118' || !gun.alive || gun.deploy !== 'ready') continue;
+      const m = gun.mission, flash = state.time - gun.lastShot;
+      if (flash >= 0.45 && (!m?.laid || m.cd > 5 || m.waiting || m.noCrew)) continue;
+      const crew = shown.filter(c => c.vehicle === gun.id && c.atGun && c.alive && !c.broken && c.sup < 65);
+      if (crew.length < 3) continue;
+      const [caller, loader, passer] = crew;
+      const cd = flash < 0.45 ? -flash : m.cd;
+      const phase = (start, end) => Math.min(1, Math.max(0, (start - cd) / (start - end)));
+      const reach = (c, to, t) => {
+        const a = Math.atan2(to.y - c.y, to.x - c.x);
+        const length = t * Math.min(1.35, Math.hypot(to.x - c.x, to.y - c.y) * 0.36);
+        const pose = { ...c, x: c.x + length * Math.cos(a), y: c.y + length * Math.sin(a), facing: a };
+        poses.set(c.id, pose);
+        return pose;
+      };
+      const pass = phase(5, 3), load = phase(3, 1.65), fire = phase(1.1, 0);
+      const a = reach(passer, loader, Math.sin(pass * Math.PI));
+      const b = reach(loader, gun, Math.sin(load * Math.PI));
+      const c = reach(caller, gun, Math.sin(fire * Math.PI * .7) * (1 - phase(0, -.45)));
+      gestures.push(() => {
+        ctx.save(); ctx.lineCap = 'round';
+        if (cd > 1.65) {
+          const from = cd > 3 ? a : b, to = cd > 3 ? b : gun, t = cd > 3 ? pass : load;
+          const x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t - .55 * Math.sin(t * Math.PI);
+          ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x));
+          ctx.strokeStyle = '#392b17'; ctx.lineWidth = .78; ctx.beginPath(); ctx.moveTo(-.55, 0); ctx.lineTo(.55, 0); ctx.stroke();
+          ctx.strokeStyle = '#ffcd60'; ctx.lineWidth = .48; ctx.stroke(); ctx.restore();
+        }
+        const actor = cd > 3 ? a : cd > 1.1 ? b : c;
+        const label = cd > 3 ? 'PASS' : cd > 1.1 ? 'LOAD' : 'FIRE!';
+        if (actor === c) {
+          ctx.strokeStyle = '#ffcf54'; ctx.lineWidth = .35; ctx.beginPath(); ctx.moveTo(c.x, c.y);
+          ctx.lineTo(c.x + Math.cos(c.facing - fire) * 1.9, c.y + Math.sin(c.facing - fire) * 1.9); ctx.stroke();
+        }
+        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.font = `bold ${11 / cam.zoom}px system-ui`;
+        ctx.strokeStyle = '#23291e'; ctx.lineWidth = 3 / cam.zoom; ctx.fillStyle = '#ffe9a4';
+        const y = actor.y - r - 3 / cam.zoom;
+        ctx.strokeText(label, actor.x, y); ctx.fillText(label, actor.x, y);
+        ctx.restore();
+      });
+    }
     const unitR = u => u.kind === 'tank' ? TANK_LEN * 0.6 : u.kind === 'truck' || u.kind === 'gun' ? 5 : r;
     const cover = new Map();
     for (const u of shown) { if (u.layer || (u.building != null)) continue;
@@ -483,7 +538,9 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.setLineDash([]);
     }
     for (const u of over) drawUnit(u);
+    for (const drawGesture of gestures) drawGesture();
     function drawUnit(u) {
+      u = poses.get(u.id) || u;
       const sel = selected.has(u.id);
       if (u.kind === 'tank') { drawTank(u, sel); return; }
       if (u.kind === 'gun') { drawGun(u, sel); return; }
@@ -613,8 +670,18 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.fillStyle = '#2f3a40'; ctx.fillRect(L / 2 - 1.0, -W / 2 + 0.2, 0.3, W - 0.4);          // windscreen
     ctx.fillStyle = '#6e6a4c'; ctx.fillRect(-L / 2, -W / 2, L - 2.4, W);                       // cargo bed
     ctx.strokeStyle = '#55523b'; ctx.lineWidth = 0.08; for (let k = 1; k < 5; k++) { ctx.beginPath(); ctx.moveTo(-L / 2 + k * 0.92, -W / 2); ctx.lineTo(-L / 2 + k * 0.92, W / 2); ctx.stroke(); }
-    if (u.load && u.load.n > 0) crateShape(-L / 2 + 2.3, 0, u.load.ammo, 0);
-    if (riders) { ctx.fillStyle = col; for (let k = 0; k < Math.min(18, riders); k++) { ctx.beginPath(); ctx.arc(-L / 2 + 0.5 + Math.floor(k / 2) * 0.5, (k % 2 ? 0.7 : -0.7), 0.28, 0, 7); ctx.fill(); } }   // heads in the back
+    // Three equal rear bays. The two cab occupants are fixed.
+    for (let i = 0; i < u.loads.length; i++) {
+      ctx.save(); ctx.translate(-L / 2 + .8 + i * 1.5, 0); ctx.scale(.72, .72);
+      crateShape(0, 0, u.loads[i].ammo, Math.PI / 2); ctx.restore();
+    }
+    if (u.alive) {
+      ctx.fillStyle = col;
+      for (const y of [-.55, .55]) { ctx.beginPath(); ctx.arc(1.95, y, .29, 0, 7); ctx.fill(); }
+      for (let k = 0; k < riders; k++) {
+        ctx.beginPath(); ctx.arc(.7 - Math.floor(k / 2) * .49, k % 2 ? .66 : -.66, .22, 0, 7); ctx.fill();
+      }
+    }
     ctx.restore();
     if (!u.alive) { ctx.strokeStyle = '#111'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(u.x - 1.6, u.y - 1.6); ctx.lineTo(u.x + 1.6, u.y + 1.6); ctx.moveTo(u.x + 1.6, u.y - 1.6); ctx.lineTo(u.x - 1.6, u.y + 1.6); ctx.stroke(); }
     else if (u.hp < 100) { const bw = 5, by = u.y - 3.2; ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, 0.5); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, 0.5); }

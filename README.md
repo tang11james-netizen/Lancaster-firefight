@@ -93,11 +93,11 @@ games. The attacker still buys in the shop before the game. Costs are game numbe
 | Rifle | Rifle squad, Bravo = **Javelin anti-tank team** (gunner with 3 missiles out to 2.5 km, one kills a tank) | $6M | 9 |
 | Rifle | Rifle squad, Bravo = **marksman team** (team leader, two snipers with M2010 rifles: very accurate, 900 m, see 450 m ahead; spotter with an M110A1) | $4.5M | 9 |
 | Combat engineer | Engineer squad (A/B teams; fights as infantry for now) | $5M | 9 |
-| Artillery | British L118 105 mm Light Gun | $12M | 6 |
+| Artillery | British L118 105 mm Light Gun | $1.5M | 6 |
 | Artillery | M120 120 mm heavy mortar | $8M | 8 |
 | Artillery | M252 81 mm medium mortar, carried by its section | $5M | 9 |
 | Artillery | M224 60 mm light mortar, carried by its section | $3M | 9 |
-| Logistics | M1083 supply truck (driver) | $2M | 1 |
+| Logistics | M1083 supply truck (driver and cab soldier) | $2M | 2 |
 | Medical | Medic team (3 medics) | $1.5M | 3 |
 | Armour | M1A2 Abrams tank | $20M | 4 |
 
@@ -207,6 +207,10 @@ number inside a building).
   - **L118 missions** show a dashed outline around the target circle. The game widens this area with each
     kilometre and stretches it into an ellipse at longer distances. After the first impact, subsequent
     shots use a smaller area while a friendly soldier can see the target. A new mission resets the bonus.
+  - **Crew activity** is visible at close zoom. Three counters move through pass, load and fire animations.
+    The L118 has a game limit of eight rounds per minute. With sound enabled, zoom in to hear the grid
+    when ordering a mission. Stay near the crew to hear the loading sound and “Fire!” before each shot.
+    The game uses local, synthesized voice clips generated with Flite and a synthesized metallic sound.
   - **Fire mission:** **R** (or **Fire mission** in the panel), pick **3, 6 or 12 rounds**, then click / tap the target
     area and drag out to widen it (a 10-100 m radius). It must be at least **200 m** from the gun (a dashed ring
     shows that; closer turns the marker red, "TOO CLOSE"). The whole map is within range (11.5 km). If your own men are
@@ -222,15 +226,14 @@ number inside a building).
   the attackers but has no attack plan yet). Since Dec 15 (Invasion) the defenders' supply base is at **Lancaster University** and the
   attackers' in **Morecambe** (the nearest proper road to each). A base (dashed ring with a flag) has unlimited
   ammunition (construction supplies come later).
-- **Supply trucks: Truck 1 and Truck 2** (M1083 FMTV cargo trucks, a driver each, parked behind the guns), each starting
-  with a pallet of 24 HE shells on board. Select one and press **Resupply (L)**: a drop-down opens with two drop-downs
-  in it, **Artillery** (HE shell crates, Smoke shell crates) and **Combat engineering** (Barbed wire crates, 300 m;
-  Anti-tank mines, 20). Pick one, then click / tap where the crates should go. Artillery crates must be **within 40 m
-  of one of your guns** (dashed rings; otherwise the
-  marker turns red, "TOO FAR FROM A GUN"). A truck already carrying that kind drives straight there; otherwise it first
-  drives to the supply base, loads a pallet (15 s; any other load is swapped), drives back and sets the crate down
-  (10 s). Moving the truck yourself cancels the run. **A truck that is shot up (rifles can damage it, it is not
-  armoured) or shelled is destroyed with its driver and its load is lost.**
+- **Supply trucks** have a fixed driver and a soldier in the cab. Each crate takes six of the
+  18 rear seats. A truck can carry three crates, two crates with six passengers, one crate with
+  twelve passengers, or eighteen passengers alone. The crew of a towed gun also needs rear space.
+  - **Drop crate** stops the truck and puts the first crate behind it.
+  - **Resupply** drives to base, fills all free crate spaces with the selected supply type, and
+    returns to the starting point with the crates on board. Existing cargo stays on board.
+  - **Deliver to map (L)** takes one crate to the point you choose. If needed, the truck visits
+    base first and can exchange one crate there when full. Moving or stopping cancels the trip.
 - **Combat engineers: barbed wire and anti-tank mines** (Dec 14). Engineer crates can go anywhere a truck can drive.
   Select a combat engineer squad (or one of its teams) **within 30 m of a wire or mine crate** and **Place barbed wire**
   / **Place mines** appear in the panel. Press (touch) where the line starts and draw it on the map (up to 500 m; red
@@ -253,7 +256,7 @@ number inside a building).
 - X stops the selected group. Escape clears the selection.
 - Space pauses, 1×/2×/4× changes speed. WASD / arrows / middle-drag (or right-drag with nothing
   selected) to pan, wheel to zoom.
-- The box at the bottom shows the grid reference (km east and north, matching the map grid) and
+- The box at the bottom shows the local grid reference (two groups of three digits, in 100 m cells east and north from the map origin) and
   the ground height under the mouse.
 - iPad: tap a soldier (or a team pin) to select his section, tap him again for his fire team (or use the panel
   buttons), tap the map to send them. Touch and hold, then drag, to place the formation and turn it. For a focus area

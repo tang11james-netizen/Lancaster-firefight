@@ -39,7 +39,7 @@ const TANK_PACE = { sneak: 0.45, normal: 1, hurry: 1.3 };
 export const isTank = u => u && u.kind === 'tank';
 // Towed sections borrow an idle supply truck only for movement.
 export const GUN = { name: 'L118 105 mm Light Gun', tow: 'M1083 MTV', len: 7, wid: 2.5, gunLen: 6.1, gunWid: 2.0, eye: 2,
-  hullTurn: 0.9, accel: 2.5, brake: 5, emplace: 20, limber: 10, lay: 6, traverse: 0.35, every: 10, minRange: 200, maxRange: 11500,
+  hullTurn: 0.9, accel: 2.5, brake: 5, emplace: 20, limber: 10, lay: 6, traverse: 0.35, every: 7.5, minRange: 200, maxRange: 11500,
   shells: 36, minR: 10, maxR: 100, rounds: [3, 6, 12], crew: 6, need: 4, spot: 600 };
 export const GUN_CREW = [{ role: 'Section Chief', rank: 'SSgt' }, { role: 'Gunner', rank: 'Sgt' }, { role: 'Assistant Gunner', rank: 'Cpl' }, { role: 'Ammunition Team Chief', rank: 'Spc' },
   { role: 'Cannoneer', rank: 'Spc' }, { role: 'Cannoneer', rank: 'Pfc' }];
@@ -68,7 +68,7 @@ export const HE105 = { kill: 6, wound: 18, sup: 45, house: 9 };
 // the weapon, pallet = rounds a supply truck brings, need = men to work it at full speed, flight = time of flight
 // [s at 0 m, m/s]. Rough figures for each weapon (the numbers are game picks, not doctrine).
 export const ART = {
-  l118: { name: 'L118 105 mm Light Gun', short: 'L118 105 mm', cal: '105 mm', towed: true, minRange: 200, maxRange: 11500, every: 10, emplace: 20, limber: 10, lay: 6, traverse: 0.35,
+  l118: { name: 'L118 105 mm Light Gun', short: 'L118 105 mm', cal: '105 mm', towed: true, minRange: 200, maxRange: 11500, every: GUN.every, emplace: 20, limber: 10, lay: 6, traverse: 0.35,
     minR: 10, maxR: 100, blast: { ...HE105, power: 1 }, smoke: 1.7, crater: 1, standby: 10, pallet: 24, need: 4, flight: [2, 320] },
   m120: { name: 'M120 120 mm heavy mortar', short: 'M120 120 mm mortar', cal: '120 mm', towed: true, minRange: 200, maxRange: 7200, every: 8, emplace: 25, limber: 15, lay: 5, traverse: 0.5,
     minR: 10, maxR: 100, blast: { kill: 7, wound: 20, sup: 50, house: 10, power: 1.1 }, smoke: 1.8, crater: 1.1, standby: 10, pallet: 30, need: 4, flight: [8, 220] },
@@ -105,7 +105,7 @@ export const isVehicle = u => u && (u.kind === 'tank' || u.kind === 'gun' || u.k
 export const BASES = { defender: { lat: 54.0095, lon: -2.7870, name: 'Defender supply base (Lancaster University)' }, attacker: { lat: ATTACKER_BASE.lat, lon: ATTACKER_BASE.lon, name: 'Attacker supply base (Morecambe)' } };
 // The M1083 MTV (Medium Tactical Vehicle) cargo truck: shell pallets for the guns, and up to `seats` soldiers (two rifle
 // squads, my pick) who climb in and get out where it stops.
-export const TRUCK = { name: 'M1083 MTV truck', seats: 18, boardR: 6, len: 7, wid: 2.5, eye: 2.4, hullTurn: 0.8, accel: 2, brake: 4.5, load: 15, unload: 10, pallet: 24, armour: 0.5 };
+export const TRUCK = { name: 'M1083 MTV truck', seats: 18, crateSeats: 6, boardR: 6, len: 7, wid: 2.5, eye: 2.4, hullTurn: 0.8, accel: 2, brake: 4.5, load: 15, unload: 10, pallet: 24, armour: 0.5 };
 export const SUPPLY = { dropRange: 40, crateRange: 60, carry: 2, standby: 10, handle: 3, baseR: 35 };
 const TRUCK_PACE = { sneak: 0.45, normal: 1, hurry: 1.3 };
 // --- Combat engineer stores (Yusuf, Dec 14): a supply truck can also fetch crates of barbed wire and anti-tank mines
@@ -219,11 +219,11 @@ export const CATALOGUE = [
   { id: 'rifle_jav', section: 'Rifle section', name: 'Rifle squad, Bravo = Javelin anti-tank team', cost: 6, men: 9, desc: 'Bravo: team leader, Javelin gunner (3 missiles, 2.5 km, kills a tank), assistant gunner, M249.' },
   { id: 'rifle_mk', section: 'Rifle section', name: 'Rifle squad, Bravo = marksman team', cost: 4.5, men: 9, desc: 'Bravo: team leader, two snipers with M2010 rifles (very accurate, see 450 m), spotter with an M110A1.' },
   { id: 'engineer', section: 'Combat engineer section', name: 'Combat engineer squad', cost: 5, men: 9, desc: 'Lays barbed wire and anti-tank mines along a line you draw, from crates a supply truck brings (they must be within 30 m of the crate). Coming next: bridges, tank traps, demolition, anti-personnel mines.' },
-  { id: 'l118', section: 'Artillery section', name: 'L118 105 mm Light Gun', cost: 12, men: 6, desc: 'British Army field gun with six crew. Moving calls an idle logistics truck. A soldier watching the target improves accuracy after the first impact.' },
+  { id: 'l118', section: 'Artillery section', name: 'L118 105 mm Light Gun', cost: 1.5, men: 6, desc: 'British Army field gun with six crew, up to 8 rounds per minute. Moving calls an idle logistics truck. A soldier watching the target improves accuracy after the first impact.' },
   { id: 'm120', section: 'Artillery section', name: 'M120 120 mm heavy mortar', cost: 8, men: 8, desc: 'Eight crew. Moving calls an idle logistics truck. 200 m - 7.2 km, 1 round / 8 s.' },
   { id: 'm252', section: 'Artillery section', name: 'M252 81 mm medium mortar', cost: 5, men: 9, desc: 'Carried on foot by 9 men (incl. forward observer). 80 m - 5.9 km, 1 round / 4 s.' },
   { id: 'm224', section: 'Artillery section', name: 'M224 60 mm light mortar', cost: 3, men: 9, desc: 'Carried on foot by 9 men (incl. forward observer). 70 m - 3.5 km, 1 round / 3 s, small blast.' },
-  { id: 'truck', section: 'Logistics section', name: 'M1083 MTV truck', cost: 2, men: 1, desc: 'Tows a gun and its crew when idle. Driver. Carries up to 18 soldiers (two squads) and lets them out where it stops, and fetches pallets of HE or smoke rounds from the base for your guns and mortars.' },
+  { id: 'truck', section: 'Logistics section', name: 'M1083 MTV truck', cost: 2, men: 2, desc: 'Driver and soldier in the cab. Three crates or 18 soldiers in the back. Each crate uses six seats. Tows a gun and its crew when space permits.' },
   { id: 'medic', section: 'Medical section', name: 'Medic team', cost: 1.5, men: 3, desc: 'Three medics: each goes to wounded men within 40 m and patches them up (to 80 hp).' },
   { id: 'tank', section: 'Armour', name: 'M1A2 Abrams tank', cost: 20, men: 4, desc: 'Crew of 4. Rifles can\'t hurt it; 120 mm gun and coaxial machine gun.' },
 ];
@@ -516,9 +516,12 @@ function forces(state, map, terrain) {
       const near = towed[k] || null, spot = near ? roadSpot(near.x, near.y, [[-35, 0], [-55, 0], [-35, 30], [-35, -30], [-80, 0], [-60, 40]], 12) : roadSpot(c0[0], c0[1], [[-50, 0]], 12); if (!spot) break;
       numbered.truck = (numbered.truck || 0) + 1;
       const cal = (near || allGuns[k % Math.max(1, allGuns.length)] || {}).wpn || 'l118', name = `Truck ${numbered.truck}`;
-      const t = add(team, spot[0], spot[1], { kind: 'truck', name, role: TRUCK.name, fireteam: null, weapon: 'carbine', ammo: 0, grenades: 0, smoke: 0, building: null, morale: 100, speed: 0, facing: face, squad: sid++, load: allGuns.length ? { ammo: 'he', n: ART[cal].pallet, cal } : null, run: null });
+      const t = add(team, spot[0], spot[1], { kind: 'truck', name, role: TRUCK.name, fireteam: null, weapon: 'carbine', ammo: 0, grenades: 0, smoke: 0, building: null, morale: 100, speed: 0, facing: face, squad: sid++, loads: allGuns.length ? [{ ammo: 'he', n: ART[cal].pallet, cal }] : [], run: null });
       const d = add(team, t.x, t.y, { kind: 'crew', name: `Spc ${NAMES[state.nextId % NAMES.length]}`, role: 'Driver', driver: true, tag: 'D', fireteam: null, weapon: 'carbine', ammo: WEAPONS.carbine.rounds, grenades: 0, smoke: 0, building: null, squad: t.squad, vehicle: t.id, mounted: true });
-      vsq('truck', t, [t.id, d.id]);
+      const escort = add(team, t.x, t.y, { kind: 'crew', name: `Pvt ${NAMES[state.nextId % NAMES.length]}`, role: 'Cab soldier',
+        cab: true, tag: 'C', fireteam: null, weapon: 'carbine', ammo: WEAPONS.carbine.rounds, grenades: 0, smoke: 0,
+        building: null, squad: t.squad, vehicle: t.id, mounted: true });
+      vsq('truck', t, [t.id, d.id, escort.id]);
     }
     return [bx0, by0, sid];
   };
@@ -740,6 +743,28 @@ export function applyCommand(state, ctx, cmd) {
     if (!thrown) state.log.push({ t: state.time, msg: men.some(u => Math.hypot(cmd.x - u.x, cmd.y - u.y) <= SMOKE.range) ? 'Smoke: a building is in the way (too high to throw over)' : `Smoke: too far to throw (${SMOKE.range} m)` });
     return;
   }
+  if (cmd.type === 'dropCrate' || cmd.type === 'resupply') {
+    for (const [, g] of groups) {
+      if (g.kind !== 'truck') continue;
+      const v = state.units.find(u => u.id === g.unitIds[0]);
+      if (!v?.alive) continue;
+      if (v.towGun || v.run) { state.log.push({ t: state.time, msg: `${v.name}: already assigned` }); continue; }
+      if (cmd.type === 'dropCrate') {
+        if (!v.loads.length) continue;
+        v.path = []; v.order = null; v.speed = 0;
+        dropCrate(state, v, 0);
+        continue;
+      }
+      const base = state.sides?.[v.team]?.base;
+      if (!base || freeCrates(state, v) < 1) { state.log.push({ t: state.time, msg: `${v.name}: no base or no free crate space` }); continue; }
+      const ammo = ['wire', 'mines', 'smoke'].includes(cmd.ammo) ? cmd.ammo : 'he';
+      const cal = Object.keys(ART).includes(cmd.cal) ? cmd.cal : 'l118';
+      if (driveTo(state, ctx, v, base.x, base.y)) {
+        v.run = { phase: 'toBase', x: v.x, y: v.y, refill: true, ammo, cal };
+      } else state.log.push({ t: state.time, msg: `${v.name}: cannot reach base` });
+    }
+    return;
+  }
   if (cmd.type === 'supply') {
     // A supply run: (to the base to load a pallet if the truck isn't already carrying that kind,) then to the drop point
     // to set the crate down. The drop point must be within SUPPLY.dropRange of one of your guns.
@@ -754,13 +779,15 @@ export function applyCommand(state, ctx, cmd) {
       const cal = near ? near.wpn || 'l118' : null, what = eng ? ENG[ammo].name : cal && `${ART[cal].cal} ${ammo === 'he' ? 'HE' : 'smoke'} rounds`;
       if (!eng && !near) { state.log.push({ t: state.time, msg: `${v.name}: shell crates go within ${SUPPLY.dropRange} m of a gun` }); continue; }
       const drop = nearestVehicleSpot(terrain, cmd.x, cmd.y, 30); if (!drop) { state.log.push({ t: state.time, msg: `${v.name}: can't drive there` }); continue; }
-      const side = state.sides && state.sides[v.team], base = side && side.base, loaded = v.load && v.load.ammo === ammo && (eng || (v.load.cal || 'l118') === cal) && v.load.n > 0;
-      if (!loaded && !base) { state.log.push({ t: state.time, msg: `${v.name}: no supply base` }); continue; }
-      if (!loaded && v.load && v.load.n > 0) state.log.push({ t: state.time, msg: `${v.name}: swapping its ${loadText(v.load)} at the base` });
-      v.run = { ammo, cal, x: drop[0], y: drop[1], phase: loaded ? 'toDrop' : 'toBase', t: 0 };
+      const base = state.sides?.[v.team]?.base;
+      const index = v.loads.findIndex(l => l.ammo === ammo && (eng || l.cal === cal)), loaded = index >= 0;
+      if (!loaded && (!base || seatsTaken(state, v) > TRUCK.seats - TRUCK.crateSeats)) {
+        state.log.push({ t: state.time, msg: `${v.name}: no base or no space for a crate` }); continue;
+      }
+      v.run = { ammo, cal, x: drop[0], y: drop[1], phase: loaded ? 'toDrop' : 'toBase', t: 0, index };
       if (!driveTo(state, ctx, v, ...(loaded ? drop : [base.x, base.y]))) { v.run = null; state.log.push({ t: state.time, msg: `${v.name}: no road there` }); continue; }
       const dest = near ? near.name : 'the drop point';
-      state.log.push({ t: state.time, msg: loaded ? `${v.name}: taking ${loadText(v.load)} to ${dest}` : `${v.name}: driving to the supply base for ${what} (for ${dest})` });
+      state.log.push({ t: state.time, msg: loaded ? `${v.name}: taking ${loadText(v.loads[index])} to ${dest}` : `${v.name}: driving to the supply base for ${what} (for ${dest})` });
     }
     return;
   }
@@ -777,6 +804,7 @@ export function applyCommand(state, ctx, cmd) {
       if (d > A.maxRange) { state.log.push({ t: state.time, msg: `${u.name}: out of range (${(A.maxRange / 1000).toFixed(1)} km)` }); continue; }
       const ammo = cmd.ammo === 'smoke' ? 'smoke' : 'he', rounds = Math.max(1, Math.min(12, Math.round(cmd.rounds) || 6));
       u.mission = { x: cmd.x, y: cmd.y, r: Math.max(A.minR, Math.min(A.maxR, cmd.r || 25)), rounds, left: rounds, cd: 0, laid: false, ammo };
+      if (u.wpn === 'l118') crewCue(state, u, 'grid');
       const have = ammo === 'smoke' ? u.smokeShells || 0 : u.shells;
       state.log.push({ t: state.time, msg: `${u.name}: fire mission, ${rounds} rounds ${ammo === 'smoke' ? 'smoke' : 'HE'}, ${Math.round(d)} m` + (u.deploy === 'ready' ? '' : ` (fires once the ${u.carried || u.wpn === 'm120' ? 'mortar' : 'gun'} is set up)`) + (have < rounds ? ` (${have} ready at the gun)` : '') });
     }
@@ -849,6 +877,7 @@ export function applyCommand(state, ctx, cmd) {
     }
   } else if (cmd.type === 'stop') {
     for (const u of units) {
+      if (u.kind === 'truck') u.run = null;
       if (u.towGun) { const gun = state.units.find(g => g.id === u.towGun); gun.order = null; gun.path = []; }
       u.order = null; u.path = []; u.stairsLeft = 0; u.board = null;
     }
@@ -858,6 +887,8 @@ export function applyCommand(state, ctx, cmd) {
 // --- M1083 MTV trucks carrying soldiers ---
 export const ridersOf = (state, v) => state.units.filter(p => p.alive && p.ride === v.id);
 const seatsTaken = (state, v) => state.units.filter(p => p.alive && (p.ride === v.id || p.board === v.id)).length;
+export const rearSeats = v => TRUCK.seats - v.loads.length * TRUCK.crateSeats;
+const freeCrates = (state, v) => Math.floor((rearSeats(v) - seatsTaken(state, v)) / TRUCK.crateSeats);
 // cmd { type: 'board', groups: [squad or team keys], truck: unit id }: the men walk to the truck and climb in when it is
 // standing still. A group that would not fit stays where it is.
 function boardTruck(state, ctx, cmd, groups) {
@@ -867,7 +898,8 @@ function boardTruck(state, ctx, cmd, groups) {
     if (isVehicle(g) || g.kind === 'mortar') { state.log.push({ t: state.time, msg: `${g.name}: can't ride in a truck` }); continue; }
     const men = g.unitIds.map(id => state.units.find(u => u.id === id)).filter(u => u && u.alive && !u.broken && !u.kind && !u.ride);
     if (!men.length) continue;
-    if (seatsTaken(state, v) + men.filter(u => u.board !== v.id).length > TRUCK.seats) { state.log.push({ t: state.time, msg: `${v.name}: no room for ${g.name} (${TRUCK.seats} seats)` }); continue; }
+    const seats = v.run ? 0 : rearSeats(v);
+    if (v.run || seatsTaken(state, v) + men.filter(u => u.board !== v.id).length > seats) { state.log.push({ t: state.time, msg: `${v.name}: cannot board ${g.name} (${seats} rear seats, including reservations)` }); continue; }
     for (const u of men) { u.board = v.id; u.order = null; u.path = []; u.focus = null; }
     g.x = g.y = null; state.log.push({ t: state.time, msg: `${g.name}: getting into ${v.name}` });
   }
@@ -901,25 +933,14 @@ function orderTank(state, ctx, key, g, u, x, y, facing, via = []) {
   const spot = nearestVehicleSpot(ctx.terrain, x, y, 40); if (!spot) return false;
   const legs = [], pts = [...via, spot]; let ax = u.x, ay = u.y, layer = u.layer || 0;
   for (const [px, py] of pts) { const leg = findPath(ctx.terrain, ax, ay, px, py, [], { vehicle: true, startLayer: layer }); if (!leg) return false;
-    legs.push(...smoothVehiclePath(ctx.terrain, { x: ax, y: ay, layer }, leg)); ax = px; ay = py; layer = leg.length ? leg[leg.length - 1][2] || 0 : layer; }
+    legs.push(...leg); ax = px; ay = py; layer = leg.length ? leg[leg.length - 1][2] || 0 : layer; }
   if (legs.length && u.kind === 'gun' && !u.towTruck && !requestTow(state, ctx, u)) return false;
   const path = legs; g.via = via;
+  u.side = u.offsetX = u.offsetY = u.pass = 0; u.passing = null;
   if (!Number.isFinite(facing)) facing = Math.hypot(spot[0] - u.x, spot[1] - u.y) < 2 ? u.facing : Math.atan2(spot[1] - u.y, spot[0] - u.x);
   g.x = spot[0]; g.y = spot[1]; g.facing = facing;
   u.order = { kind: 'move', x: spot[0], y: spot[1], building: null, floor: 0, face: facing, group: key, mode: g.mode || 'normal' }; u.path = path;
   return true;
-}
-// The grid path zig-zags; a tank cuts across where every cell of the straight line is as good as the cells it skips.
-function smoothVehiclePath(terrain, u, path) {
-  const out = []; let ax = u.x, ay = u.y, al = u.layer || 0, k = 0;
-  const clear = (bx, by, layer) => { if (layer) return false; const d = Math.hypot(bx - ax, by - ay), n = Math.ceil(d / (CELL / 2)); let slow = Infinity;
-    for (let s = 1; s < n; s++) { const i = terrain.at(ax + (bx - ax) * s / n, ay + (by - ay) * s / n); const v = vehSpeedAt(terrain, i); if (!v || (terrain.deckId && terrain.deckId[i] >= 0)) return false; slow = Math.min(slow, v); }
-    return slow >= Math.min(vehSpeedAt(terrain, terrain.at(ax, ay)) || 0, vehSpeedAt(terrain, terrain.at(bx, by)) || 0); };
-  while (k < path.length) {
-    let j = k; if (!al && !path[k][2]) while (j + 1 < path.length && !path[j + 1][2] && clear(path[j + 1][0], path[j + 1][1], 0)) j++;
-    out.push(path[j]); [ax, ay, al] = [path[j][0], path[j][1], path[j][2] || 0]; k = j + 1;
-  }
-  return out;
 }
 const wrapA = a => { a %= Math.PI * 2; if (a > Math.PI) a -= Math.PI * 2; if (a < -Math.PI) a += Math.PI * 2; return a; };
 // Driving: the hull turns towards the next point (on the spot if it has to), speeds up to what the ground allows
@@ -927,6 +948,7 @@ const wrapA = a => { a %= Math.PI * 2; if (a > Math.PI) a -= Math.PI * 2; if (a 
 function tankMove(state, ctx, u, dt) {
   const { terrain } = ctx, o = u.order, V = u.kind === 'gun' ? GUN : u.kind === 'truck' ? TRUCK : TANK, PACE = u.kind === 'gun' ? GUN_PACE : u.kind === 'truck' ? TRUCK_PACE : TANK_PACE;
   const turnTo = (goal, rate) => { const d = wrapA(goal - u.facing), s = Math.sign(d) * Math.min(Math.abs(d), rate * dt); u.facing = wrapA(u.facing + s); return Math.abs(d - s); };
+  if (!o || !u.path.length) { u.side = u.offsetX = u.offsetY = u.pass = 0; u.passing = null; }
   if (!o) { u.speed = 0; return; }
   if (u.immobile) { u.speed = 0; u.path = []; u.order = null; return; }   // tracks blown off by a mine: it can still turn its turret, not move
   if (!u.path.length) { u.speed = 0; if (!Number.isFinite(o.face) || turnTo(o.face, V.hullTurn) < 0.01) u.order = null; return; }
@@ -936,22 +958,38 @@ function tankMove(state, ctx, u, dt) {
     // (if the other one has already pulled over for this one, the same way as it, so they pass on opposite sides)
     const across = (v.x - u.x) * Math.sin(u.facing) - (v.y - u.y) * Math.cos(u.facing), dir = v.passing === u.id && v.pass ? Math.sign(v.pass) : across > 0.5 ? -1 : 1;
     u.pass = dir * passRoom(terrain, u, dir); } }
-  const side = u.side || 0, goal = u.pass || 0;
-  if (side !== goal) u.side = side + Math.sign(goal - side) * Math.min(Math.abs(goal - side), 2 * dt);
-  const [cx0, cy0, pl] = u.path[0], sd = u.side || 0, h0 = sd && Math.hypot(cx0 - u.x, cy0 - u.y) < 4 ? u.facing : Math.atan2(cy0 - u.y, cx0 - u.x);
-  const px = cx0 + Math.sin(h0) * sd, py = cy0 - Math.cos(h0) * sd, dx = px - u.x, dy = py - u.y, d = Math.hypot(dx, dy);   // (sin, -cos): the vehicle's left
-  if (d < 0.2) { u.x = px; u.y = py; u.layer = pl || 0; u.path.shift(); return; }
-  const want = Math.atan2(dy, dx), left = turnTo(want, V.hullTurn);
-  let vmax = (u.layer ? VEH_SPEED.car : vehSpeedAt(terrain, terrain.at(u.x, u.y)) || 2) * PACE[o.mode || 'normal'];
-  const sl = u.layer ? 0 : slopeAt(terrain, u, dx, dy, d); if (sl > 0) vmax /= 1 + 2 * sl;
-  if (left > 0.6) vmax = Math.min(vmax, 0.8); else if (left > 0.2) vmax *= 0.4;          // pivoting / steering hard
-  if (u.pass) vmax = Math.min(vmax, 6);                                                   // slows down to pass oncoming traffic
-  if (u.path.length > 1) { const [qx, qy] = u.path[1], turn = angDiff(Math.atan2(qy - py, qx - px), want);    // brake for the next corner
-    if (turn > 0.4) vmax = Math.min(vmax, Math.max(3, Math.sqrt(2 * V.brake * d) + 3 - turn * 2)); }
-  else vmax = Math.min(vmax, Math.max(1, Math.sqrt(2 * V.brake * d)));                 // stop gently at the end
-  u.speed = (u.speed || 0) + Math.max(-V.brake * dt, Math.min(V.accel * dt, vmax - (u.speed || 0)));
-  const s = u.speed * dt;
-  if (s >= d) { u.x = px; u.y = py; u.layer = pl || 0; u.path.shift(); } else { u.x += dx / d * s; u.y += dy / d * s; }
+  // Follow the centre line independently of the passing offset. Moving only the next
+  // waypoint barely separates vehicles when a straight road is hundreds of metres long.
+  u.x -= u.offsetX || 0; u.y -= u.offsetY || 0;
+  const [px, py, pl] = u.path[0], dx = px - u.x, dy = py - u.y, d = Math.hypot(dx, dy);
+  const heading = Math.atan2(dy, dx);
+  advanceVehicle();
+  const side = u.side || 0;
+  const goal = u.pass && u.path.length ? Math.sign(u.pass) * passRoom(terrain, u, Math.sign(u.pass), heading) : 0;
+  u.side = side + Math.sign(goal - side) * Math.min(Math.abs(goal - side), 2 * dt);
+  if (!u.path.length) u.side = 0;
+  u.offsetX = Math.sin(heading) * u.side;
+  u.offsetY = -Math.cos(heading) * u.side;
+  if (u.side) {
+    const i = terrain.at(u.x + u.offsetX, u.y + u.offsetY);
+    if (u.layer ? i < 0 || terrain.deckId[i] < 0 : !vehPassable(terrain, i)) u.side = u.offsetX = u.offsetY = 0;
+  }
+  u.x += u.offsetX; u.y += u.offsetY;
+
+  function advanceVehicle() {
+    if (d < 0.2) { u.x = px; u.y = py; u.layer = pl || 0; u.path.shift(); return; }
+    const want = Math.atan2(dy, dx), left = turnTo(want, V.hullTurn);
+    let vmax = (u.layer ? VEH_SPEED.car : vehSpeedAt(terrain, terrain.at(u.x, u.y)) || 2) * PACE[o.mode || 'normal'];
+    const sl = u.layer ? 0 : slopeAt(terrain, u, dx, dy, d); if (sl > 0) vmax /= 1 + 2 * sl;
+    if (left > 0.6) vmax = Math.min(vmax, 0.8); else if (left > 0.2) vmax *= 0.4;          // pivoting / steering hard
+    if (u.pass) vmax = Math.min(vmax, 6);                                                   // slows down to pass oncoming traffic
+    if (u.path.length > 1) { const [qx, qy] = u.path[1], turn = angDiff(Math.atan2(qy - py, qx - px), want);    // brake for the next corner
+      if (turn > 0.4) vmax = Math.min(vmax, Math.max(3, Math.sqrt(2 * V.brake * d) + 3 - turn * 2)); }
+    else vmax = Math.min(vmax, Math.max(1, Math.sqrt(2 * V.brake * d)));                 // stop gently at the end
+    u.speed = (u.speed || 0) + Math.max(-V.brake * dt, Math.min(V.accel * dt, vmax - (u.speed || 0)));
+    const s = u.speed * dt;
+    if (s >= d) { u.x = px; u.y = py; u.layer = pl || 0; u.path.shift(); } else { u.x += dx / d * s; u.y += dy / d * s; }
+  }
 }
 
 // Another vehicle driving towards this one along the road, close ahead: both pull over to their left to pass. Once
@@ -960,7 +998,7 @@ function oncoming(state, ctx, u) {
   if (!u.path.length) return null;
   const fx = Math.cos(u.facing), fy = Math.sin(u.facing);
   const held = u.passing != null ? state.units.find(v => v.id === u.passing) : null;
-  if (held && held.alive) { const rx = held.x - u.x, ry = held.y - u.y; if (rx * fx + ry * fy > -2 && Math.hypot(rx, ry) < 60) return held; }
+  if (held && held.alive && held.path.length && (held.layer || 0) === (u.layer || 0)) { const rx = held.x - u.x, ry = held.y - u.y; if (rx * fx + ry * fy > -2 && Math.hypot(rx, ry) < 60) return held; }
   const i = ctx.terrain.at(u.x, u.y); if (!u.layer && (i < 0 || !ctx.terrain.carRoad[i])) return null;   // only starts on a road
   for (const v of state.units) {
     if (v === u || !v.alive || !isVehicle(v) || v.carried || !v.path || !v.path.length || (v.speed || 0) < 0.5 || (v.layer || 0) !== (u.layer || 0)) continue;
@@ -971,11 +1009,11 @@ function oncoming(state, ctx, u) {
   return null;
 }
 // How far the vehicle can pull over (dir 1: to its left, -1: right): about to the kerb, onto the verge if it must.
-function passRoom(terrain, u, dir = 1) {
-  const lx = Math.sin(u.facing) * dir, ly = -Math.cos(u.facing) * dir;
+function passRoom(terrain, u, dir = 1, heading = u.facing) {
+  const lx = Math.sin(heading) * dir, ly = -Math.cos(heading) * dir;
   for (const off of [2.2, 1.8, 1.4, 1]) { const ok = k => { const i = terrain.at(u.x + lx * k, u.y + ly * k); return i >= 0 && (u.layer ? terrain.deckId[i] >= 0 : vehPassable(terrain, i)); };
     if (ok(off) && ok(off + 1.2)) return off; }   // onto the verge or the pavement if it has to
-  return 0.8;
+  return 0;
 }
 
 // --- Moving in formation ---
@@ -1525,7 +1563,8 @@ function mortarStep(state, ctx, u, dt) {
 // Reserve one reachable idle logistics truck. Never redirect a supply run or passengers.
 function requestTow(state, ctx, gun) {
   const distance = t => Math.hypot(t.x - gun.x, t.y - gun.y);
-  const trucks = state.units.filter(t => t.kind === 'truck' && t.team === gun.team && t.alive &&
+  const riders = crewOf(state, gun).filter(c => c.alive && !c.broken).length;
+  const trucks = state.units.filter(t => t.kind === 'truck' && rearSeats(t) >= riders && t.team === gun.team && t.alive &&
     !t.towGun && !t.order && !t.run && !seatsTaken(state, t)).sort((a, b) => distance(a) - distance(b));
   for (const truck of trucks) {
     if (!driveTo(state, ctx, truck, gun.x, gun.y)) continue;
@@ -1563,7 +1602,13 @@ function gunMove(state, ctx, u, dt) {
   }
   const wantsMove = !!(u.order && u.path.length);
   if (wantsMove) {
-    if (u.deploy === 'unpacking') u.deploy = 'towing';
+    if (u.deploy === 'unpacking') {
+      if (u.cargo && rearSeats(truck) < able.length + TRUCK.crateSeats) {
+        placeCrate(state, u, { ammo: 'he', cal: u.wpn, n: u.cargo });
+        u.cargo = 0;
+      }
+      u.deploy = 'towing';
+    }
     if (u.deploy === 'ready' || u.deploy === 'emplacing') { u.deployT = u.deploy === 'ready' ? A.limber : Math.min(A.limber, u.deployT); u.deploy = 'limbering'; state.log.push({ t: state.time, msg: `${u.name}: hitching up the gun` }); }
     if (u.deploy === 'limbering') {
       u.speed = 0;
@@ -1572,7 +1617,7 @@ function gunMove(state, ctx, u, dt) {
       for (const c of able) if (!c.mounted) { c.fetch = null; if (Math.hypot(c.x - u.x, c.y - u.y) < 3.5) { c.mounted = true; c.order = null; c.path = []; c.atGun = false; } else if (!c.path.length) crewGoTo(state, ctx, c, u.x, u.y); }
       if (able.every(c => c.mounted) || u.deployT < -45) { u.deploy = 'towing'; u.deployT = 0;
         const [gx, gy] = gunSpot(u), own = (state.crates || []).filter(k => k.src === u.id && k.n > 0 && Math.hypot(k.x - gx, k.y - gy) < 25);   // its own crates go back on the truck
-        if (own.length) { u.cargo = (u.cargo || 0) + own.reduce((a, k) => a + k.n, 0); state.crates = state.crates.filter(k => !own.includes(k)); } }
+        if (own.length && rearSeats(truck) >= able.length + TRUCK.crateSeats) { u.cargo = (u.cargo || 0) + own.reduce((a, k) => a + k.n, 0); state.crates = state.crates.filter(k => !own.includes(k)); } }
       else u.deployT -= dt;
       return;
     }
@@ -1600,6 +1645,12 @@ function gunMove(state, ctx, u, dt) {
   crewSupply(state, ctx, u, crew, dt);
   if (state.tick % 20 === u.id % 20) for (const c of able) if (!c.mounted && !c.fetch && !c.path.length && c.slot && Math.hypot(c.x - c.slot[0], c.y - c.slot[1]) > 3) crewGoTo(state, ctx, c, ...c.slot);
 }
+// Cosmetic events are part of the snapshot so both clients see the same sequence.
+function crewCue(state, gun, cue) {
+  const m = gun.mission;
+  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'crew', cue,
+    gun: gun.id, team: gun.team, ax: gun.x, ay: gun.y, bx: m.x, by: m.y, ttl: 1.25 });
+}
 function gunFire(state, ctx, u, dt) {
   const m = u.mission; if (!m) return; const A = artOf(u);
   if (state.tick % 10 === u.id % 10 || m.spotter === undefined) { const sp = spotterFor(state, ctx.terrain, u.team, m.x, m.y); m.spotter = sp ? sp.name : null; }
@@ -1615,7 +1666,13 @@ function gunFire(state, ctx, u, dt) {
   if (Math.abs(dA) > 0.01) { u.turret = wrapA(u.turret + Math.sign(dA) * Math.min(Math.abs(dA), A.traverse * work * dt)); m.laid = false; return; }   // swinging the trail round
   if (!m.laid) { m.laid = true; m.cd = Math.max(m.cd || 0, A.lay); }
   m.cd -= dt * work;   // fewer men (or men pinned down) work the gun more slowly
-  if (m.cd > 0) return;
+  if (u.wpn === 'l118') {
+    // Keep the cooldown across cancelled and replacement missions.
+    if (u.lastShot != null) m.cd = Math.max(m.cd, u.lastShot + A.every - state.time);
+    if (m.cd <= 2 && !m.loaded) { m.loaded = true; crewCue(state, u, 'load'); }
+    if (m.cd <= 0.9 && !m.called) { m.called = true; crewCue(state, u, 'fire'); }
+  }
+  if (m.cd > 1e-8) return;
   const observer = spotterFor(state, ctx.terrain, u.team, m.x, m.y);
   m.spotter = observer ? observer.name : null;
   const { spread, across, corrected } = missionArea(u, m);
@@ -1633,7 +1690,10 @@ function gunFire(state, ctx, u, dt) {
     by = m.y + side + (rng(state) + rng(state) - 1) * scatter;
   }
   const mx = gx + Math.cos(u.turret) * (u.carried ? 0.6 : GUN.gunLen * 0.6), my = gy + Math.sin(u.turret) * (u.carried ? 0.6 : GUN.gunLen * 0.6);
-  if (smokeM) u.smokeShells--; else u.shells--; m.left--; m.cd = A.every * (0.9 + rng(state) * 0.2); u.lastShot = state.time;
+  if (smokeM) u.smokeShells--; else u.shells--; m.left--;
+  m.cd = u.wpn === 'l118' ? A.every : A.every * (0.9 + rng(state) * 0.2);
+  m.loaded = m.called = false;
+  u.lastShot = state.time;
   state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'artillery', mortar: !!(u.carried || u.wpn === 'm120'), scale: u.carried ? 0.5 : 1, ax: mx, ay: my, bx: mx, by: my, dir: u.turret, team: u.team, snd: u.carried ? 'launcher' : 'cannon', ttl: 0.6 });
   if (!state.incoming) state.incoming = [];
   state.incoming.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, x: bx, y: by, t: state.time + flight, team: u.team, by: u.name, observed: corrected, ammo: m.ammo || 'he', wpn: u.wpn || 'l118' });
@@ -1645,6 +1705,22 @@ export const loadName = l => `${ART[(l && l.cal) || 'l118'].cal} ${l && l.ammo =
 // What a truck or a crate holds, in words: "24 105 mm HE rounds", "300 m of barbed wire", "20 anti-tank mines".
 export const loadText = l => !l ? 'nothing' : l.ammo === 'wire' ? `${Math.round(l.n)} m of barbed wire` : l.ammo === 'mines' ? `${l.n} anti-tank mine${l.n === 1 ? '' : 's'}` : `${l.n} ${loadName(l)} rounds`;
 function driveTo(state, ctx, v, x, y) { const g = state.squads.find(q => q.id === v.squad); return !!g && orderTank(state, ctx, String(v.squad), g, v, x, y, undefined, []) && (v.path.length > 0 || Math.hypot(v.x - x, v.y - y) < 8); }
+function placeCrate(state, v, load) {
+  const f = v.facing, back = TRUCK.len / 2 + 1.5;
+  const x = v.x - Math.cos(f) * back, y = v.y - Math.sin(f) * back;
+  const offset = [0, 2, -2, 4, -4].find(n => !state.crates.some(c =>
+    Math.hypot(c.x - x + n * Math.sin(f), c.y - y - n * Math.cos(f)) < 1.7)) ?? 0;
+  state.crates.push({ ...load, id: state.nextEffect = (state.nextEffect || 0) + 1, team: v.team,
+    x: Math.round((x - offset * Math.sin(f)) * 10) / 10, y: Math.round((y + offset * Math.cos(f)) * 10) / 10, a: f });
+}
+
+function dropCrate(state, truck, index) {
+  const [load] = truck.loads.splice(index, 1);
+  if (!load) return;
+  placeCrate(state, truck, load);
+  state.log.push({ t: state.time, msg: `${truck.name}: dropped ${loadText(load)}` });
+}
+
 function truckStep(state, ctx, u, dt) {
   u.sup = 0; u.morale = 100; u.broken = false;
   if (u.order) { tankMove(state, ctx, u, dt); return; }
@@ -1655,20 +1731,26 @@ function truckStep(state, ctx, u, dt) {
     else if (!base || !driveTo(state, ctx, u, base.x, base.y)) { u.run = null; state.log.push({ t: state.time, msg: `${u.name}: can't reach the supply base` }); }
   } else if (r.phase === 'loading') {
     r.t -= dt; if (r.t > 0) return;
-    const cal = r.cal || 'l118'; u.load = isEngLoad(r.ammo) ? { ammo: r.ammo, n: ENG[r.ammo].crate } : { ammo: r.ammo, n: ART[cal].pallet, cal }; r.phase = 'toDrop'; state.log.push({ t: state.time, msg: `${u.name}: loaded ${loadText(u.load)}, heading back` });
+    const cal = r.cal || 'l118';
+    const crate = isEngLoad(r.ammo) ? { ammo: r.ammo, n: ENG[r.ammo].crate } : { ammo: r.ammo, n: ART[cal].pallet, cal };
+    // A targeted delivery can exchange one full slot at base. Resupply only fills empty slots.
+    if (!r.refill && !freeCrates(state, u)) u.loads.pop();
+    r.index = u.loads.length;
+    const count = r.refill ? freeCrates(state, u) : 1;
+    for (let k = 0; k < count; k++) u.loads.push({ ...crate });
+    r.phase = 'toDrop';
+    state.log.push({ t: state.time, msg: `${u.name}: loaded ${count} × ${loadText(crate)}, heading back` });
     if (!driveTo(state, ctx, u, r.x, r.y)) { u.run = null; state.log.push({ t: state.time, msg: `${u.name}: can't get back to the drop point` }); }
   } else if (r.phase === 'toDrop') {
-    if (Math.hypot(u.x - r.x, u.y - r.y) <= 8) { r.phase = 'unloading'; r.t = TRUCK.unload; }
+    if (Math.hypot(u.x - r.x, u.y - r.y) <= 8) {
+      if (r.refill) { u.run = null; return; }
+      r.phase = 'unloading'; r.t = TRUCK.unload;
+    }
     else if (!driveTo(state, ctx, u, r.x, r.y)) { u.run = null; state.log.push({ t: state.time, msg: `${u.name}: can't get to the drop point` }); }
   } else if (r.phase === 'unloading') {
     r.t -= dt; if (r.t > 0) return;
-    if (u.load && u.load.n > 0) {   // the pallet goes down at the back of the truck
-      const cx = u.x - Math.cos(u.facing) * (TRUCK.len / 2 + 1.5), cy = u.y - Math.sin(u.facing) * (TRUCK.len / 2 + 1.5);
-      if (!state.crates) state.crates = [];
-      state.crates.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, team: u.team, x: Math.round(cx * 10) / 10, y: Math.round(cy * 10) / 10, ammo: u.load.ammo, ...(isEngLoad(u.load.ammo) ? {} : { cal: u.load.cal || 'l118' }), n: u.load.n, a: Math.round(u.facing * 100) / 100 });
-      state.log.push({ t: state.time, msg: `${u.name}: crates set down (${loadText(u.load)})` });
-    }
-    u.load = null; u.run = null;
+    dropCrate(state, u, r.index);
+    u.run = null;
   }
 }
 // A vehicle destroyed: the men inside go with it, and so does any load it was carrying.
@@ -1685,7 +1767,8 @@ function lostVehicle(state, o) {
   const riders = state.units.filter(p => p.alive && p.ride === o.id);
   riders.forEach((p, k) => { if (rng(state) < 0.5) { p.alive = false; p.hp = 0; } else { p.hp = Math.min(p.hp, 20 + rng(state) * 40); p.sup = 100; p.morale -= 30; }
     p.mounted = false; p.ride = null; const a = (o.facing || 0) + Math.PI + (k - riders.length / 2) * 0.35; p.x = o.x + Math.cos(a) * 5; p.y = o.y + Math.sin(a) * 5; });
-  if (o.load && o.load.n > 0) { state.log.push({ t: state.time, msg: isEngLoad(o.load.ammo) ? `${o.name} was destroyed: its ${loadText(o.load)} are lost` : `${o.name} was destroyed: its ${o.load.n} ${loadName(o.load)} shells are lost` }); o.load = null; }
+  for (const load of o.loads || []) state.log.push({ t: state.time, msg: `${o.name}: ${loadText(load)} lost` });
+  if (o.loads) o.loads = [];
   o.run = null;
 }
 // The gun crew keep the gun supplied: while there are fewer than SUPPLY.standby shells ready at the gun and a crate
