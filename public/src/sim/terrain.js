@@ -289,10 +289,10 @@ function straightOK(terrain, ax, ay, bx, by, layer, veh, allow) {
   if (layer) { for (let s = 0; s <= n; s++) { const i = terrain.at(ax + (bx - ax) * s / n, ay + (by - ay) * s / n); if (i < 0 || deckId[i] < 0 || (veh && !terrain.deckVeh[deckId[i]])) return false; } return true; }
   const cst = i => veh ? (vehSpeedAt(terrain, i) ? VEH_SPEED.car / vehSpeedAt(terrain, i) : Infinity) : type[i] === T.BUILDING ? 1.3 : COST[type[i]];
   const cap = Math.max(cst(ia), cst(ib)), inB = i => type[i] === T.BUILDING ? building[i] : -1, b0 = inB(ia);
-  if (b0 >= 0 && !allow.has(b0)) return false;
+  if (!Number.isFinite(cap) || (b0 >= 0 && !allow.has(b0))) return false;
   let prev = ia;
   for (let s = 1; s <= n; s++) { const i = terrain.at(ax + (bx - ax) * s / n, ay + (by - ay) * s / n); if (i < 0) return false;
-    if (inB(i) !== b0) return false;
+    if (!Number.isFinite(cst(i)) || inB(i) !== b0) return false;
     if (cst(i) > cap) { const t = type[i];   // the grid is coarse (4 m): a point on the road itself counts as road
       if (t === T.BUILDING || t === T.WATER || t === T.VOID || !roadCentre(terrain, ax + (bx - ax) * s / n, ay + (by - ay) * s / n, 0, veh)) return false; }
     if (i !== prev && Math.abs(ground[i] - ground[prev]) > CELL * 1.0) return false; prev = i; }
@@ -308,7 +308,7 @@ function alongRoads(terrain, pts, veh, allow, sx, sy, sl) {
   for (let k = 0; k < last; k++) { const [x, y, l] = out[k], i = terrain.at(x, y); if (i < 0 || l) continue;   // a bridge deck keeps every cell (see findPath)
     if ((veh ? !terrain.carRoad[i] : terrain.type[i] !== T.ROAD)) continue;
     const c = roadCentre(terrain, x, y, l, veh); if (c) { out[k][0] = c[0]; out[k][1] = c[1]; moved.push(k); } }
-  for (const k of moved) { const l = out[k][2], prev = k ? out[k - 1] : null, next = out[k + 1];   // a turn that can't be reached straight from its neighbours goes back
+  for (const k of moved) { const l = out[k][2], prev = k ? out[k - 1] : [sx, sy, sl || 0], next = out[k + 1];   // a turn that can't be reached straight from its neighbours goes back
     if ((prev && prev[2] === l && !straightOK(terrain, prev[0], prev[1], out[k][0], out[k][1], l, veh, allow)) || (next[2] === l && !straightOK(terrain, out[k][0], out[k][1], next[0], next[1], l, veh, allow))) out[k] = orig[k]; }
   // string-pull: from where he is, head for the furthest point ahead he can walk to in a straight line
   const keep = []; let ax = sx, ay = sy, al = sl ? 1 : 0, i = 0;
