@@ -125,7 +125,16 @@ export function buildTerrain(map) {
       door[cy * w + cx] = 1; hasDoor[bi] = 1; }
   });
   const groundAt = (x, y) => dem ? sampleDem(dem, x, y) : 0;
-  return { w, h, minX, minY, type, height, building, ground, dem, groundAt, hasDem: !!dem, toCell, inside, deckId, deckCells, deckVeh, ramp, door, hasDoor, carRoad,
+  // Road centre lines, bucketed, so paths can run straight down the middle of a road instead of weaving across it.
+  const roadSegs = [], roadGrid = new Map(), RB = 16;
+  for (const r of map.roads) { if (r.area || !r.line || r.line.length < 2 || r.kind === 'steps') continue;
+    const car = !r.foot && r.width >= 4, hw = Math.max(1.2, r.width / 2), deck = r.bridge ? 1 : 0;
+    for (let k = 1; k < r.line.length; k++) { const [ax, ay] = r.line[k - 1], [bx, by] = r.line[k], id = roadSegs.length;
+      roadSegs.push({ ax, ay, bx, by, hw, car, deck });
+      const x0 = Math.floor((Math.min(ax, bx) - hw - 2) / RB), x1 = Math.floor((Math.max(ax, bx) + hw + 2) / RB), y0 = Math.floor((Math.min(ay, by) - hw - 2) / RB), y1 = Math.floor((Math.max(ay, by) + hw + 2) / RB);
+      for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) { const kk = gx + ',' + gy; let l = roadGrid.get(kk); if (!l) roadGrid.set(kk, l = []); l.push(id); } } }
+  const roadIndex = { segs: roadSegs, grid: roadGrid, B: RB };
+  return { w, h, minX, minY, type, height, building, ground, dem, groundAt, hasDem: !!dem, toCell, inside, deckId, deckCells, deckVeh, ramp, door, hasDoor, carRoad, roadIndex,
     cellCentre: (cx, cy) => [minX + (cx + 0.5) * CELL, minY + (cy + 0.5) * CELL],
     at(x, y) { const [cx, cy] = toCell(x, y); return inside(cx, cy) ? cy * w + cx : -1; },
   };
@@ -256,7 +265,59 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
     pd = d;
   }
   if (pts.length) pts[pts.length - 1] = [tx, ty, goalLayer]; else pts.push([tx, ty, goalLayer]);
-  return pts;
+  return opts.raw ? pts : alongRoads(terrain, pts, veh, allow, sx, sy, startLayer && onDeck(sc) ? 1 : 0);
+}
+
+// The nearest point on a road's centre line to (x, y), if (x, y) is on that road: same layer (a bridge deck or the
+// ground), and for a vehicle only roads it can drive on. Null when not on a road.
+export function roadCentre(terrain, x, y, layer = 0, vehicle = false) {
+  const R = terrain.roadIndex; if (!R) return null;
+  const l = R.grid.get(Math.floor(x / R.B) + ',' + Math.floor(y / R.B)); if (!l) return null;
+  let best = null, bd = Infinity;
+  for (const id of l) { const g = R.segs[id]; if (g.deck !== (layer ? 1 : 0) || (vehicle && !g.car)) continue;
+    const dx = g.bx - g.ax, dy = g.by - g.ay, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - g.ax) * dx + (y - g.ay) * dy) / L2));
+    const qx = g.ax + dx * t, qy = g.ay + dy * t, d = Math.hypot(x - qx, y - qy);
+    if (d <= g.hw + 1 && d < bd) { bd = d; best = [qx, qy]; } }
+  return best;
+}
+// Can a walker (or a vehicle) go in a straight line from a to b on this layer? Every cell on the way must be as easy
+// as the ends (no cutting through a hedge, a fence or a wood the grid path went round), no cliff, and the line stays
+// out of buildings, or inside the one building; on a deck, every cell must be a deck cell.
+function straightOK(terrain, ax, ay, bx, by, layer, veh, allow) {
+  const { type, building, deckId, ground } = terrain, d = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(d / (CELL / 3)));
+  const ia = terrain.at(ax, ay), ib = terrain.at(bx, by); if (ia < 0 || ib < 0) return false;
+  if (layer) { for (let s = 0; s <= n; s++) { const i = terrain.at(ax + (bx - ax) * s / n, ay + (by - ay) * s / n); if (i < 0 || deckId[i] < 0 || (veh && !terrain.deckVeh[deckId[i]])) return false; } return true; }
+  const cst = i => veh ? (vehSpeedAt(terrain, i) ? VEH_SPEED.car / vehSpeedAt(terrain, i) : Infinity) : type[i] === T.BUILDING ? 1.3 : COST[type[i]];
+  const cap = Math.max(cst(ia), cst(ib)), inB = i => type[i] === T.BUILDING ? building[i] : -1, b0 = inB(ia);
+  if (b0 >= 0 && !allow.has(b0)) return false;
+  let prev = ia;
+  for (let s = 1; s <= n; s++) { const i = terrain.at(ax + (bx - ax) * s / n, ay + (by - ay) * s / n); if (i < 0) return false;
+    if (inB(i) !== b0) return false;
+    if (cst(i) > cap) { const t = type[i];   // the grid is coarse (4 m): a point on the road itself counts as road
+      if (t === T.BUILDING || t === T.WATER || t === T.VOID || !roadCentre(terrain, ax + (bx - ax) * s / n, ay + (by - ay) * s / n, 0, veh)) return false; }
+    if (i !== prev && Math.abs(ground[i] - ground[prev]) > CELL * 1.0) return false; prev = i; }
+  return true;
+}
+// Grid paths weave from side to side of a road (the A* has many equally short ways along it). Put every turn that is
+// on a road onto the road's centre line, then pull the path straight wherever the straight line is as good, so the
+// walker or vehicle goes straight down the road and only turns where the road does.
+function alongRoads(terrain, pts, veh, allow, sx, sy, sl) {
+  if (!terrain.roadIndex || !pts.length) return pts;
+  const out = pts.map(p => p.slice()), last = out.length - 1;
+  const orig = pts.map(p => p.slice()), moved = [];
+  for (let k = 0; k < last; k++) { const [x, y, l] = out[k], i = terrain.at(x, y); if (i < 0 || l) continue;   // a bridge deck keeps every cell (see findPath)
+    if ((veh ? !terrain.carRoad[i] : terrain.type[i] !== T.ROAD)) continue;
+    const c = roadCentre(terrain, x, y, l, veh); if (c) { out[k][0] = c[0]; out[k][1] = c[1]; moved.push(k); } }
+  for (const k of moved) { const l = out[k][2], prev = k ? out[k - 1] : null, next = out[k + 1];   // a turn that can't be reached straight from its neighbours goes back
+    if ((prev && prev[2] === l && !straightOK(terrain, prev[0], prev[1], out[k][0], out[k][1], l, veh, allow)) || (next[2] === l && !straightOK(terrain, out[k][0], out[k][1], next[0], next[1], l, veh, allow))) out[k] = orig[k]; }
+  // string-pull: from where he is, head for the furthest point ahead he can walk to in a straight line
+  const keep = []; let ax = sx, ay = sy, al = sl ? 1 : 0, i = 0;
+  while (i <= last) {
+    let j = i;
+    if (!al) for (let k = i; k <= Math.min(last, i + 20); k++) { if ((out[k][2] || 0) !== al) break; if (straightOK(terrain, ax, ay, out[k][0], out[k][1], al, veh, allow)) j = k; }
+    keep.push(out[j]); [ax, ay, al] = [out[j][0], out[j][1], out[j][2] || 0]; i = j + 1;
+  }
+  return keep;
 }
 
 // Line of sight between two points. ah / bh are eye heights above the ground.
