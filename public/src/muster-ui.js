@@ -5,7 +5,7 @@ import { CATALOGUE, MAX_EACH, DEFAULT_ARMY, RALLY, musterOf, musterPoints as mPo
 import { bridgeAt } from './sim/bridges.js';
 
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = v => `$${(Math.round(v * 10) / 10).toLocaleString()}M`;
+const money = v => '£' + v.toLocaleString('en-GB', { maximumFractionDigits: 4 }) + 'M';
 
 export function setupMuster({ server, team, map, R, send }) {
   const $ = id => document.getElementById(id);

@@ -794,7 +794,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert.equal(armyCost(DEFAULT_ARMY), 30); assert(armyCost(cleanArmy({ tank: 8, rifle: 8 })) <= BUDGET, 'never over budget');
   assert.deepEqual(cleanArmy({ tank: 6 }), { tank: 5 }, 'five tanks is the whole budget'); assert.deepEqual(cleanArmy({ rifle: 99 }), { rifle: 8 }, 'at most 8 of each');
   const army = { rifle: 2, rifle_cg: 1, rifle_jav: 1, rifle_mk: 1, engineer: 1, medic: 1, m252: 1, m224: 1, l118: 1, m120: 1, truck: 2 };
-  console.log('bought: $%sM of $%sM', armyCost(army), BUDGET); assert(armyCost(army) <= BUDGET);
+  console.log('bought: £%sM of £%sM', armyCost(army), BUDGET); assert(armyCost(army) <= BUDGET);
   const st = createGame(map, terrain, { seed: 4, army }); st.paused = false;
   const blueSq = st.squads.filter(q => q.team === 'blue'), ids = new Set(st.squads.map(q => q.id));
   assert.equal(ids.size, st.squads.length, 'group ids unique'); assert(st.squads.filter(q => q.team === 'red').every(q => q.id > 100), 'red groups 101+');
@@ -1026,7 +1026,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   send({ type: 'rallyPost', team: 'red', x: spot[0] + 200, y: spot[1] }); applyCommand(st, ctx, { team: 'red', type: 'rallyPost', x: spot[0] + 200, y: spot[1] }); assert.equal(st.musters.blue.posts.length, 1, 'only the defender');
   const post = st.musters.blue.posts[0];
   for (const item of ['rifle', 'truck', 'tank']) send({ type: 'buy', at: post.id, item });
-  assert.equal(st.musters.blue.spent, 3 + 2 + 20); assert.equal(G.musterLeft(st), 75);
+  assert.equal(st.musters.blue.spent, 3 + 2 + 20); assert.equal(G.musterLeft(st), 55);
   const sq = st.squads.filter(q => q.team === 'blue'); assert.equal(sq.length, 3, 'squad, truck and tank');
   const men = st.units.filter(u => u.squad === sq[0].id); assert(men.every(u => Math.hypot(u.x - post.x, u.y - post.y) < 60), 'the squad is at the head of the column');
   assert.equal(sq[0].formation, 'column');
@@ -1034,7 +1034,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(st.units.filter(u => u.team === 'blue' && !u.mounted).filter(onRoad).length >= st.units.filter(u => u.team === 'blue' && !u.mounted).length * 0.7, 'lined up along the road');
   const tank = st.units.find(u => u.kind === 'tank' && u.team === 'blue'); assert(Math.hypot(tank.x - post.x, tank.y - post.y) > 25, 'the tank queues behind the others');
   for (let k = 0; k < 9; k++) send({ type: 'buy', at: 'base', item: 'rifle' }); assert.equal(G.musterBought(st, 'rifle'), G.MAX_EACH, 'at most MAX_EACH');
-  send({ type: 'buy', at: 'base', item: 'tank' }); send({ type: 'buy', at: 'base', item: 'tank' }); assert(st.musters.blue.spent <= G.BUDGET, 'never past the budget');
+  send({ type: 'buy', at: 'base', item: 'tank' }); send({ type: 'buy', at: 'base', item: 'tank' }); assert(st.musters.blue.spent <= G.DEFENDER_BUDGET, 'never past the budget');
   send({ type: 'removePost', id: post.id }); assert.equal(st.musters.blue.posts.length, 0);
   JSON.parse(JSON.stringify(st));
   // bridges: a cycle bridge over the Lune takes infantry only; a road bridge over it takes anything
@@ -1044,7 +1044,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(lc.find(c => c.ids.includes('tc')).infantryOnly && !lc.find(c => c.ids.includes('tr')).infantryOnly, 'cycle bridge: infantry only; road bridge (even a narrow one): anything');
   const rule = B.bridgeVehicleRule(m2); assert.equal(rule.road({ id: 'tr', kind: 'tertiary', width: 2 }), true); assert.equal(rule.road({ id: 'tc', kind: 'cycleway', width: 2.2, foot: true }), false);
   const info = B.bridgeAt(m2, 0, ry); assert(info && info.infantryOnly && info.crosses === 'River Lune', 'tapping the cycle bridge');
-  console.log(`rally posts: ${sq.map(q => q.name).join(', ')} at the post; $${st.musters.blue.spent}M spent; bridge card: ${info.name}, ${info.takes}`);
+  console.log(`rally posts: ${sq.map(q => q.name).join(', ')} at the post; £${st.musters.blue.spent}M spent; bridge card: ${info.name}, ${info.takes}`);
 }
 // Invasion (Dec 15): five objectives picked from the candidates, taken in order when no defenders are left in them;
 // the clock runs out -> the defenders win; defenders can't walk into the no-entry zone.
@@ -1104,7 +1104,7 @@ assert.equal(st.inv.cur, 0, 'not taken while a defender is in it'); assert.equal
 {
   const G = await import('../public/src/sim/game.js'), IV = await import('../public/src/sim/invasion.js');
   const st = createGame(map, terrain, { seed: 21, muster: true, redArmy: { rifle: 2 } }); st.paused = false;
-  assert.equal(st.musters.blue.money, G.BUDGET); assert.equal(st.musters.red.money, G.BUDGET - 6, 'the attacker\'s opening force comes out of his purse');
+  assert.equal(st.musters.blue.money, G.DEFENDER_BUDGET); assert.equal(st.musters.red.money, G.BUDGET - 6, 'the attacker\'s opening force comes out of his purse');
   applyCommand(st, ctx, { team: 'red', type: 'buy', at: 'base', item: 'rifle' }); assert.equal(G.musterLeft(st, 'red'), G.BUDGET - 9, 'the attacker buys at his base during the game');
   assert.equal(st.squads.filter(q => q.team === 'red').length, 3);
   const roads = map.roads.filter(r => !r.bridge && !r.foot && !r.area && r.width >= 4), L = roads[0].line, at = t => [L[0][0] + (L[1][0] - L[0][0]) * t, L[0][1] + (L[1][1] - L[0][1]) * t];

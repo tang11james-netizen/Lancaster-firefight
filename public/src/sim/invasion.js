@@ -10,8 +10,8 @@
 // lat/lon so they stay put if the map area changes. Names are the real places there on OpenStreetMap.
 import { makeProjection } from './osm.js';
 
-// Money (Yusuf, Dec 15: yes to Squad-style money as tickets, defender income, attacker bonus): income = $M a minute the
-// defenders earn while at least one of them is inside the objective being fought for; bonus = $M the attackers get for each
+// Money (Yusuf, Dec 15: yes to Squad-style money as tickets, defender income, attacker bonus): income = £M a minute the
+// defenders earn while at least one of them is inside the objective being fought for; bonus = £M the attackers get for each
 // objective they take. Both are added to the side's purse (state.musters, see game.js). Numbers are my picks.
 export const INVASION = { minutes: 35, hold: 10, income: 2, bonus: 20 };   // game length, seconds of holding an empty objective to take it
 
@@ -130,7 +130,7 @@ export function invasionStep(state, dt) {
       if (I.hold >= V.hold) {
         I.taken.push(Math.round(state.time)); I.cur++; I.hold = 0; I.def = I.att = 0;
         state.log.push({ t: state.time, msg: `Objective ${o.n}, ${o.name}, has fallen to the attackers` });
-        const am = state.musters && state.musters[att]; if (am) { am.money = Math.round((am.money + V.bonus) * 1000) / 1000; state.log.push({ t: state.time, msg: `Attackers get $${V.bonus}M for taking it` }); }
+        const am = state.musters && state.musters[att]; if (am) { am.money += V.bonus; state.log.push({ t: state.time, msg: `Attackers get £${V.bonus}M for taking it` }); }
         if (I.cur >= V.objectives.length) { state.winner = att; state.winReason = 'all five objectives taken'; return; }
         const nx = V.objectives[I.cur]; state.log.push({ t: state.time, msg: `Next: objective ${nx.n}, ${nx.name}` });
       }

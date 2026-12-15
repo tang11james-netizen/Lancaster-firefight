@@ -13,7 +13,7 @@
 <div id="topbar">
   <b>Lancaster Firefight</b>
   <button id="pauseBtn">Pause (Space)</button>
-  <span id="clock">0:00</span>
+  <span id="clock">0:00</span><strong id="funds"></strong>
   <span id="speed">Speed: <button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button></span>
   <button id="contoursBtn">Contours (C)</button>
   <button id="gridBtn" class="on">Grid (G)</button>
@@ -22,6 +22,10 @@
 </div>
 <div id="panel">
   <div id="selection">No squad selected.</div>
+  <div id="fieldCtl" hidden>
+    <button id="runnerBtn">Send runner</button> <small id="supplyHint"></small>
+    <div id="wallActions"></div>
+  </div>
   <div id="teamCtl" hidden>Command:
     <button data-team="">Whole squad</button><button data-team="A">Alpha team</button><button data-team="B">Bravo team</button> <small>(Tab)</small>
   </div>
@@ -35,7 +39,7 @@
     <button id="watchBtn">Watch area (T)</button><button id="supBtn">Suppress area (F)</button><button id="smokeBtn">Throw smoke (K)</button> <small id="smokeLeft"></small><button id="clearFocusBtn" hidden>Clear</button> <small id="focusState"></small>
   </div>
   <div id="artyCtl" hidden>Artillery:
-    <button id="fireBtn">Fire mission (R)</button> Shells: <button data-ammo="he" class="on">HE</button><button data-ammo="smoke">Smoke</button> Rounds: <button data-rounds="3">3</button><button data-rounds="6" class="on">6</button><button data-rounds="12">12</button>
+    <button id="fireBtn">Fire mission (R)</button> Shells: <button data-ammo="he" class="on">HE £1,000</button><button data-ammo="smoke">Smoke £1,500</button> Rounds: <button data-rounds="3">3</button><button data-rounds="6" class="on">6</button><button data-rounds="12">12</button>
     <button id="ceaseBtn" hidden>Cease fire</button> <small id="artyState"></small>
   </div>
   <div id="supplyCtl" hidden>Truck:
@@ -44,6 +48,8 @@
     <select id="refillType" aria-label="Crates to fetch"></select>
     <button id="deliveryBtn">Deliver to map ▾ (L)</button> <small id="supplyState"></small>
     <div id="resupplyMenu" class="menu" hidden>
+      <button data-load="infantry">Infantry · bullets, frags and smoke</button>
+      <button data-load="cram">C-RAM ammunition</button>
       <button class="sub" data-sub="subArty">Artillery ▸</button>
       <div id="subArty" class="submenu" hidden><button data-load="he">HE shell crates</button><button data-load="smoke">Smoke shell crates</button></div>
       <button class="sub" data-sub="subEng">Combat engineering ▸</button>
@@ -61,7 +67,9 @@
 </div>
 <div id="help">
   <b>Controls</b><br>
-  <b>Invasion:</b> the attackers (from their base in Morecambe) must take objectives 1 to 5 in order before the clock (35 min) runs out; each objective is one of several marked sites, picked at random when the game starts, and falls when no defenders are left in it. Defenders may not enter the blue no-entry zone (the north of the map and Morecambe). The card at the top shows the clock and the objectives: tap one to look at it. You defend. The map opens on your supply base (at Lancaster University). Press <i>Place rally posts</i> and click roads to put up to 6 convoy rally posts. Click the base or a post (its flag) to buy troops there from your $100M: rifle squads, anti-tank or marksman teams, combat engineers, L118s and mortars, supply trucks, medics, tanks. Each one arrives in a column along the road, its head at the post. Click any bridge to see what it is and what can cross it (the cycle bridges and the Lune Aqueduct take infantry only). Each rifle squad is Alpha team (squad leader, team leader, automatic rifleman with the M249, grenadier with the M320, marksman) and Bravo team (team leader, automatic rifleman, grenadier, rifleman). Left-click a soldier to select the squad; click him again for just his fire team (Tab or the panel buttons switch). Shift adds.<br>
+  <b>Squads</b> · Nearby impacts interrupt the whole squad for 60 seconds after the last shell. Stop cancels the return order. In a building with a shared wall, select the squad and use <i>Break wall</i> to enter next door on the same floor.<br>
+  <b>Resupply</b> · Infantry crates refill soldiers within 100 m once each. For a distant crate, select the squad and choose <i>Send runner</i>. Both sides can use dropped ammunition. C-RAM uses its own crates and moves with a logistics truck.<br>
+  <b>Invasion:</b> the attackers (from their base in Morecambe) must take objectives 1 to 5 in order before the clock (35 min) runs out; each objective is one of several marked sites, picked at random when the game starts, and falls when no defenders are left in it. Defenders may not enter the blue no-entry zone (the north of the map and Morecambe). The card at the top shows the clock and the objectives: tap one to look at it. You defend. The map opens on your supply base (at Lancaster University). Press <i>Place rally posts</i> and click roads to put up to 6 convoy rally posts. Click the base or a post (its flag) to buy troops there from your £80M: rifle squads, anti-tank or marksman teams, combat engineers, L118s and mortars, supply trucks, medics, tanks. Each one arrives in a column along the road, its head at the post. Click any bridge to see what it is and what can cross it (the cycle bridges and the Lune Aqueduct take infantry only). Each rifle squad is Alpha team (squad leader, team leader, automatic rifleman with the M249, grenadier with the M320, marksman) and Bravo team (team leader, automatic rifleman, grenadier, rifleman). Left-click a soldier to select the squad; click him again for just his fire team (Tab or the panel buttons switch). Shift adds.<br>
   Formation: 1 line, 2 column, 3 double column, 4 arrowhead.<br>
   Right-click and drag: place the formation where you press, drag to face it; release to go. A plain right-click moves them facing the way they walk.
   The placed band stays on the map while the group is selected: drag its middle to move it, its arrow to turn it, either end to stretch or shorten it (and swing it round). On the way they go in two files along the sides of a road (one file where it is narrow or on a bridge) and only use your formation in open fields and woods, then they take their places.
@@ -87,7 +95,7 @@
   <button id="tContours">Contours</button><button id="tGrid" class="on">Grid</button><button id="tSound">Sound on</button>
   <button id="tStop">Stop</button><button id="tPause">Pause / Go</button>
 </div>
-<div id="touchHelp"><b>Touch:</b> tap a soldier (or a team pin when zoomed out) to select his squad, tap him again for his fire team. To move them, touch and hold where they should go, then drag to face the formation and let go (tapping the map just lets go of them). The band stays: drag its middle, arrow or ends. Panel: Sneak / Normal / Hurry, and Watch or Suppress an area or Throw smoke (then tap the area). Tap a house to see its windows. Tank: drag a dot on its route to bend it; tap a big dot to remove it; red means impossible. Gun: tap Fire mission, pick the rounds, then tap the target area (drag to widen it). Truck: Resupply, pick Artillery or Combat engineering and what to bring, then tap where the crates go. Engineers near a wire or mine crate: Place barbed wire / Place mines, then draw the line with one finger. One finger drags the map, two fingers zoom.</div>
+<div id="touchHelp"><b>Touch:</b> tap a soldier (or a team pin when zoomed out) to select his squad, tap him again for his fire team. To move them, touch and hold where they should go, then drag to face the formation and let go (tapping the map just lets go of them). The band stays: drag its middle, arrow or ends. Panel: Sneak / Normal / Hurry, and Watch or Suppress an area or Throw smoke (then tap the area). Tap a house to see its windows. Tank: drag a dot on its route to bend it; tap a big dot to remove it; red means impossible. Gun: tap Fire mission, pick the rounds, then tap the target area (drag to widen it). Use Deliver to map to choose a crate and where to drop it. Infantry crates refill troops within 100 m. Use Send runner for distant squads. Use Break wall to cross a shared wall on the same floor. Engineers near a wire or mine crate: Place barbed wire / Place mines, then draw the line with one finger. One finger drags the map, two fingers zoom.</div>
 <div id="tooltip" hidden></div>
 <div id="cursorInfo">Grid —</div>
 <div id="focusHint" hidden></div>

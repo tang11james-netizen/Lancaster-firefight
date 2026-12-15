@@ -3,7 +3,8 @@
 // with numbers rounded to centimetres. Shots and explosions (effects) live only a fraction of a second, so the host
 // collects every new one after each tick and sends each exactly once; the other player's page ages them itself.
 
-const round = (k, v) => typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 100) / 100 : v;
+// Money is in millions. Keep the full balance so a guest sees every shell charge.
+const round = (k, v) => k !== 'money' && typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 100) / 100 : v;
 const enc = v => JSON.stringify(v, round);
 const LISTS = ['units', 'squads'];   // arrays of objects with an id: sent per object, per key
 

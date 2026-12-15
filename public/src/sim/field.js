@@ -1,0 +1,240 @@
+// Orders that temporarily interrupt a soldier's normal movement.
+// Only geometry is cached across games. Damage and openings belong to a match.
+import { T, findPath } from './terrain.js';
+
+export const SUPPLY_RADIUS = 100;
+export const COVER_TIME = 60;
+export const HOLE_RADIUS = 3;
+export const CRAM = { radius: 350, chance: 0.6, capacity: 12 };
+export const SHELL_PRICE = { he: 1000, smoke: 1500 };
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const onFoot = u => u.hammer && u.alive && !u.mounted;
+const available = u => onFoot(u) && !u.broken && !u.shelter && !u.fetch && !u.work && u.board == null;
+const log = (s, msg) => s.log.push({ t: s.time, msg });
+
+export function structureLimits(b) {
+  return ['industrial', 'warehouse', 'retail', 'commercial', 'factory', 'supermarket'].includes(b.type)
+    ? { roof: 5, floor: 2 } : { roof: 2, floor: 1 };
+}
+
+// The impact that opens a layer stops there. A later hit must overlap the opening.
+export function damageBuilding(state, b, id, x, y) {
+  const limits = structureLimits(b);
+  const damage = state.damage[id] ||= { hits: 0, holes: [] };
+  const hole = damage.holes.find(h => distance(h, { x, y }) <= HOLE_RADIUS);
+  if (!hole) {
+    if (++damage.hits >= limits.roof) {
+      damage.hits = 0;
+      damage.holes.push({ x, y, floor: b.levels - 1, hits: 0 });
+    }
+    return null;
+  }
+  const floor = hole.floor;
+  if (floor > 0 && ++hole.hits >= limits.floor) { hole.floor--; hole.hits = 0; }
+  return floor;
+}
+
+const wallCache = new WeakMap();
+// Reject narrow gaps and corner contacts that look like shared walls on the 4 m grid.
+function sharesEdge(a, b) {
+  for (let i = 0; i < a.length; i++) {
+    const [x, y] = a[i], [ex, ey] = a[(i + 1) % a.length];
+    const len = Math.hypot(ex - x, ey - y);
+    if (len < 1) continue;
+    const dx = (ex - x) / len, dy = (ey - y) / len;
+    const along = ([px, py]) => (px - x) * dx + (py - y) * dy;
+    const near = ([px, py]) => Math.abs((px - x) * dy - (py - y) * dx) < 0.3;
+    for (let j = 0; j < b.length; j++) {
+      const p = b[j], q = b[(j + 1) % b.length];
+      if (!near(p) || !near(q)) continue;
+      const lo = Math.min(along(p), along(q)), hi = Math.max(along(p), along(q));
+      if (Math.min(len, hi) - Math.max(0, lo) >= 1) return true;
+    }
+  }
+  return false;
+}
+
+export function sharedWalls({ terrain: t, map }, from) {
+  if (from == null || !map.buildings[from]) return [];
+  if (!wallCache.has(t)) wallCache.set(t, new Map());
+  const cache = wallCache.get(t);
+  if (cache.has(from)) return cache.get(from);
+  const poly = map.buildings[from].poly, cells = poly.map(p => t.toCell(...p));
+  const xs = cells.map(p => p[0]), ys = cells.map(p => p[1]), byId = new Map();
+  const maxX = Math.max(...xs), maxY = Math.max(...ys);
+  for (let i = Math.min(...xs); i <= maxX; i++) for (let j = Math.min(...ys); j <= maxY; j++) {
+    if (!t.inside(i, j) || t.building[j * t.w + i] !== from) continue;
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      if (!t.inside(i + dx, j + dy)) continue;
+      const to = t.building[(j + dy) * t.w + i + dx];
+      if (to < 0 || to === from) continue;
+      const [ax, ay] = t.cellCentre(i, j), [bx, by] = t.cellCentre(i + dx, j + dy);
+      if (!byId.has(to)) byId.set(to, []);
+      byId.get(to).push({ from, to, ax, ay, bx, by, x: (ax + bx) / 2, y: (ay + by) / 2 });
+    }
+  }
+  const walls = [];
+  for (const [to, edges] of byId) if (sharesEdge(poly, map.buildings[to].poly)) {
+    // Choose the same edge when approaching from either house.
+    edges.sort((a, b) => a.x - b.x || a.y - b.y);
+    walls.push(edges[Math.floor(edges.length / 2)]);
+  }
+  cache.set(from, walls);
+  return walls;
+}
+
+export const connects = (w, a, b) => (w.from === a && w.to === b) || (w.to === a && w.from === b);
+export const opening = (s, a, b, floor) => s.breaches?.find(w => w.floor === floor && connects(w, a, b));
+const halt = u => { u.order = null; u.path = []; u.stairsLeft = 0; u.board = null; };
+const objective = u => {
+  const o = u.order;
+  if (!o || !['move', 'floor'].includes(o.kind)) return null;
+  const { x, y, building, floor, mode = 'normal', face, group } = o;
+  return { x, y, building, floor, mode, face, group };
+};
+
+function walk(t, u, goal) {
+  const { x, y, building = null, floor = 0 } = goal;
+  const path = findPath(t, u.x, u.y, x, y, [u.building, building],
+    { startLayer: u.layer || 0, goalLayer: goal.layer });
+  if (!path) return false;
+  halt(u);
+  u.order = { kind: 'move', mode: 'hurry', ...goal, building, floor };
+  u.path = path;
+  return true;
+}
+
+export function breach(state, ctx, units, cmd) {
+  const { from, to, floor } = cmd;
+  const wall = sharedWalls(ctx, from).find(w => w.to === to);
+  if (!wall || !Number.isInteger(floor) || floor < 0 || floor >= ctx.map.buildings[to].levels) return;
+  for (const u of units) {
+    if (!available(u) || u.kind === 'crew' || u.runner || u.building !== from || u.floor !== floor) continue;
+    if (walk(ctx.terrain, u, { x: wall.ax, y: wall.ay, building: from, floor })) {
+      u.breach = { from, to, floor, left: 4 };
+    }
+  }
+}
+
+function breachStep(s, ctx, u, dt) {
+  const b = u.breach;
+  if (u.order) return;
+  const wall = sharedWalls(ctx, b.from).find(w => w.to === b.to);
+  if (u.building !== b.from || u.floor !== b.floor || Math.hypot(u.x - wall.ax, u.y - wall.ay) > 1) { u.breach = null; return; }
+  if (!opening(s, b.from, b.to, b.floor)) {
+    if ((b.left -= dt) > 0) return;
+    s.breaches.push({ ...wall, floor: b.floor });
+    log(s, u.name + ' opened the shared wall');
+  }
+  u.breach = null;
+  // Only this one edge bypasses exterior doors. Keep the current storey.
+  u.order = { kind: 'cross', building: b.to, floor: b.floor, x: wall.bx, y: wall.by };
+  u.path = [[wall.bx, wall.by, 0]];
+}
+
+function seekCover(t, u) {
+  halt(u);
+  if (u.building != null) return;
+  const path = findPath(t, u.x, u.y, u.x, u.y, [], { seekCover: true, startLayer: u.layer });
+  if (!path?.length) return;
+  const [x, y] = path[path.length - 1], i = t.at(x, y);
+  const building = t.type[i] === T.BUILDING ? t.building[i] : null;
+  u.order = { kind: 'cover', x, y, building, floor: 0, mode: 'hurry' };
+  u.path = path;
+}
+
+export function takeCover(s, ctx, hit, stopWork) {
+  const affected = new Set(s.units.filter(u => onFoot(u) && distance(u, hit) <= 50).map(u => u.squad));
+  if (!affected.size) return;
+  for (const u of s.units) {
+    if (!onFoot(u) || !affected.has(u.squad)) continue;
+    if (u.shelter) { u.shelter.until = s.time + COVER_TIME; continue; }
+    const resume = u.runner ? u.runner.resume : u.breach || u.work || u.fetch || u.board != null ? null : objective(u);
+    u.shelter = { until: s.time + COVER_TIME, resume };
+    stopWork(s, [u]);
+    u.runner = null; u.breach = null; u.fetch = null; u.targetId = null;
+    seekCover(ctx.terrain, u);
+  }
+}
+
+function needs(u) {
+  return u.ammo < u.maxAmmo || u.frags < 2 || u.smoke < u.maxSmoke;
+}
+function refill(u) {
+  u.ammo = u.maxAmmo; u.frags = 2; u.smoke = u.maxSmoke;
+}
+const unused = (k, u) => !k.used?.includes(u.id);
+function issue(k, u) {
+  (k.used ||= []).push(u.id);
+  k.n--;
+}
+export function supplyNearby(s, k) {
+  if (k.ammo !== 'infantry') return;
+  for (const u of s.units) {
+    if (k.n <= 0) break;
+    if (onFoot(u) && !u.runner && needs(u) && distance(u, k) <= SUPPLY_RADIUS && unused(k, u)) {
+      issue(k, u);
+      refill(u);
+    }
+  }
+}
+const members = (s, u) => s.units.filter(p => p.squad === u.squad && onFoot(p));
+export function sendRunner(s, ctx, units) {
+  for (const squad of new Set(units.filter(u => u.hammer && u.kind !== 'crew').map(u => u.squad))) {
+    const group = members(s, { squad });
+    if (group.some(u => u.runner)) continue;
+    const u = group.slice().reverse().find(p => available(p) && !p.breach && !p.order?.lead);
+    if (!u) continue;
+    const crates = s.crates.filter(k => k.ammo === 'infantry' && k.n > 0 &&
+      group.some(p => needs(p) && unused(k, p) && distance(p, k) > SUPPLY_RADIUS));
+    crates.sort((a, b) => distance(a, u) - distance(b, u));
+    const resume = objective(u), home = { x: u.x, y: u.y, building: u.building, floor: u.floor, layer: u.layer };
+    const crate = crates.find(k => {
+      const i = ctx.terrain.at(k.x, k.y);
+      const building = ctx.terrain.type[i] === T.BUILDING ? ctx.terrain.building[i] : null;
+      return walk(ctx.terrain, u, { x: k.x, y: k.y, building, layer: k.layer });
+    });
+    if (!crate) { log(s, 'No reachable infantry crate needed by this squad'); continue; }
+    u.runner = { crate: crate.id, resume, home };
+    log(s, u.name + ' is collecting infantry supplies');
+  }
+}
+
+function runnerStep(s, ctx, u) {
+  const r = u.runner;
+  if (u.order) return;
+  const group = members(s, u);
+  if (!r.carry) {
+    const k = s.crates.find(c => c.id === r.crate);
+    r.carry = [];
+    if (k && distance(k, u) <= 3 && (k.layer || 0) === u.layer) {
+      for (const p of group) if (k.n > 0 && needs(p) && unused(k, p)) {
+        issue(k, p); r.carry.push(p.id);
+      }
+    }
+  }
+  const home = group.find(p => p !== u) || r.home;
+  if (distance(u, home) > 4 || u.building !== home.building || u.floor !== home.floor || u.layer !== home.layer) {
+    const { x, y, building, floor, layer } = home;
+    if (walk(ctx.terrain, u, { x, y, building, floor, layer })) return;
+    log(s, u.name + ' cannot reach the squad');
+  } else {
+    for (const p of group) if (r.carry.includes(p.id)) refill(p);
+    log(s, u.name + (r.carry.length ? ' resupplied the squad' : ' returned empty-handed'));
+  }
+  u.runner = null;
+  if (r.resume) walk(ctx.terrain, u, r.resume);
+}
+
+export function fieldStep(s, ctx, u, dt) {
+  if (u.broken) { u.runner = null; u.breach = null; return; }
+  if (u.shelter) {
+    if (s.time + 1e-8 < u.shelter.until) return;
+    const goal = u.shelter.resume;
+    u.shelter = null;
+    halt(u);
+    if (goal && !walk(ctx.terrain, u, goal)) log(s, u.name + ' cannot return to the objective');
+  }
+  if (u.runner) runnerStep(s, ctx, u);
+  if (u.breach) breachStep(s, ctx, u, dt);
+}

@@ -164,3 +164,30 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #refillType { font: inherit; max-width: 100%; padding: 5px; border-radius: 4px; color: #26303a; background: white; }
 #supplyState { display: block; margin-top: 5px; }
 @media (pointer: coarse) { #supplyCtl > button, #refillType { min-height: 42px; margin: 2px 0; } }
+
+#funds { color: #315235; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#fieldCtl { border-top: 1px solid #cbc6b2; padding: 5px 0; }
+#wallActions button { margin: 4px 4px 0 0; }
+#selection { max-height: 40vh; overflow-y: auto; }
+#panel { max-height: calc(100vh - 100px); overflow-y: auto; }
+@media (pointer: coarse) {
+  #fieldCtl button, #resupplyMenu button { min-height: 34px; }
+  #topbar { gap: 6px; font-size: 12px; }
+}
+
+/* Keep the balance and clock on one line. Touch already has these controls below the map. */
+#topbar { max-width: calc(100vw - 38px); white-space: nowrap; }
+#status { overflow: hidden; text-overflow: ellipsis; }
+#cursorInfo { pointer-events: none; }
+@media (pointer: coarse) {
+  #topbar { padding: 2px 10px; gap: 12px; }
+  #topbar > button { display: none; }
+  #speed button { font-size: 14px; padding: 6px 12px; }
+  #touchHelp { top: 218px; max-height: calc(100vh - 410px); overflow: auto; }
+  #attribution { top: 44px; }
+  #touchBar { max-width: calc(100vw - 410px); }
+}
+@media (max-width: 860px) {
+  #topbar > b, #status { display: none; }
+  #touchBar { max-width: 45vw; }
+}
