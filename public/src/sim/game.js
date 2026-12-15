@@ -1,7 +1,7 @@
 // Authoritative game simulation. No DOM, no rendering: the same module can run in a
 // Node/WebSocket server later. All game state is plain JSON (serialisable snapshot);
 // players change it only by sending commands through applyCommand().
-import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, ATTACKER_BASE } from './invasion.js';
+import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, roleTeam, ATTACKER_BASE } from './invasion.js';
 import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
 import { luneCrossings } from './bridges.js';
 import { T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable } from './terrain.js';
@@ -539,8 +539,12 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
   const proj = makeProjection(map.bbox);
   const state = { version: 3, time: 0, tick: 0, paused: false, rng: seed, nextId: 1, units: [], squads: [], effects: [], smoke: [], incoming: [], craters: [], crates: [], wire: [], mines: [], wind: 0.25 * Math.sin(seed * 12.9898), log: [], winner: null };   // wind: the way smoke drifts (Lancaster: mostly westerly, so drifting east)
   const deployed = !muster && isDeployed(army) ? cleanDeploy(army) : null, buy = muster ? {} : deployed ? deployTotal(deployed) : cleanArmy(army || scenario.army || DEFAULT_ARMY); state.army = buy; if (deployed) state.deploy = deployed;
-  if (muster) state.muster = { team: 'blue', posts: [], spent: 0, next: 1 };   // the defender starts with nothing on the map and buys at the base or a rally post (see applyMuster)
   const redBuy = redArmy ? cleanArmy(redArmy) : null; if (redBuy) state.redArmy = redBuy;   // two players: the attacker bought a force too
+  // Money (Dec 15, Invasion): each side has its own purse, BUDGET to start. The defender starts with nothing on the map and
+  // buys at the base or a rally post (see applyMuster); in a two-player game the attacker's opening force comes out of his
+  // purse and he can buy more at his base or his own rally posts during the game. Money works as tickets: a side with nobody
+  // left and not enough money for anything has lost. Income: see invasion.js.
+  if (muster) { state.musters = { blue: newMuster('blue', BUDGET) }; if (redBuy) state.musters.red = newMuster('red', Math.round((BUDGET - armyCost(redBuy)) * 10) / 10); }
   const { add, spawnForce } = forces(state, map, terrain);
   // --- Blue (defenders): the sections bought, on foot near the castle (the first rifle squad on the castle itself) ---
   let bx0, by0;
@@ -582,38 +586,42 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
 // column along the road: its head at the post, the rest stretching back along the road the way it came (towards the base;
 // at the base, away from the enemy). Later purchases at the same place queue up behind whoever is still standing there.
 export const RALLY = { max: 6, snap: 40, apart: 40, gap: 6 };
-export const musterPoints = state => { const m = state.muster; if (!m) return []; const b = state.sides && state.sides[m.team] && state.sides[m.team].base;
+const newMuster = (team, money) => ({ team, posts: [], spent: 0, money, next: 1 });
+export const musterOf = (state, team = 'blue') => (state.musters && state.musters[team]) || null;
+export const musterPoints = (state, team = 'blue') => { const m = musterOf(state, team); if (!m) return []; const b = state.sides && state.sides[m.team] && state.sides[m.team].base;
   return [...(b ? [{ id: 'base', name: 'Supply base', x: b.x, y: b.y, base: true }] : []), ...m.posts]; };
-export const musterLeft = state => state.muster ? Math.round((BUDGET - state.muster.spent) * 10) / 10 : 0;
-export const musterBought = (state, id) => state.muster ? (state.muster.bought || {})[id] || 0 : 0;
+export const musterLeft = (state, team = 'blue') => { const m = musterOf(state, team); return m ? Math.floor(m.money * 10 + 1e-6) / 10 : 0; };
+// How many of a catalogue item the side has on the map now (bought ones with anyone still alive): at most MAX_EACH at once.
+export const musterBought = (state, id, team = 'blue') => state.squads.filter(q => q.team === team && q.item === id && q.unitIds.some(uid => { const u = state.units.find(v => v.id === uid); return u && u.alive; })).length;
+export const CHEAPEST = Math.min(...CATALOGUE.map(c => c.cost));
 function applyMuster(state, ctx, cmd) {
-  const { map, terrain } = ctx, m = state.muster; if (!m || cmd.team !== m.team) return;
+  const { map, terrain } = ctx, m = musterOf(state, cmd.team); if (!m) return;
   const say = msg => state.log.push({ t: state.time, msg });
   if (cmd.type === 'rallyPost') {
     if (!Number.isFinite(cmd.x) || !Number.isFinite(cmd.y)) return;
     if (m.posts.length >= RALLY.max) { say(`All ${RALLY.max} rally posts are placed`); return; }
     const sp = nearestVehicleSpot(terrain, cmd.x, cmd.y, RALLY.snap, true); if (!sp) { say('A rally post has to be on a road'); return; }
-    if (inNoEntry(state, ctx, sp[0], sp[1])) { say('Not in the defenders\' no-entry zone'); return; }
-    if (musterPoints(state).some(q => Math.hypot(q.x - sp[0], q.y - sp[1]) < RALLY.apart)) { say('Too close to another rally post'); return; }
+    if (m.team === roleTeam(state, 'defender') && inNoEntry(state, ctx, sp[0], sp[1])) { say('Not in the defenders\' no-entry zone'); return; }
+    if (musterPoints(state, m.team).some(q => Math.hypot(q.x - sp[0], q.y - sp[1]) < RALLY.apart)) { say('Too close to another rally post'); return; }
     let n = 1; while (m.posts.some(q => q.n === n)) n++;
     m.posts.push({ id: 'post-' + m.next++, n, name: `Rally post ${n}`, x: sp[0], y: sp[1] }); m.posts.sort((a, b) => a.n - b.n);
     say(`Rally post ${n} placed`); return;
   }
   if (cmd.type === 'removePost') { const q = m.posts.find(p => p.id === cmd.id); if (q) { m.posts = m.posts.filter(p => p !== q); say(`${q.name} removed`); } return; }
   // buy one of a catalogue item at a point
-  const c = CATALOGUE.find(x => x.id === cmd.item), pt = musterPoints(state).find(q => q.id === cmd.at); if (!c || !pt) return;
+  const c = CATALOGUE.find(x => x.id === cmd.item), pt = musterPoints(state, m.team).find(q => q.id === cmd.at); if (!c || !pt) return;
   m.bought = m.bought || {};
-  if ((m.bought[c.id] || 0) >= MAX_EACH) { say(`No more than ${MAX_EACH} of each`); return; }
-  if (c.cost > BUDGET - m.spent + 1e-9) { say(`Not enough money left for a ${c.name}`); return; }
-  const base = musterPoints(state).find(q => q.base), foe = Object.entries(state.sides || {}).find(([t]) => t !== m.team), fb = foe && foe[1].base;
+  if (musterBought(state, c.id, m.team) >= MAX_EACH) { say(`No more than ${MAX_EACH} of each on the map at once`); return; }
+  if (c.cost > m.money + 1e-9) { say(`Not enough money left for a ${c.name}`); return; }
+  const base = musterPoints(state, m.team).find(q => q.base), foe = Object.entries(state.sides || {}).find(([t]) => t !== m.team), fb = foe && foe[1].base;
   const away = base && fb ? (() => { const d = Math.hypot(base.x - fb.x, base.y - fb.y) || 1; return [pt.x + (base.x - fb.x) / d * 2000, pt.y + (base.y - fb.y) / d * 2000]; })() : [pt.x, pt.y + 2000];
   const rear = pt.base || !base || Math.hypot(base.x - pt.x, base.y - pt.y) < 150 ? away : [base.x, base.y];   // the defenders' rear: back towards their base (at the base: away from the enemy's)
   const col = roadChain(terrain, pt.x, pt.y, rear[0], rear[1]);
   const sid = Math.max(0, ...state.squads.filter(q => q.team === m.team && q.id < 100).map(q => q.id)) + 1, firstSq = state.squads.length;
   forces(state, map, terrain).spawnForce(m.team, { [c.id]: 1 }, pt.x, pt.y, col.heading(0) + Math.PI, sid);
   const fresh = state.squads.slice(firstSq); if (!fresh.length) { say(`No room for a ${c.name} at ${pt.name}`); return; }
-  layoutColumn(state, terrain, col, fresh);
-  m.spent = Math.round((m.spent + c.cost) * 10) / 10; m.bought[c.id] = (m.bought[c.id] || 0) + 1; state.army[c.id] = (state.army[c.id] || 0) + 1;
+  layoutColumn(state, terrain, col, fresh); for (const q of fresh) q.item = c.id;
+  m.spent = Math.round((m.spent + c.cost) * 10) / 10; m.money = Math.round((m.money - c.cost) * 1000) / 1000; m.bought[c.id] = (m.bought[c.id] || 0) + 1; state.army[c.id] = (state.army[c.id] || 0) + 1;
   say(`${fresh.map(q => q.name).join(', ')} arrived at ${pt.base ? 'the supply base' : pt.name}`);
 }
 // A line along the roads from (x, y) back towards (rx, ry), up to L metres: at(s) is the point s metres back from the head,
@@ -1205,9 +1213,11 @@ export function step(state, ctx, dt = TICK) {
   if (state.smoke && state.smoke.length && state.tick % 20 === 0) state.smoke = state.smoke.filter(c => state.time < c.t0 || smokeDensity(c, state.time) > 0);
   noEntryAfter(state, ctx, ne);
   invasionStep(state, dt); if (state.winner) return;
-  const teams = new Set(state.units.filter(u => u.alive).map(u => u.team));
-  const waiting = state.muster && !state.units.some(u => u.team === state.muster.team);   // the defender has not bought anything yet
-  if (teams.size === 1 && !waiting) state.winner = [...teams][0];
+  // A side is out when nobody of it is left and (where it can buy) it can't afford anything more: money works as tickets.
+  const onMap = new Set(state.units.filter(u => u.alive).map(u => u.team));
+  const inGame = t => onMap.has(t) || (musterOf(state, t) && musterOf(state, t).money + 1e-9 >= CHEAPEST);
+  const left = ['blue', 'red'].filter(inGame);
+  if (left.length === 1) { state.winner = left[0]; if (state.invasion) state.winReason = `the ${state.sides && state.sides[left[0] === 'blue' ? 'red' : 'blue'] ? state.sides[left[0] === 'blue' ? 'red' : 'blue'].role + 's' : 'enemy'} have no one left and no money for more`; }
 }
 
 // One shot (or burst) at a target: hit chance from range, movement, facing, focus, suppression and cover.
