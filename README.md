@@ -52,14 +52,36 @@ before sharing the code.
 
 The game starts **paused**. Give orders, then press Space.
 
+### Invasion (Dec 15)
+
+The game mode is **Invasion** (`public/src/sim/invasion.js`). The attackers start at their supply base in **Morecambe**;
+the defenders' base is at **Lancaster University**. There are five objectives, taken **in order** (1 to 5, north to
+south). For each, Yusuf marked several candidate sites on the map; when the game starts one of each is picked at random:
+
+| Objective | Candidate sites (from OpenStreetMap) |
+|---|---|
+| 1 | Beaumont Gate Farm, Hammerton Hall Farm, Lancaster Business Park, Sainsbury's Morecambe, Beaumont College, Skerton Allotments, Watery Lane estate, Lancaster and Morecambe College, Standfast and Barracks |
+| 2 | St Luke's Skerton, Alexandra Barracks, Asda superstore, HMP Lancaster Farms, Our Lady's Catholic College, Lancaster High School, Lancaster Retail Park, Far Moor hospital |
+| 3 | Sainsbury's Cable Street, Lancaster Castle, Lancaster Moor, Lune Business Park, Williamson Park |
+| 4 | Royal Lancaster Infirmary, University of Cumbria, Aldcliffe |
+| 5 | Jamea Al Kauthar, Moorside Primary School, Summerhouse Farm |
+
+An objective falls when attackers are inside it and **no defenders are left in it** for 10 seconds in a row; it stays
+taken. The attackers win by taking objective 5; the defenders win if the **35-minute** clock (game time, paused time
+doesn't count) runs out first. Wiping out the other side still wins too. **Defenders may not enter the no-entry zone**
+(the north of the map past the dashed blue line, Morecambe and the attackers' base): a defender who reaches its edge
+stops, and rally posts can't go there. The card at the top shows the clock, the current objective and a chip per
+objective (tap to look at it). Outlines were traced from Yusuf's screenshots as lat/lon, so they survive map changes.
+Numbers (`INVASION` in invasion.js) are my picks.
+
 ### Buying your force (defender)
 
 You are the defender and start with **nothing** but your supply base, with a budget of **$100 million**. The map opens
-on the base (on the A6 at Slyne, near the north end of the map). In the **Deploy** panel press **Place rally posts** and
+on the base (at Lancaster University, at the south edge of the map; before Dec 15 it was on the A6 at Slyne). In the **Deploy** panel press **Place rally posts** and
 click (tap) roads to put up to **6 convoy rally posts** (each snaps to the nearest road within 40 m; they must be 40 m
 apart). Click a post's flag, or the base, to open its shop and press **Buy**: each purchase arrives at once as a
 column along the road, its head at the post and the rest stretching back along the road towards the base (at the base,
-northwards). More purchases at the same place queue up behind whoever is still standing there. **Quick start at the
+away from the attackers' base). More purchases at the same place queue up behind whoever is still standing there. **Quick start at the
 base** buys the old fixed force (1 rifle squad, 1 tank, 2 howitzers, 2 trucks). You can buy during the game too. At
 most 8 of each. Commands `rallyPost`, `removePost`, `buy` (game.js `applyMuster`), so it works the same in two-player
 games. The attacker still buys in the shop before the game. Costs are game numbers (my picks), in `CATALOGUE` in game.js:
@@ -207,10 +229,9 @@ number inside a building).
     cracks and rubble on roads, pavements and paved yards; in woods (or on a single tree) the trees lie flattened round the
     crater; on a building, a hole torn in the roof with broken rafters and tiles thrown round it. In the river, just a splash.
 - **Sides and supply bases.** One side defends, the other attacks (for now you are the **defenders**; the red side is
-  the attackers but has no attack plan yet). The defenders' supply base is on the **north bank of the Lune** (Skerton:
-  the nearest proper road there), the attackers' at **Lancaster University** (the nearest road to it inside the map). A
-  base (dashed ring with a flag) has unlimited ammunition (construction supplies come later). Attacking vehicles will come
-  in on any road across the south edge of the map (red arrows); reinforcements themselves are not in yet.
+  the attackers but has no attack plan yet). Since Dec 15 (Invasion) the defenders' supply base is at **Lancaster University** and the
+  attackers' in **Morecambe** (the nearest proper road to each). A base (dashed ring with a flag) has unlimited
+  ammunition (construction supplies come later).
 - **Supply trucks: Truck 1 and Truck 2** (M1083 FMTV cargo trucks, a driver each, parked behind the guns), each starting
   with a pallet of 24 HE shells on board. Select one and press **Resupply (L)**: a drop-down opens with two drop-downs
   in it, **Artillery** (HE shell crates, Smoke shell crates) and **Combat engineering** (Barbed wire crates, 300 m;
@@ -380,8 +401,8 @@ drive over them. Other bridges: road bridges take vehicles, foot and cycle bridg
 The first screen offers **Play alone** (you defend against the old red pairs at Dalton Square) or
 **two players on two devices**: one player taps *Start a game for two*, picks Defend or Attack and gets a
 4-letter code; the other types the code under *Join a game* and gets the other side. Each buys a force in
-the shop ($100M each; the attacker starts about 450 m north of Lancaster University, facing north, with
-their supply base at the university). Both can pause, resume and change speed.
+the shop ($100M each; the attacker starts about 300 m out from their supply base in Morecambe, facing
+the defenders). Both can pause, resume and change speed.
 
 How it works: the starting player's page runs the simulation (`HostServer` in `net/online.js`, a
 `LocalServer` that also sends the state). `server.mjs` only pairs the two pages by code (`/play`

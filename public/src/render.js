@@ -384,7 +384,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.lineCap = 'round'; }
     if (hoverBuilding != null && P.buildings[hoverBuilding]) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 1.6 / cam.zoom * 2; ctx.stroke(P.buildings[hoverBuilding].p); }
     drawCraters(state.craters || []);
-    drawBases(state, team); drawCrates(state.crates || []); drawBridgeSel(view.bridge); drawRally(view.rally);
+    drawInvasion(state, team); drawBases(state, team); drawCrates(state.crates || []); drawBridgeSel(view.bridge); drawRally(view.rally);
     drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team)); drawJobs(view.jobs || [], view.drawLine);
     if (view.grid) drawGrid();
     // Shots.
@@ -675,6 +675,25 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.strokeStyle = `rgba(${col},1)`; ctx.lineWidth = 3 * k; ctx.stroke();
       const [lx, ly] = draw.pts[draw.pts.length - 1]; ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
       const label = draw.bad ? 'NOT THROUGH BUILDINGS OR WATER' : `${draw.what === 'wire' ? 'BARBED WIRE' : 'AT MINES'} · ${Math.round(draw.len)} m`; ctx.strokeText(label, lx + 6 * k, ly - 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, lx + 6 * k, ly - 4 * k); }
+  }
+  // Invasion: the defenders' no-entry zone (blue wash, dashed edge) and the five objectives (gold = the one being fought
+  // for now, red = taken, grey-blue = still to come), each with its number and name; the compound's name when zoomed in.
+  function drawInvasion(state, team) {
+    const V = state.invasion, I = state.inv || { cur: 0 }; if (!V) return; const k = 1 / cam.zoom; ctx.lineJoin = 'round';
+    const path = P => { ctx.beginPath(); P.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); };
+    for (const Z of V.noEntry || []) { path(Z); ctx.fillStyle = 'rgba(42,92,184,.10)'; ctx.fill(); ctx.setLineDash([14 * k, 8 * k]); ctx.strokeStyle = 'rgba(42,92,184,.9)'; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]);
+      const at = Z[Math.max(0, Math.floor((Z.length - 4) / 2))]; ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      const label = team === 'blue' ? 'NO ENTRY FOR DEFENDERS' : 'DEFENDERS\' NO-ENTRY ZONE'; ctx.strokeText(label, at[0], at[1] - 8 * k); ctx.fillStyle = 'rgba(42,92,184,1)'; ctx.fillText(label, at[0], at[1] - 8 * k); }
+    for (const o of V.objectives) {
+      const taken = o.n - 1 < I.cur, now = o.n - 1 === I.cur, col = taken ? '192,57,43' : now ? '230,160,0' : '70,90,120';
+      path(o.poly); ctx.fillStyle = `rgba(${col},${now ? 0.22 : 0.12})`; ctx.fill(); ctx.strokeStyle = `rgba(${col},.95)`; ctx.lineWidth = (now ? 4 : 2.5) * k; if (!now && !taken) ctx.setLineDash([8 * k, 5 * k]); ctx.stroke(); ctx.setLineDash([]);
+      let top = Infinity; for (const p of o.poly) top = Math.min(top, p[1]);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3.5 * k; ctx.strokeStyle = 'rgba(255,255,255,.92)';
+      const lines = [[`OBJ ${o.n} · ${o.name.toUpperCase()}${taken ? ' · TAKEN' : ''}`, `bold ${14 * k}px system-ui`]];
+      if (cam.zoom > 0.6) lines.push([o.compound, `${11 * k}px system-ui`]);
+      if (now && I.hold > 0) lines.push([`ATTACKERS TAKING IT: ${Math.ceil(V.hold - I.hold)} s`, `bold ${12 * k}px system-ui`]);
+      let y = top - 4 * k; for (const [t, f] of lines.reverse()) { ctx.font = f; ctx.strokeText(t, o.x, y); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(t, o.x, y); y -= parseFloat(f.match(/([\d.]+)px/)[1]) * 1.15; }
+    }
   }
   // Supply bases (a ring and a flag in the side's colour) and the attackers' entry roads on the south edge (arrows).
   function drawBases(state, team) {
