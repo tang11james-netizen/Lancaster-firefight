@@ -155,3 +155,9 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #invasion .objs button.now { background: #e6a000; border-color: #b07a00; color: #fff; font-weight: 700; }
 #invasion .objs button.taken { background: #c0392b; border-color: #8e2a20; color: #fff; text-decoration: line-through; }
 @media (pointer: coarse) { #invasion { font-size: 14px; } #invasion .objs button { font-size: 13px; padding: 6px 9px; } }
+
+#toggleObjectives { cursor: pointer; min-height: 32px; border: 1px solid #8a8470; border-radius: 5px; background: #fff; color: inherit; font: inherit; font-weight: 600; margin-right: 5px; padding: 3px 10px; }
+#toggleObjectives span { display: inline-block; width: 1em; font-size: 16px; }
+#objectiveDetails { margin-top: 4px; }
+@media (pointer: coarse) { #toggleObjectives { min-height: 44px; } }
+@media (max-width: 680px) { #invasion { left: auto; right: 6px; max-width: calc(100vw - 36px); } }

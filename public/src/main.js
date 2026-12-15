@@ -1,6 +1,6 @@
 import { LANCASTER_BBOX, fetchOverpass, osmToGameMap, summariseMap } from './sim/osm.js';
 import { buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
-import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionSpread, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, armyCost, cleanArmy, loadName, deployPoints, isDeployed, cleanDeploy, deployTotal, deployCost, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
+import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionArea, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, armyCost, cleanArmy, loadName, deployPoints, isDeployed, cleanDeploy, deployTotal, deployCost, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
 import { LocalServer } from './net/local.js';
 import { Link, HostServer, RemoteServer, OTHER, ROLE } from './net/online.js';
 import { makeRenderer, loadAssets } from './render.js';
@@ -400,8 +400,8 @@ async function start() {
       const sel = selGroups.has(key) || selGroups.has(String(sq.id)); if (!sel) continue; for (const u of mem) out.push({ poly: coneOf(u), sel }); }
     return out; };
   const missions = () => myGroups().filter(([, g]) => g.kind === 'gun' || g.kind === 'mortar').map(([key, g]) => { const u = gunOfGroup(st_(), g); if (!u || !u.alive || !u.mission) return null;
-    const m = u.mission, c = gunSpot(u), spread = missionSpread(m.r, Math.hypot(m.x - c[0], m.y - c[1]), !!m.spotter);
-    return { x: m.x, y: m.y, r: m.r, spread, spotter: m.spotter, mode: 'fire', n: m.left, key, c, sel: selGroups.has(key), danger: dangerClose(m.x, m.y, spread) }; }).filter(Boolean);
+    const m = u.mission, c = gunSpot(u), area = missionArea(u, m);
+    return { x: m.x, y: m.y, r: m.r, ...area, spotter: m.spotter, mode: 'fire', n: m.left, key, c, sel: selGroups.has(key), danger: dangerClose(m.x, m.y, area.spread) }; }).filter(Boolean);
   const dangerClose = (x, y, r) => mine().some(u => u.kind !== 'gun' && !u.mounted && Math.hypot(u.x - x, u.y - y) < r + 30);   // own troops inside the shell's reach   // own troops inside the shell's reach
   // while placing a fire mission: who would watch the rounds land there (checked a few times a second)
   let spotCache = { t: 0, x: NaN, y: NaN, name: null };
@@ -632,6 +632,13 @@ async function start() {
   });
 
   // Invasion card: time left, the objective being fought for, and a chip per objective (tap one to look at it).
+  const toggle = $('toggleObjectives'), details = $('objectiveDetails');
+  toggle.onclick = e => {
+    e.stopPropagation();
+    details.hidden = !details.hidden;
+    toggle.setAttribute('aria-expanded', String(!details.hidden));
+    toggle.querySelector('span').textContent = details.hidden ? '+' : '−';
+  };
   let invKey = '';
   function updateInvasion(st) {
     const V = st.invasion, I = st.inv, el = $('invasion'); if (!V || !I) { el.hidden = true; return; }
@@ -639,7 +646,9 @@ async function start() {
     const line = o ? `Objective ${o.n} of ${V.objectives.length}: <b>${esc(o.name)}</b> <small>(${esc(o.compound)})</small>` + (I.def ? ` · defenders in it: ${I.def}` : '') + (I.hold > 0 ? ` · <b>${att ? 'taking it' : 'being taken'}: ${Math.ceil(V.hold - I.hold)} s</b>` : '')
       : 'All five objectives taken';
     const key = `${I.cur}|${mm}:${ss}|${line}`; if (key === invKey && !el.hidden) return; invKey = key; el.hidden = false;
-    el.innerHTML = `<div><b>Invasion</b> · <span class="clock${left < 300 ? ' low' : ''}">${mm}:${String(ss).padStart(2, '0')}</span> left · ${line}</div>
+    $('invasionClock').textContent = `${mm}:${String(ss).padStart(2, '0')}`;
+    $('invasionClock').classList.toggle('low', left < 300);
+    details.innerHTML = `<div>${line}</div>
       <div class="objs">${V.objectives.map((q, k) => `<button data-obj="${k}" class="${k < I.cur ? 'taken' : k === I.cur ? 'now' : ''}" title="${esc(q.compound)}">${q.n} ${esc(q.name)}</button>`).join('')}</div>`;
     el.querySelectorAll('[data-obj]').forEach(b => b.onclick = e => { e.stopPropagation(); const q = V.objectives[+b.dataset.obj]; let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity; for (const [x, y] of q.poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
       R.cam.zoom = Math.max(0.3, Math.min(2.5, (innerHeight * 0.45) / Math.max(40, y1 - y0), (innerWidth * 0.6) / Math.max(40, x1 - x0))); R.cam.x = (x0 + x1) / 2; R.cam.y = (y0 + y1) / 2 - 50 / R.cam.zoom; });   // fit it, a little below the middle so its name shows
@@ -669,14 +678,14 @@ async function start() {
     { const gu = selGun(); $('artyCtl').hidden = !gu;
       if (gu) { document.querySelectorAll('#artyCtl button[data-rounds]').forEach(b => b.classList.toggle('on', +b.dataset.rounds === artyRounds)); $('ceaseBtn').hidden = !gu.mission; $('fireBtn').disabled = gu.shells <= 0;
         $('ceaseBtn').hidden = !selGuns().some(v => v.mission);
-        $('artyState').textContent = selGuns().filter(v => v.mission).map(v => `${v.name}: ${v.mission.left} of ${v.mission.rounds} to go, ${v.mission.spotter ? 'observed' : 'unobserved'}`).join(' · '); } }
+        $('artyState').textContent = selGuns().filter(v => v.mission).map(v => `${v.name}: ${v.mission.left} of ${v.mission.rounds} to go, ${!v.mission.spotter ? 'unobserved' : missionArea(v, v.mission).corrected ? 'observed' : 'awaiting first impact'}`).join(' · '); } }
     document.querySelectorAll('#moveCtl button').forEach(b => b.classList.toggle('on', gs.length > 0 && gs.every(g => (g.mode || 'normal') === b.dataset.mode)));
     const fo = gs.map(g => g.focus).find(Boolean); $('clearFocusBtn').hidden = !gs.some(g => g.focus || (g.teams || []).some(t => t.focus));
     { const men = gs.flatMap(g => g.unitIds).map(id => st.units.find(u => u.id === id)).filter(u => u && u.alive && !u.kind), n = men.reduce((a, u) => a + (u.smoke || 0), 0);
       $('smokeBtn').hidden = !men.length; $('smokeLeft').textContent = men.length ? `${n} smoke grenade${n === 1 ? '' : 's'}` : ''; $('smokeBtn').disabled = !n; }
     $('focusState').textContent = fo ? (fo.mode === 'watch' ? 'watching an area' : 'suppressing an area') : '';
     const label = k => { const sqq = st.squads.find(q => q.id === parseInt(k, 10)); const g = groupOf(st, k); return g === sqq ? sqq.name : `${sqq.name}: ${g.name} team`; };
-    const head = ks.map(k => { const g = groupOf(st, k), gu = gunOfGroup(st, g); return g.kind === 'tank' ? `<b>${g.name}</b> · ${TANK.name} · crew of 4` : g.kind === 'truck' ? `<b>${g.name}</b> · ${TRUCK.name} · driver` : g.kind === 'gun' ? `<b>${g.name}</b> · ${artOf(gu).name}, towed by an ${GUN.tow} · driver + ${g.unitIds.filter(id => { const u = st.units.find(v => v.id === id); return u && u.alive && u.kind === 'crew' && !u.driver; }).length} of ${GUN.crew} crew`
+    const head = ks.map(k => { const g = groupOf(st, k), gu = gunOfGroup(st, g); return g.kind === 'tank' ? `<b>${g.name}</b> · ${TANK.name} · crew of 4` : g.kind === 'truck' ? `<b>${g.name}</b> · ${TRUCK.name} · driver` : g.kind === 'gun' ? `<b>${g.name}</b> · ${artOf(gu).name} · ${g.unitIds.filter(id => { const u = st.units.find(v => v.id === id); return u && u.alive && u.kind === 'crew' && !u.driver; }).length} of ${g.unitIds.length - 1} crew`
       : `<b>${label(k)}</b>${g.kind === 'mortar' && gu ? ' · ' + artOf(gu).name : ''} · ${FORMATIONS[g.formation]} · ${g.unitIds.filter(id => st.units.find(u => u.id === id)?.alive).length} men`; }).join('<br>');
     $('selection').innerHTML = sel.length ? head + sel.map(u => {
       if (u.kind === 'tank') {
@@ -685,16 +694,16 @@ async function start() {
           + `<div class="ud">120 mm ${u.shells} · M240 ${u.ammo} · ${doing}</div>`;
       }
       if (u.kind === 'truck') {
-        const doing = !u.alive ? 'destroyed' : u.run ? runText(u) : u.path.length ? `driving, ${Math.round((u.speed || 0) * 3.6)} km/h` : 'parked';
+        const doing = !u.alive ? 'destroyed' : u.towGun ? `assigned to ${st.units.find(g => g.id === u.towGun).name}` : u.run ? runText(u) : u.path.length ? `driving, ${Math.round((u.speed || 0) * 3.6)} km/h` : 'parked';
         return `<div class="u" title="${TRUCK.name}"><span>${u.name} <small style="color:#666">M1083 MTV</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
           + `<div class="ud">${u.load ? `${loadText(u.load)} on board` : 'empty'} · ${doing}</div>`;
       }
       if (u.kind === 'gun') {
         const A = artOf(u), what = u.carried || u.wpn === 'm120' ? 'mortar' : 'gun';
-        const doing = !u.alive ? 'knocked out' : u.deploy === 'carried' ? 'carried by the section' : u.deploy === 'limbering' ? (u.deployT > 0 ? `hitching up the ${what} (${Math.ceil(u.deployT)} s)` : 'crew climbing in') : u.path.length ? `towing, ${Math.round((u.speed || 0) * 3.6)} km/h` : u.deploy === 'emplacing' ? `setting up the ${what} (${Math.ceil(A.emplace - u.deployT)} s)`
-          : u.mission ? (u.mission.laid ? `firing (${u.mission.left} to go)` : `laying the ${what}`) + (u.mission.spotter ? `, observed by ${u.mission.spotter}` : ', unobserved (wide spread)') : u.deploy === 'ready' ? 'ready to fire' : 'hitched up';
-        return `<div class="u" title="${A.name}"><span>${u.name} <small style="color:#666">${A.short}${u.carried ? '' : ' + M1083 MTV'}</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
-          + `<div class="ud">ready at the ${what}: HE ${u.shells}, smoke ${u.smokeShells || 0} · ${doing}${(() => { const [gx, gy] = gunSpot(u), cs = (st.crates || []).filter(c => c.team === u.team && (c.cal || 'm119') === (u.wpn || 'm119') && Math.hypot(c.x - gx, c.y - gy) <= SUPPLY.crateRange); return cs.length ? ' · crates: ' + cs.map(c => `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`).join(', ') : ' · no crate nearby'; })()}</div>`;
+        const doing = !u.alive ? 'knocked out' : u.deploy === 'carried' ? 'carried by the section' : u.deploy === 'limbering' ? (u.deployT > 0 ? `hitching up the ${what} (${Math.ceil(u.deployT)} s)` : 'crew climbing in') : u.towTruck && u.deploy !== 'towing' ? 'waiting for truck' : u.path.length ? `towing, ${Math.round((u.speed || 0) * 3.6)} km/h` : u.deploy === 'emplacing' ? `setting up the ${what} (${Math.ceil(A.emplace - u.deployT)} s)`
+          : u.mission ? (u.mission.laid ? `firing (${u.mission.left} to go)` : `laying the ${what}`) + (u.mission.spotter ? `, watched by ${u.mission.spotter}` : ', unobserved (wide spread)') : u.deploy === 'ready' ? 'ready to fire' : 'unpacking';
+        return `<div class="u" title="${A.name}"><span>${u.name} <small style="color:#666">${A.short}${u.towTruck ? ' + ' + st.units.find(t => t.id === u.towTruck).name : ''}</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
+          + `<div class="ud">ready at the ${what}: HE ${u.shells}, smoke ${u.smokeShells || 0} · ${doing}${(() => { const [gx, gy] = gunSpot(u), cs = (st.crates || []).filter(c => c.team === u.team && (c.cal || 'l118') === (u.wpn || 'l118') && Math.hypot(c.x - gx, c.y - gy) <= SUPPLY.crateRange); return cs.length ? ' · crates: ' + cs.map(c => `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`).join(', ') : ' · no crate nearby'; })()}</div>`;
       }
       const bd = u.building != null && map.buildings[u.building];
       const where = bd ? `in ${bd.name || bd.type.replace(/_/g, ' ')}, ${u.floor ? 'floor ' + u.floor : 'ground floor'}` : '';
@@ -722,9 +731,9 @@ async function start() {
     const marks = edit ? [{ ...markerOf(edit.key, edit.over), active: true, bad: !!(edit.route && !edit.route.ok) }, ...selectedMarkers().filter(m => m.key !== edit.key)] : preview ? preview.map(m => ({ ...m, active: true })) : selectedMarkers();
     const fm = focusMarks();
     if (focusDrag) { const fire = focusPlace === 'fire' && selGun(), spotter = fire ? spotterAt(focusDrag.x, focusDrag.y) : null, gc = fire ? gunSpot(selGun()) : null;
-      const spread = fire ? missionSpread(focusDrag.r, Math.hypot(focusDrag.x - gc[0], focusDrag.y - gc[1]), !!spotter) : 0;
-      fm.push({ ...focusDrag, mode: focusPlace, sel: true, c: gc, spotter, spread, n: focusPlace === 'fire' ? artyRounds * Math.max(1, selGuns().length) : focusPlace === 'smoke' ? (focusDrag.r <= 5 ? 1 : focusDrag.r < 14 ? 2 : 3) : 0,
-        bad: focusPlace === 'smoke' ? !smokeReach(focusDrag.x, focusDrag.y) : focusPlace === 'fire' ? !fireOk(focusDrag.x, focusDrag.y) : false, danger: !!fire && dangerClose(focusDrag.x, focusDrag.y, spread) }); }
+      const area = fire ? missionArea(fire, { ...focusDrag, spotter }) : {};
+      fm.push({ ...focusDrag, mode: focusPlace, sel: true, c: gc, spotter, ...area, n: focusPlace === 'fire' ? artyRounds * Math.max(1, selGuns().length) : focusPlace === 'smoke' ? (focusDrag.r <= 5 ? 1 : focusDrag.r < 14 ? 2 : 3) : 0,
+        bad: focusPlace === 'smoke' ? !smokeReach(focusDrag.x, focusDrag.y) : focusPlace === 'fire' ? !fireOk(focusDrag.x, focusDrag.y) : false, danger: !!fire && dangerClose(focusDrag.x, focusDrag.y, area.spread) }); }
     if (focusDrag && focusPlace === 'supply') { const f = fm[fm.length - 1]; f.n = 0; f.ammo = supplyAmmo; f.bad = !dropOk(focusDrag.x, focusDrag.y); }
     const throwRings = focusPlace === 'smoke' ? smokers().map(u => [u.x, u.y]) : focusPlace === 'fire' ? selGuns().map(u => [...gunSpot(u), artOf(u).minRange]) : focusPlace === 'supply' && !isEngLoad(supplyAmmo) ? myGunSpots().map(p => [...p, SUPPLY.dropRange]) : [];
     R.draw(st, { selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: cones(), focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view(),
