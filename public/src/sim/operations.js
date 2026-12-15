@@ -1,0 +1,280 @@
+// The host owns plans, personnel assignments and truck reservations. The UI sends intent only.
+import { T, findPath } from './terrain.js';
+import { inZone } from './zones.js';
+import { roleTeam } from './invasion.js';
+import { buildingAt, cleanLine, lineOk, engTasks, makeLoad, seatsTaken, rearSeats, TRUCK,
+  driveTo, dropCrate, unloadTruck, supplyBase, loadText } from './game.js';
+
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const inside = (o, p) => inZone(o, p.x, p.y);
+const say = (s, msg) => s.log.push({ t: s.time, msg });
+const uid = s => s.nextId++;
+const unit = (s, id) => s.units.find(u => u.id === id);
+const valid = (s, cmd) => s.plans && cmd.team === roleTeam(s,'defender') &&
+  Number.isInteger(cmd.zone) && cmd.zone >= s.inv.cur && cmd.zone < s.plans.length;
+
+export function blueprintLine(what, points) {
+  const line = cleanLine(points);
+  if (line || what !== 'mines') return line;
+  const p = points?.[0];
+  if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
+  return [[p[0],p[1]], [p[0],p[1]]];
+}
+
+function lineInside(zone, line) {
+  for (let i = 1; i < line.length; i++) {
+    const [x,y] = line[i-1], [a,b] = line[i], n = Math.max(1, Math.ceil(Math.hypot(a-x,b-y)));
+    for (let k = 0; k <= n; k++) if (!inZone(zone, x+(a-x)*k/n, y+(b-y)*k/n)) return false;
+  }
+  return true;
+}
+
+export function planCommand(s, ctx, cmd) {
+  if (!valid(s, cmd)) return;
+  const z = s.plans[cmd.zone], o = s.invasion.objectives[cmd.zone];
+  if (cmd.action === 'remove') {
+    const p = z.posts.find(p => p.id === cmd.id);
+    if (p) {
+      const u = unit(s, p.unit);
+      if (u?.order?.post === p.id) { u.order = null; u.path = []; u.stairsLeft = 0; }
+      z.posts = z.posts.filter(q => q !== p);
+    }
+    z.jobs = z.jobs.filter(j => j.id !== cmd.id || j.squad);
+    return;
+  }
+  if (cmd.action === 'post') {
+    const { x, y, floor } = cmd;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isInteger(floor) || !inZone(o,x,y)) return;
+    const i = ctx.terrain.at(x,y), building = buildingAt(ctx.terrain,x,y);
+    if (i < 0 || [T.WATER,T.RAILFENCE,T.VOID].includes(ctx.terrain.type[i])) return;
+    if (floor < 0 || floor >= (ctx.map.buildings[building]?.levels || 1)) return say(s,'Choose an available floor');
+    if (z.posts.some(p => p.floor === floor && distance(p, cmd) < 0.7)) return say(s,'Post already marked');
+    z.posts.push({ id: uid(s), x, y, floor, building, face: Number.isFinite(cmd.face) ? cmd.face : null, unit: null });
+    return;
+  }
+  if (cmd.action !== 'build' || !['wire','mines','sandbags'].includes(cmd.what)) return;
+  const line = blueprintLine(cmd.what,cmd.line);
+  if (!line || !lineInside(o,line) || !lineOk(ctx.terrain,line)) return say(s,'Draw a clear line inside the objective');
+  const tasks = engTasks(cmd.what, line);
+  if (tasks.length) z.jobs.push({ id: uid(s), line, what: cmd.what, tasks, status: 'Waiting', total: tasks.length });
+}
+
+function sendToPost(t, u, p) {
+  const path = findPath(t,u.x,u.y,p.x,p.y,[u.building,p.building],{ startLayer:u.layer, goalLayer:0 });
+  if (!path) return false;
+  u.order = { kind:'move', x:p.x, y:p.y, face:p.face, building:p.building, floor:p.floor, mode:'normal', post:p.id };
+  u.path = path; u.stairsLeft = 0;
+  return true;
+}
+const fit = u => u && u.alive && !u.kind && !u.mounted && !u.broken && !u.board && !u.shelter &&
+  !u.work && !u.breach && !u.runner && !u.vehicle && !u.pickup && !u.medic;
+export const relieved = u => u.hp < 65;
+
+// A zone’s indoor cells are static. Keep this cache out of multiplayer snapshots.
+const roomsByZone = new WeakMap();
+function indoorRooms(t, o) {
+  if (roomsByZone.has(o)) return roomsByZone.get(o);
+  const rooms = [], xs = o.poly.map(p=>p[0]), ys = o.poly.map(p=>p[1]);
+  const [a,b] = t.toCell(Math.min(...xs), Math.min(...ys)), [c,d] = t.toCell(Math.max(...xs), Math.max(...ys));
+  for (let j = b; j <= d; j++) for (let i = a; i <= c; i++) {
+    if (!t.inside(i,j) || t.type[j*t.w+i] !== T.BUILDING) continue;
+    const [x,y] = t.cellCentre(i,j);
+    if (inZone(o,x,y)) rooms.push({ x, y, building:t.building[j*t.w+i], floor:0 });
+  }
+  roomsByZone.set(o, rooms);
+  return rooms;
+}
+
+function assignPosts(s, ctx, o, z, team, soldiers) {
+  const t = ctx.terrain, assigned = new Set();
+  for (const p of z.posts) {
+    const u = unit(s,p.unit);
+    const here = u && distance(u,p) < 0.7 && u.building === p.building && u.floor === p.floor;
+    if (!fit(u) || relieved(u) || u.team !== team || (u.order ? u.order.post !== p.id : !here)) {
+      if (u?.order?.post === p.id) { u.order = null; u.path = []; u.stairsLeft = 0; }
+      p.unit = null;
+    } else assigned.add(u.id);
+  }
+  const reserves = soldiers.filter(u => !u.eng && fit(u) && !relieved(u) && !assigned.has(u.id) && (!u.order || u.order.reserve));
+  for (const p of z.posts) if (!p.unit) {
+    reserves.sort((a,b) => distance(a,p) - distance(b,p));
+    const i = reserves.findIndex(u => sendToPost(t,u,p));
+    if (i !== -1) p.unit = reserves.splice(i,1)[0].id;
+  }
+  // Idle reinforcements wait indoors. A vacant post takes precedence over waiting.
+  z.reserves = reserves.length;
+  const waiting = soldiers.filter(u => !u.eng && fit(u) && !u.order && !assigned.has(u.id) &&
+    (u.building == null || z.posts.some(p => p.floor === u.floor && distance(p,u) < 1)));
+  if (!waiting.length) return;
+  const occupied = new Set([...z.posts,...soldiers.map(u => u.order || u)]
+    .filter(p => !p.floor).map(p => t.at(p.x,p.y)));
+  const rooms = indoorRooms(t,o);
+  for (const u of waiting) {
+    const options = rooms.filter(r => !occupied.has(t.at(r.x,r.y)));
+    options.sort((a,b) => distance(a,u) - distance(b,u));
+    for (const room of options.slice(0,8)) if (sendToPost(t,u,room)) {
+      u.order.reserve = true; occupied.add(t.at(room.x,room.y)); break;
+    }
+  }
+}
+
+export function runPlans(s, ctx) {
+  const team = roleTeam(s,'defender');
+  for (const [index,z] of s.plans.entries()) {
+    if (!z.posts.length && !z.jobs.length) continue;
+    const o = s.invasion.objectives[index];
+    if (index < s.inv.cur) {
+      if (!z.closed) {
+        for (const u of s.units) {
+          if (u.order?.post && z.posts.some(p => p.id === u.order.post)) { u.order = null; u.path = []; }
+          if (u.work && z.jobs.some(j => j.squad === u.squad)) { u.work = null; u.order = null; u.path = []; }
+        }
+        z.closed = true;
+      }
+      continue;
+    }
+    const soldiers = s.units.filter(u => u.alive && !u.kind && !u.mounted && u.team === team && inside(o,u));
+    if (z.posts.length) assignPosts(s,ctx,o,z,team,soldiers);
+    for (const job of z.jobs) {
+      if (job.squad || !job.tasks.length) continue;
+      const crate = s.crates.find(k => !inUse(s,k) && k.team === team && k.ammo === job.what && k.n > 0 && inside(o,k));
+      const engineers = soldiers.filter(u => u.eng && fit(u) && !u.order && !s.squads.find(q => q.id === u.squad)?.job);
+      if (!crate || !engineers.length) {
+        job.status = !crate && !engineers.length ? 'Needs engineers and crate' : !crate ? 'Needs crate' : 'Needs engineers';
+        continue;
+      }
+      const g = s.squads.find(q => q.id === engineers[0].squad);
+      job.squad = g.id; job.status = 'Building';
+      g.job = { what: job.what, crate: crate.id, tasks: job.tasks, planId: job.id };
+      for (const u of engineers.filter(p => p.squad === g.id)) {
+        u.work = { key:String(g.id), phase:'fetch' }; u.focus = null;
+      }
+    }
+  }
+}
+
+// Sandbags change the existing game cover bonus without blocking visibility.
+export function behindBags(s, u, source) {
+  if (!s.sandbags?.length || u.building != null || u.layer || u.kind === 'truck') return false;
+  for (const {a,b} of s.sandbags) {
+    const dx = b[0]-a[0], dy = b[1]-a[1], len = Math.hypot(dx,dy);
+    if (!len) continue;
+    const side = p => dx*(p.y-a[1])-dy*(p.x-a[0]);
+    const projection = ((u.x-a[0])*dx+(u.y-a[1])*dy) / len;
+    if (projection >= 0 && projection <= len && Math.abs(side(u)) <= 3*len && side(u)*side(source) <= 0) return true;
+  }
+  return false;
+}
+
+export const idleTruck = (s,t,team) => t?.alive && t.team === team && t.kind === 'truck' && !t.fixedGun &&
+  !t.towGun && !t.run && !t.trip && !t.order && !t.immobile && !seatsTaken(s,t);
+export function atBase(s,team) {
+  const b = s.sides[team].base;
+  if (!b) return [];
+  return s.squads.filter(q => {
+    if (q.team !== team || q.kind) return false;
+    const men = q.unitIds.map(id => unit(s,id)).filter(u => u?.alive);
+    return men.length && men.every(u => !u.order && !u.work && !u.mounted && !u.broken && !u.shelter &&
+      !u.pickup && !u.board && !u.runner && (distance(u,b) < 100 || u.atBase));
+  });
+}
+
+export function cancelTrip(s, truck, reason) {
+  if (!truck.trip) return;
+  for (const u of s.units) if (u.pickup === truck.id) { u.pickup = null; if (u.board === truck.id) { u.board = null; u.order = null; u.path = []; } }
+  for (const k of s.crates) if (k.reserved === truck.id) k.reserved = null;
+  truck.trip = null; truck.order = null; truck.path = []; truck.speed = 0;
+  if (reason) say(s, truck.name + ' · ' + reason);
+}
+
+export const inUse = (s,k) => k.reserved ||
+  s.units.some(u => u.alive && (u.runner?.crate === k.id || u.fetch?.crate === k.id)) ||
+  s.squads.some(q =>
+  q.job?.crate === k.id || q.teams?.some(t => t.job?.crate === k.id));
+
+export function dispatch(s, ctx, cmd) {
+  if (!valid(s,cmd)) return;
+  const v = unit(s,cmd.truck), o = s.invasion.objectives[cmd.zone];
+  if (!idleTruck(s,v,cmd.team) || !o.drop) return say(s,'Select an idle logistics truck');
+  const trip = { zone:cmd.zone, phase:'Collecting', name:o.name, type:cmd.cargo };
+  let from;
+  if (cmd.cargo === 'troops') {
+    const q = atBase(s,cmd.team).find(g => g.id === cmd.squad);
+    if (!q) return say(s,'Choose a squad waiting at the army base');
+    const men = q.unitIds.map(id => unit(s,id)).filter(u => u.alive);
+    if (men.length > rearSeats(v)) return say(s,'Not enough seats for this squad');
+    trip.men = men.map(u=>u.id); trip.label = q.name;
+    from = s.sides[cmd.team].base;
+  } else {
+    if (rearSeats(v) < TRUCK.crateSeats) return say(s,'No space for another crate');
+    if (cmd.cargo === 'transfer') {
+      const src = s.invasion.objectives[cmd.source];
+      const k = s.crates.find(k => k.id === cmd.crate && k.n > 0 && k.team === cmd.team && !inUse(s,k));
+      if (!src || cmd.source < s.inv.cur || src === o || !k || !inside(src,k)) return say(s,'Crate unavailable');
+      trip.crate = k.id; trip.label = loadText(k); trip.source = cmd.source;
+      from = k;
+    } else if (cmd.cargo === 'supplies') {
+      trip.load = makeLoad(cmd.ammo,cmd.cal);
+      if (!trip.load) return;
+      trip.label = loadText(trip.load); from = supplyBase(s,cmd.team);
+    } else return;
+  }
+  if (!from || !driveTo(s,ctx,v,from.x,from.y)) return say(s,'Pickup point unreachable');
+  if (trip.men) for (const id of trip.men) unit(s,id).pickup = v.id;
+  if (trip.crate) from.reserved = v.id;
+  trip.from = { x:from.x, y:from.y }; v.trip = trip;
+  say(s,v.name + ' assigned to ' + trip.name);
+}
+
+export function tripStep(s,ctx,v,dt) {
+  const r = v.trip, gun = r.crewGun && unit(s,r.crewGun);
+  const fail = why => cancelTrip(s,v,why);
+  if (r.crewGun && (!gun?.alive || gun.team !== v.team)) return fail('Unit unavailable');
+  const o = gun ? null : s.invasion.objectives[r.zone], drop = gun || o.drop;
+  if (!gun && r.zone < s.inv.cur) return fail('Objective lost');
+  if (r.phase === 'Collecting') {
+    if (distance(v,r.from) > 12) return fail('Pickup out of reach');
+    r.phase = r.men ? 'Boarding' : 'Loading';
+    r.time = r.men ? 300 : TRUCK.load;
+    if (r.men) for (const id of r.men) {
+      const u = unit(s,id);
+      if (u.alive && u.pickup === v.id) u.board = v.id;
+    }
+  }
+  if (r.phase === 'Boarding' || r.phase === 'Loading') {
+    r.time -= dt;
+    if (r.men) {
+      const living = r.men.map(id => unit(s,id)).filter(u => u?.alive);
+      if (!living.length || r.time < 0 || living.some(u => u.pickup !== v.id || (u.ride !== v.id && u.board !== v.id))) return fail('Boarding interrupted');
+      if (living.some(u => u.ride !== v.id)) return;
+    } else {
+      if (r.time > 0) return;
+      if (r.crate) {
+        const k = s.crates.find(k => k.id === r.crate && k.reserved === v.id && k.n > 0);
+        if (!k || r.source < s.inv.cur) return fail('Crate no longer available');
+        const { ammo, n, cal, used } = k;
+        r.load = { ammo, n, cal, used }; delete r.source;
+        s.crates = s.crates.filter(c => c !== k);
+      }
+      r.index = v.loads.length; v.loads.push(r.load);
+    }
+    r.phase = 'Delivering';
+    if (!driveTo(s,ctx,v,drop.x,drop.y)) return fail('No route to destination');
+    return;
+  }
+  if (r.phase === 'Delivering') {
+    if ((!gun && !inside(o,v)) || distance(v,drop)>12) return fail('Cannot reach destination');
+    r.phase = 'Unloading'; r.time = TRUCK.unload;
+  }
+  if ((r.time -= dt) > 0) return;
+  if (r.men) {
+    const group = s.squads.find(q => q.id === v.squad);
+    unloadTruck(s,ctx,[[String(group.id),group]]);
+    if (gun) return cancelTrip(s,v,r.label + ' delivered to ' + gun.name);
+    for (const id of r.men) {
+      const u = unit(s,id); u.atBase = false;
+      if (u.alive && !inside(o,u)) sendToPost(ctx.terrain,u,{...o.drop,building:null,floor:0});
+    }
+  } else dropCrate(s,v,r.index,ctx.terrain,o);
+  cancelTrip(s,v,r.label + ' delivered to ' + o.name);
+}

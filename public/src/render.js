@@ -1,4 +1,5 @@
 import { CRAM, HOLE_RADIUS, SUPPLY_RADIUS } from './sim/field.js';
+import { BASE_RADIUS } from './sim/attack.js';
 import { gridRef } from './grid.js';
 // Top-down canvas renderer. Reads game state, never changes it.
 import { centroid, isPinned, gunSpot, GUN } from './sim/game.js';
@@ -409,6 +410,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
     }
     drawInvasion(state, team); drawBases(state, team); drawCrates(state.crates || []); drawBridgeSel(view.bridge); drawRally(view.rally);
+    drawPlans(state,view.planning,team);
     drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team)); drawJobs(view.jobs || [], view.drawLine);
     if (view.grid) drawGrid();
     // Shots.
@@ -451,7 +453,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (f.c) { ctx.lineWidth = 1.2 * k; ctx.beginPath(); ctx.moveTo(f.c[0], f.c[1]); ctx.lineTo(f.x, f.y); ctx.stroke(); }
       ctx.setLineDash([]);
       ctx.fillStyle = `rgba(${col},1)`; ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(f.mode === 'supply' ? (f.bad ? (['infantry', 'cram', 'wire', 'mines'].includes(f.ammo) ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ infantry: 'INFANTRY', cram: 'C-RAM', smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
+      ctx.fillText(f.mode === 'supply' ? (f.bad ? (['infantry', 'cram', 'wire', 'mines', 'sandbags'].includes(f.ammo) ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ sandbags: 'SANDBAGS', infantry: 'INFANTRY', cram: 'C-RAM', smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
       if (f.mode === 'fire' && !f.bad) { ctx.font = `bold ${10 * k}px system-ui`; ctx.fillText(!f.spotter ? 'NO SPOTTER' : f.corrected ? `OBSERVED: ${f.spotter}` : 'WATCHED · awaiting first impact', f.x, f.y - 14 * k);
         if (f.danger) ctx.fillText('DANGER CLOSE: own troops near', f.x, f.y + 14 * k); } }
     // The tank's route: a line of dots (drag one to bend the route), bigger dots for the player's own route points; red if impossible.
@@ -597,17 +599,18 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.fillStyle = PD; ctx.beginPath(); ctx.arc(wx, wy, 2.5, 0, 7); ctx.fill();
         ctx.fillStyle = p.sel ? '#ffd23a' : PL; ctx.strokeStyle = PD; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(sx, py, 13, Math.PI * 0.8, Math.PI * 2.2); ctx.lineTo(sx, sy); ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#163a66';
+        ctx.fillStyle = PD;
         if (p.kind === 'tank') { ctx.fillRect(sx - 7, py - 2, 14, 7); ctx.beginPath(); ctx.arc(sx, py - 2, 4, Math.PI, 0); ctx.fill(); ctx.fillRect(sx, py - 5, 9, 2); }   // a tank: hull, turret, gun
         else if (p.kind === 'truck') { ctx.fillRect(sx - 9, py - 4, 12, 8); ctx.fillRect(sx + 4, py - 2, 5, 6); ctx.beginPath(); ctx.arc(sx - 5, py + 5, 2, 0, 7); ctx.arc(sx + 5, py + 5, 2, 0, 7); ctx.fill(); }   // a lorry
         else if (p.kind === 'gun') { ctx.beginPath(); ctx.arc(sx - 3, py + 3, 3.5, 0, 7); ctx.fill(); ctx.save(); ctx.translate(sx - 3, py + 1); ctx.rotate(-0.55); ctx.fillRect(0, -1.3, 12, 2.6); ctx.restore(); ctx.fillRect(sx - 9, py + 3, 8, 2); }   // a field gun: wheel, raised barrel, trail
         else if (p.kind === 'mortar') { ctx.save(); ctx.translate(sx, py + 4); ctx.rotate(-0.9); ctx.fillRect(0, -2, 13, 4); ctx.restore(); ctx.fillRect(sx - 7, py + 4, 11, 2.5); ctx.fillRect(sx + 2, py - 2, 1.6, 8); }   // a mortar: tube, base plate, bipod
         else if (p.kind === 'medic') { ctx.fillStyle = '#fff'; ctx.fillRect(sx - 8, py - 8, 16, 16); ctx.fillStyle = '#c0282d'; ctx.fillRect(sx - 2.5, py - 6.5, 5, 13); ctx.fillRect(sx - 6.5, py - 2.5, 13, 5); }   // a red cross
         else { ctx.beginPath(); ctx.arc(sx, py - 6, 3, 0, 7); ctx.fill(); ctx.fillRect(sx - 2.5, py - 3, 5, 8); ctx.fillRect(sx - 8, py - 1, 9, 2); }   // a soldier: head, body, rifle
-        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.fillStyle = '#1d4f8a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.fillStyle = PD;
         ctx.font = '12px system-ui'; ctx.strokeText(p.label, sx, py - 14); ctx.fillText(p.label, sx, py - 14);
         ctx.font = 'bold 13px system-ui'; ctx.strokeText(p.title, sx, py - 28); ctx.fillText(p.title, sx, py - 28); }
     }
+    drawDeploymentPins(view.rally);
     // Selection box (screen space).
     if (box) {
       ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
@@ -745,7 +748,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (cam.zoom < 0.8) { ctx.fillStyle = c.ammo === 'smoke' ? '#7b8577' : c.ammo === 'wire' ? '#4a4d50' : '#56602f'; ctx.fillRect(c.x - 2.5, c.y - 2.5, 5, 5); continue; }
       crateShape(c.x, c.y, c.ammo, c.a);
       if (cam.zoom > 2.5) { const k = 1 / cam.zoom; ctx.font = `bold ${11 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
-        const t = c.ammo === 'infantry' ? 'Infantry · 100 m' : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
+        const t = c.ammo === 'sandbags' ? Math.round(c.n)+' m sandbags' : c.ammo === 'infantry' ? 'Infantry · 100 m' : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
   }
   // Barbed wire: a concertina, drawn as a dark line with loops along it (the part still being laid grows as the man walks).
   function drawWire(list) {
@@ -764,10 +767,61 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.fillStyle = '#1f240f'; ctx.beginPath(); ctx.arc(m.x, m.y, r * 0.3, 0, 7); ctx.fill(); }
   }
   // The engineers' plan (dashed: still to lay; red crosses: can't be reached) and the line being drawn.
+  function drawPlans(state,plan,team) {
+    const k = 1/cam.zoom;
+    ctx.save();
+    for (const {a,b} of state.sandbags || []) {
+      ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b);
+      ctx.strokeStyle = '#493a25'; ctx.lineWidth = Math.max(4*k,1.25); ctx.stroke();
+      ctx.strokeStyle = '#c9a868'; ctx.lineWidth = Math.max(2*k,0.95);
+      ctx.setLineDash([0.85,0.11]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (team !== 'blue' || !state.plans) { ctx.restore(); return; }
+    function label(x,y,text,col) {
+      ctx.font = 'bold ' + 12*k + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const w = ctx.measureText(text).width + 12*k;
+      ctx.fillStyle = col; ctx.fillRect(x-w/2,y-9*k,w,18*k);
+      ctx.fillStyle = 'white'; ctx.fillText(text,x,y);
+    }
+    function stroke(line,col) {
+      if (line.length === 2 && line[0][0] === line[1][0] && line[0][1] === line[1][1]) {
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(...line[0], 5*k, 0, 2*Math.PI); ctx.fill(); return;
+      }
+      ctx.beginPath(); for (const [x,y] of line) ctx.lineTo(x,y);
+      ctx.setLineDash([7*k,4*k]); ctx.strokeStyle = col; ctx.lineWidth = 3*k; ctx.stroke(); ctx.setLineDash([]);
+    }
+    for (const [i,z] of state.plans.entries()) {
+      if (i < state.inv.cur) continue;
+      for (const j of z.jobs) if (!j.squad && j.tasks.length) stroke(j.line,'#205d68');
+      if (plan?.zone !== i && cam.zoom < 2) continue;
+      for (const [n,p] of z.posts.entries()) {
+        ctx.fillStyle = p.unit ? '#27643e' : '#244e74';
+        ctx.beginPath(); ctx.arc(p.x,p.y,4*k,0,7); ctx.fill();
+        if (Number.isFinite(p.face)) {
+          ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 2*k;
+          ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x+Math.cos(p.face)*18*k,p.y+Math.sin(p.face)*18*k); ctx.stroke();
+        }
+        label(p.x,p.y-(15+19*z.posts.slice(0,n).filter(q => Math.hypot(q.x-p.x,q.y-p.y)<10*k).length)*k,
+          'P'+(n+1)+(p.floor ? ' F'+p.floor : ' G'),ctx.fillStyle);
+      }
+    }
+    if (plan) {
+      const o = state.invasion.objectives[plan.zone];
+      if (o.drop && plan.tab === 'logistics') {
+        const {x,y} = o.drop;
+        ctx.beginPath(); ctx.arc(x,y,7*k,0,Math.PI*2);
+        ctx.strokeStyle = '#6c471b'; ctx.lineWidth = 2*k; ctx.stroke();
+        label(x,y+20*k,'DELIVERY','#6c471b');
+      }
+      if (plan.line) stroke(plan.line,'#226499');
+      if (plan.draft) label(plan.draft.x,plan.draft.y,'+','#206a70');
+    }
+    ctx.restore();
+  }
   function drawJobs(jobs, draw) {
     const k = 1 / cam.zoom; ctx.lineCap = 'round';
     for (const j of jobs) for (const t of j.tasks) { if (t.s === 2) continue; const col = t.s === 3 ? 'rgba(210,40,30,.9)' : 'rgba(120,85,20,.95)';
-      if (j.what === 'wire') { ctx.setLineDash([7 * k, 5 * k]); ctx.beginPath(); ctx.moveTo(...t.a); ctx.lineTo(...t.b); ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 5 * k; ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]); }
+      if (j.what !== 'mines') { ctx.setLineDash([7 * k, 5 * k]); ctx.beginPath(); ctx.moveTo(...t.a); ctx.lineTo(...t.b); ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 5 * k; ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]); }
       else { ctx.strokeStyle = col; ctx.lineWidth = 1.5 * k; ctx.setLineDash([3 * k, 3 * k]); ctx.beginPath(); ctx.arc(t.p[0], t.p[1], Math.max(0.5, 4 * k), 0, 7); ctx.stroke(); ctx.setLineDash([]); } }
     if (draw && draw.pts.length) { const col = draw.bad ? '210,40,30' : draw.what === 'wire' ? '70,70,75' : '90,105,40';
       ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 6 * k; ctx.beginPath(); draw.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
@@ -785,12 +839,14 @@ export function makeRenderer(canvas, map, assets = {}) {
       const label = team === 'blue' ? 'NO ENTRY FOR DEFENDERS' : 'DEFENDERS\' NO-ENTRY ZONE'; ctx.strokeText(label, at[0], at[1] - 8 * k); ctx.fillStyle = 'rgba(42,92,184,1)'; ctx.fillText(label, at[0], at[1] - 8 * k); }
     for (const o of V.objectives) {
       const taken = o.n - 1 < I.cur, now = o.n - 1 === I.cur, col = taken ? '192,57,43' : now ? '230,160,0' : '70,90,120';
-      path(o.poly); ctx.fillStyle = `rgba(${col},${now ? 0.22 : 0.12})`; ctx.fill(); ctx.strokeStyle = `rgba(${col},.95)`; ctx.lineWidth = (now ? 4 : 2.5) * k; if (!now && !taken) ctx.setLineDash([8 * k, 5 * k]); ctx.stroke(); ctx.setLineDash([]);
+      path(o.poly);
+      for (const hole of o.holes || []) { hole.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y)); ctx.closePath(); }
+      ctx.fillStyle = `rgba(${col},${now ? 0.22 : 0.12})`; ctx.fill(); ctx.strokeStyle = `rgba(${col},.95)`; ctx.lineWidth = (now ? 4 : 2.5) * k; if (!now && !taken) ctx.setLineDash([8 * k, 5 * k]); ctx.stroke(); ctx.setLineDash([]);
       let top = Infinity; for (const p of o.poly) top = Math.min(top, p[1]);
       ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3.5 * k; ctx.strokeStyle = 'rgba(255,255,255,.92)';
       const lines = [[`OBJ ${o.n} · ${o.name.toUpperCase()}${taken ? ' · TAKEN' : ''}`, `bold ${14 * k}px system-ui`]];
       if (cam.zoom > 0.6) lines.push([o.compound, `${11 * k}px system-ui`]);
-      if (now && I.hold > 0) lines.push([`ATTACKERS TAKING IT: ${Math.ceil(V.hold - I.hold)} s`, `bold ${12 * k}px system-ui`]);
+      if (now && I.hold > 0) lines.push([Math.floor(I.hold/V.hold*100) + '% · ' + (I.rate > 0 ? Math.ceil((V.hold-I.hold)/I.rate) + ' s' : I.rate < 0 ? 'RECOVERING' : 'TIED'), `bold ${12 * k}px system-ui`]);
       let y = top - 4 * k; for (const [t, f] of lines.reverse()) { ctx.font = f; ctx.strokeText(t, o.x, y); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(t, o.x, y); y -= parseFloat(f.match(/([\d.]+)px/)[1]) * 1.15; }
     }
   }
@@ -802,7 +858,15 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x, b.y - 22 * k); ctx.stroke();   // flag
       ctx.fillStyle = `rgba(${col},1)`; ctx.beginPath(); ctx.moveTo(b.x, b.y - 22 * k); ctx.lineTo(b.x + 14 * k, b.y - 18 * k); ctx.lineTo(b.x, b.y - 14 * k); ctx.fill();
       ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
-      const label = `${side.role === 'defender' ? 'DEFENDERS' : 'ATTACKERS'}' SUPPLY BASE${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
+      const label = `${side.warehouse ? 'ARMY BASE' : state.invasion && side.role==='attacker' ? 'MORECAMBE HQ' : 'SUPPLY BASE'}${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
+      if (side.warehouse) {
+        const {x,y,r} = side.warehouse;
+        ctx.strokeStyle = '#704b10'; ctx.fillStyle = '#e8b14560'; ctx.lineWidth = 2*k;
+        ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#845219'; ctx.fillRect(x-7*k,y-6*k,14*k,12*k);
+        ctx.strokeStyle = 'white'; ctx.lineWidth = 3*k;
+        ctx.strokeText('SUPPLY WAREHOUSE',x,y+9*k); ctx.fillText('SUPPLY WAREHOUSE',x,y+9*k);
+      }
       for (const [ex, ey] of side.entries || []) { ctx.fillStyle = `rgba(${col},.9)`; ctx.beginPath(); ctx.moveTo(ex, ey - 16 * k); ctx.lineTo(ex - 8 * k, ey - 2 * k); ctx.lineTo(ex + 8 * k, ey - 2 * k); ctx.closePath(); ctx.fill(); }   // vehicles come in here
     }
   }
@@ -812,10 +876,48 @@ export function makeRenderer(canvas, map, assets = {}) {
     for (const [w, col] of [[10 * k + 4, 'rgba(255,210,58,.9)'], [3 * k, 'rgba(60,45,0,.9)']]) { ctx.strokeStyle = col; ctx.lineWidth = w;
       for (const l of lines) { ctx.beginPath(); ctx.moveTo(l[0][0], l[0][1]); for (const p of l) ctx.lineTo(p[0], p[1]); ctx.stroke(); } }
   }
-  // Convoy rally posts: a blue flag with the post's number on the road; the place whose shop is open gets a yellow ring.
+  // Keep the labels legible over grid lines and unit markers at any zoom.
+  function drawDeploymentPins(r) {
+    if (!r) return;
+    ctx.save(); ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+    ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='bold 13px system-ui';
+    ctx.lineJoin='round'; ctx.lineWidth=2;
+    for (const q of r.pickups) {
+      const [x,y] = worldToScreen(q.x,q.y);
+      ctx.fillStyle='#694716'; ctx.strokeStyle='white';
+      ctx.fillRect(x-7,y-7,14,14); ctx.strokeRect(x-7,y-7,14,14);
+      ctx.lineWidth=3;
+      const label='Supplies '+(q.zone+1);
+      ctx.strokeText(label,x,y-18); ctx.fillText(label,x,y-18);
+    }
+    for (const p of r.points) {
+      if (!p.road && p.zone==null) continue;
+      const [x,y] = worldToScreen(p.x,p.y);
+      const active = r.at===p.id;
+      ctx.fillStyle = active ? '#792716' : '#a63929';
+      ctx.strokeStyle = active ? '#ffda75' : '#fff';
+      ctx.lineWidth = active ? 3 : 2;
+      ctx.beginPath();
+      ctx.moveTo(x,y); ctx.lineTo(x-8,y+15); ctx.lineTo(x-55,y+15);
+      ctx.lineTo(x-55,y+46); ctx.lineTo(x+55,y+46); ctx.lineTo(x+55,y+15);
+      ctx.lineTo(x+8,y+15); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle='white'; ctx.fillText(p.name,x,y+31);
+    }
+    ctx.restore();
+  }
   function drawRally(r) {
     if (!r) return; const k = 1 / cam.zoom;
+    if (r.area) {
+      ctx.save(); ctx.beginPath();
+      for (const path of [r.area.poly,...r.area.holes]) {
+        ctx.moveTo(...path[0]); for (const p of path.slice(1)) ctx.lineTo(...p); ctx.closePath();
+      }
+      ctx.lineJoin='round'; ctx.lineWidth=2*BASE_RADIUS;
+      ctx.strokeStyle='#0f787037'; ctx.fillStyle='#0f787037';
+      ctx.stroke(); ctx.fill('evenodd'); ctx.restore();
+    }
     for (const q of r.points) {
+      if (q.road || q.zone!=null) continue;
       if (q.id === r.at) { ctx.strokeStyle = 'rgba(255,210,58,.95)'; ctx.lineWidth = 4 * k; ctx.beginPath(); ctx.arc(q.x, q.y, q.base ? 40 : Math.max(10, 16 * k), 0, 7); ctx.stroke(); }
       if (q.base) continue;   // the base has its own flag (drawBases)
       ctx.fillStyle = 'rgba(42,92,184,.18)'; ctx.strokeStyle = 'rgba(42,92,184,.9)'; ctx.lineWidth = 2 * k; ctx.setLineDash([5 * k, 4 * k]); ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(6, 9 * k), 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
