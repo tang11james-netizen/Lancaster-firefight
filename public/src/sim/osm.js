@@ -13,10 +13,11 @@ import { addDetail } from './detail.js';
 // river, on a plain background. Beyond the M6 stays blank.
 export const FAR_BAND = 1500;
 // Only part of the rectangle is generated: nothing in the leftmost 0.5 km (Dec 12, for a faster load). Since Dec 14 the
-// map runs the full height again, up to 54.085 N (past the A683 everywhere; north of the A683 is plain, roads only).
+// map runs the full height again, up to 54.085 N (past the A683 everywhere). Since Dec 15 north of the A683 (Morecambe,
+// Slyne, Halton) is generated in full detail too, like the rest of the map.
 // Grid numbers keep the full rectangle's south-west corner as their origin, so a place keeps the same grid reference.
 // Set to null to generate everything.
-export const CROP = { west: 500, north: Infinity, east: 6000 };   // metres from the full rectangle's west edge / south edge (Dec 15: 6 km east of grid 0 is enough)
+export const CROP = { west: 500, north: Infinity, east: 7000 };   // metres from the full rectangle's west edge / south edge (Dec 15: 7 km east of grid 0)
 
 const TILE = (b, nx, ny) => { const out = []; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) out.push({ south: b.south + (b.north - b.south) * j / ny, north: b.south + (b.north - b.south) * (j + 1) / ny, west: b.west + (b.east - b.west) * i / nx, east: b.west + (b.east - b.west) * (i + 1) / nx }); return out; };
 const BB = b => `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;
@@ -481,7 +482,8 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
     // Since Dec 14 the map runs north to the A683 (the Bay Gateway, Morecambe - M6) and right across the M6: everything
     // south of the A683 is generated in full, everything north of it is plain with roads only (as Skerton was).
     northLine = a683Lines.length ? northEdgeChain(a683Lines, R, ref) : null;
-    if (northLine) chains.push(['a683', northLine, 25, false]);
+    // Dec 15: the A683 is no longer an edge: north of it is generated in full too. Its line is still kept (map.chains.a683).
+    if (northLine) { map.chains = { a683: northLine.map(p => [r1(p[0]), r1(p[1])]) }; }
     else {   // older maps (and the test fixture): the river is the north edge, the M6 the east edge
       if (river) chains.push(['river', river, 45, false]);   // river: the far bank is kept, but plain
       m6c = joinLinesTol(m6Lines, 120); const longest = m6c.length ? chainLen(m6c[0]) : 0;
@@ -505,9 +507,9 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
   // line), so the far bank is also found by flooding out from the castle: anything the flood cannot reach without
   // crossing the Lune (any of its ways, or its water area) is across the river.
   const northB = map.boundary.find(b => b.name === 'a683');
-  const mask = northB ? outsideMask(northB.strict, R) : clip && riverCh ? farMask(map, riverLines, [], ref, R) : null;
+  const mask = northB ? outsideMask(northB.strict, R) : clip && riverCh && !northLine ? farMask(map, riverLines, [], ref, R) : null;
   if (mask) map.farGrid = mask.packed;
-  if (northB) { const bank = farMask(map, riverLines, [], ref, R); if (bank) map.bankGrid = bank.packed; }   // the Lune's north bank (the defenders' base)
+  if (northB || northLine) { const bank = farMask(map, riverLines, [], ref, R); if (bank) map.bankGrid = bank.packed; }   // the Lune's north bank (the defenders' base)
   const nearSide = (x, y) => banks.every(b => pointInPoly(x, y, b.strict)) && (!mask || !mask.far(x, y));
   const inBand = (x, y) => !farCh || map.chains.a683 || distToChain(x, y, farCh) < FAR_BAND;   // north of the A683 every road is kept, up to the map edge (no roads stopping in the middle of nowhere)
   const inBounds = (x, y) => inStrict(x, y) && nearSide(x, y);
