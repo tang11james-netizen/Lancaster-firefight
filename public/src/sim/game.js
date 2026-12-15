@@ -265,7 +265,7 @@ export function cleanArmy(army) {
 }
 const SQUAD = ['smg', 'lmg', 'rifle', 'rifle', 'rifle', 'rifle'];   // leader, gunner, riflemen
 const PINNED_AT = 65, BROKEN_AT = 20, RALLY_AT = 45;
-const CELL_SLOW = { [T.OPEN]: 1.1, [T.ROAD]: 1, [T.HEDGE]: 3, [T.TREE]: 1.4, [T.WOOD]: 1.8, [T.BUILDING]: 1.3, [T.RAIL]: 1.3, [T.FENCE]: 3.5 }; // fences: climbing over
+const CELL_SLOW = { [T.OPEN]: 1.1, [T.ROAD]: 1, [T.HEDGE]: 3, [T.TREE]: 1.4, [T.WOOD]: 1.8, [T.BUILDING]: 1.3, [T.RAIL]: 1.3, [T.FENCE]: 3.5, [T.RAILFENCE]: 3.5 }; // fences: climbing over
 
 function rng(state) { // mulberry32, state.rng is the seed so replays/servers stay deterministic
   let t = (state.rng = (state.rng + 0x6D2B79F5) | 0);
@@ -334,7 +334,7 @@ export function formationSlots(formation, n, x, y, facing, S = SPACING) {
   const fx = Math.cos(facing), fy = Math.sin(facing), rx = -fy, ry = fx;
   return formationOffsets(formation, n, S).map(([f, r]) => [x + fx * f + rx * r, y + fy * f + ry * r]);
 }
-const passable = (terrain, x, y) => { const i = terrain.at(x, y); if (i < 0) return false; const t = terrain.type[i]; return t !== T.BUILDING && t !== T.WATER && t !== T.VOID; };
+const passable = (terrain, x, y) => { const i = terrain.at(x, y); if (i < 0) return false; const t = terrain.type[i]; return t !== T.BUILDING && t !== T.WATER && t !== T.VOID && t !== T.RAILFENCE; };
 // The nearest cell a tank can stand on (roadOnly: a proper road), searching out to maxR metres. Never on a bridge deck's underside.
 export function nearestVehicleSpot(terrain, x, y, maxR = 60, roadOnly = false) {
   const [cx, cy] = terrain.toCell(x, y), R = Math.ceil(maxR / CELL);
@@ -752,7 +752,7 @@ export function applyCommand(state, ctx, cmd) {
       if (cmd.type === 'dropCrate') {
         if (!v.loads.length) continue;
         v.path = []; v.order = null; v.speed = 0;
-        dropCrate(state, v, 0);
+        dropCrate(state, v, 0, ctx.terrain);
         continue;
       }
       const base = state.sides?.[v.team]?.base;
@@ -1059,7 +1059,7 @@ function leadPace(state, L, o) {
 // buildings come close to the road) if it is wide enough, else one file down the middle. Off the road: the chosen
 // formation (arrowhead, line, ...) only where there is room for it either side (fields, woods); anywhere tighter
 // (alleys, garden gaps, bridges) one file. Worked out from the ground across the leader's heading.
-const LANE_BLOCK = new Set([T.BUILDING, T.FENCE, T.HEDGE, T.WATER, T.VOID, T.RAIL]);
+const LANE_BLOCK = new Set([T.BUILDING, T.FENCE, T.RAILFENCE, T.HEDGE, T.WATER, T.VOID, T.RAIL]);
 export function laneAt(terrain, x, y, h, layer = 0, need = 6, n = 9) {
   if (layer) return { mode: 'file', lat: 0 };                                  // on a bridge deck: single file
   const px = -Math.sin(h), py = Math.cos(h), at = (sg, d) => terrain.at(x + px * sg * d, y + py * sg * d);
@@ -1629,7 +1629,7 @@ function gunMove(state, ctx, u, dt) {
   if (wantsMove) {
     if (u.deploy === 'unpacking') {
       if (u.cargo && rearSeats(truck) < able.length + TRUCK.crateSeats) {
-        placeCrate(state, u, { ammo: 'he', cal: u.wpn, n: u.cargo });
+        placeCrate(state, u, { ammo: 'he', cal: u.wpn, n: u.cargo }, ctx.terrain);
         u.cargo = 0;
       }
       u.deploy = 'towing';
@@ -1736,19 +1736,24 @@ export const loadName = l => `${ART[(l && l.cal) || 'l118'].cal} ${l && l.ammo =
 // What a truck or a crate holds, in words: "24 105 mm HE rounds", "300 m of barbed wire", "20 anti-tank mines".
 export const loadText = l => !l ? 'nothing' : l.ammo === 'wire' ? `${Math.round(l.n)} m of barbed wire` : l.ammo === 'mines' ? `${l.n} anti-tank mine${l.n === 1 ? '' : 's'}` : `${l.n} ${loadName(l)} rounds`;
 function driveTo(state, ctx, v, x, y) { const g = state.squads.find(q => q.id === v.squad); return !!g && orderTank(state, ctx, String(v.squad), g, v, x, y, undefined, []) && (v.path.length > 0 || Math.hypot(v.x - x, v.y - y) < 8); }
-function placeCrate(state, v, load) {
+function placeCrate(state, v, load, terrain = null) {
   const f = v.facing, back = TRUCK.len / 2 + 1.5;
-  const x = v.x - Math.cos(f) * back, y = v.y - Math.sin(f) * back;
+  let x = v.x - Math.cos(f) * back, y = v.y - Math.sin(f) * back;
+  // Never on a lineside fence (or anywhere else a man can't walk to): the nearest spot round the back of the truck that is.
+  if (terrain && !passable(terrain, x, y)) { let best = null, bd = Infinity;
+    for (let r = 1; r <= 8 && !best; r++) for (let k = 0; k < 8 * r; k++) { const a = k / (8 * r) * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r, d = Math.hypot(px - v.x, py - v.y);
+      if (passable(terrain, px, py) && d < bd) { bd = d; best = [px, py]; } }
+    if (best) [x, y] = best; }
   const offset = [0, 2, -2, 4, -4].find(n => !state.crates.some(c =>
     Math.hypot(c.x - x + n * Math.sin(f), c.y - y - n * Math.cos(f)) < 1.7)) ?? 0;
   state.crates.push({ ...load, id: state.nextEffect = (state.nextEffect || 0) + 1, team: v.team,
     x: Math.round((x - offset * Math.sin(f)) * 10) / 10, y: Math.round((y + offset * Math.cos(f)) * 10) / 10, a: f });
 }
 
-function dropCrate(state, truck, index) {
+function dropCrate(state, truck, index, terrain = null) {
   const [load] = truck.loads.splice(index, 1);
   if (!load) return;
-  placeCrate(state, truck, load);
+  placeCrate(state, truck, load, terrain);
   state.log.push({ t: state.time, msg: `${truck.name}: dropped ${loadText(load)}` });
 }
 
@@ -1780,7 +1785,7 @@ function truckStep(state, ctx, u, dt) {
     else if (!driveTo(state, ctx, u, r.x, r.y)) { u.run = null; state.log.push({ t: state.time, msg: `${u.name}: can't get to the drop point` }); }
   } else if (r.phase === 'unloading') {
     r.t -= dt; if (r.t > 0) return;
-    dropCrate(state, u, r.index);
+    dropCrate(state, u, r.index, ctx.terrain);
     u.run = null;
   }
 }
@@ -1851,7 +1856,7 @@ export const lineLength = line => { let d = 0; for (let i = 1; i < line.length; 
 export function lineOk(terrain, line) {
   for (let i = 1; i < line.length; i++) { const [ax, ay] = line[i - 1], [bx, by] = line[i], n = Math.ceil(Math.hypot(bx - ax, by - ay));
     for (let k = 0; k <= n; k++) { const t = n ? k / n : 0, c = terrain.at(ax + (bx - ax) * t, ay + (by - ay) * t); if (c < 0) return false;
-      const ty = terrain.type[c]; if (ty === T.BUILDING || ty === T.VOID || (ty === T.WATER && !(terrain.deckId && terrain.deckId[c] >= 0))) return false; } }
+      const ty = terrain.type[c]; if (ty === T.BUILDING || ty === T.VOID || ty === T.RAILFENCE || (ty === T.WATER && !(terrain.deckId && terrain.deckId[c] >= 0))) return false; } }
   return true;
 }
 // Points every `step` metres along the line (both ends included).

@@ -217,7 +217,23 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   // the ground under the bridge is still walkable along the track
   const under = findPath(tt, bx - 20, ry, bx + 20, ry, [], { goalLayer: 0 });
   assert(under && under.every(q => !q[2]), 'walk under the bridge along the line');
-  assert(tt.type.some(v => v === 9), 'fence cells in the terrain');
+  assert(tt.type.some(v => v === T.RAILFENCE), 'lineside fence cells in the terrain');
+  // Lineside fences (Dec 15, Yusuf): soldiers can't get over them; across the line only at a level crossing.
+  {
+    const f = map.railFences.find(q => q.line.length >= 2), fx = (f.line[0][0] + f.line[f.line.length - 1][0]) / 2;   // half way along a fence run
+    const across = findPath(tt, fx, ry - 14, fx, ry + 14, []);
+    let al = 0, ap = [fx, ry - 14], onFence = 0;
+    if (across) for (const q of across) { const n = Math.ceil(Math.hypot(q[0] - ap[0], q[1] - ap[1]) / 0.25);
+      for (let k = 1; k <= n; k++) { const i = tt.at(ap[0] + (q[0] - ap[0]) * k / n, ap[1] + (q[1] - ap[1]) * k / n); if (i >= 0 && tt.type[i] === T.RAILFENCE && !(tt.deckId[i] >= 0 && q[2])) onFence++; }
+      al += Math.hypot(q[0] - ap[0], q[1] - ap[1]); ap = q; }
+    console.log('across the railway at a fence: path %s m (straight line 28 m), %d samples on the fence', across ? al.toFixed(0) : 'none', onFence);
+    assert(!across || (al > 50 && onFence === 0), 'soldiers go round to a crossing (or a bridge), never over the lineside fence');
+    const onto = findPath(tt, fx, ry - 14, fx, ry, [], { goalLayer: 0 });
+    let ol = 0; ap = [fx, ry - 14]; if (onto) for (const q of onto) { ol += Math.hypot(q[0] - ap[0], q[1] - ap[1]); ap = q; }
+    assert(!onto || ol > 40, 'onto the track only through a gap, not over the fence');
+    const tank = findPath(tt, fx, ry - 14, fx, ry + 14, [], { vehicle: true });
+    assert(tank, 'a vehicle can still flatten the fence and cross');
+  }
   // Stuck-on-bridge bug (Dec 14): a soldier up on the bridge who has drifted just off its deck (cutting a corner)
   // must carry on along the deck from the nearest deck cell, not be left with no way on or off.
   let ox = bx; while (tt.deckId[tt.at(ox, ry)] >= 0) ox += 1;
@@ -950,7 +966,8 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(G.engCrate(st, eng, 'wire') === wc, 'the engineers are within 30 m of the wire crate');
   // a 45 m line of wire across open ground near them
   let line = null; for (let a = 0; a < 16 && !line; a++) { const ang = a * Math.PI / 8, c = [wc.x + Math.cos(ang) * 25, wc.y + Math.sin(ang) * 25], L = [[c[0] - Math.sin(ang) * 22, c[1] + Math.cos(ang) * 22], c, [c[0] + Math.sin(ang) * 23, c[1] - Math.cos(ang) * 23]];
-    if (G.lineOk(terrain, L) && findPath(terrain, men[0].x, men[0].y, ...L[0], [men[0].building])) line = L; }
+    const wa = Math.atan2(L[2][1] - L[0][1], L[2][0] - L[0][0]) + Math.PI / 2, open = d => terrain.type[terrain.at(L[1][0] + Math.cos(wa) * d, L[1][1] + Math.sin(wa) * d)] === T.OPEN;   // open ground either side (a tank drives across it below)
+    if (G.lineOk(terrain, L) && open(-15) && open(15) && findPath(terrain, men[0].x, men[0].y, ...L[0], [men[0].building])) line = L; }
   assert(line, 'found open ground for the wire');
   applyCommand(st, ctx, { team: 'red', type: 'lay', groups: [ek], what: 'wire', line }); assert(!eng.job, 'only the owner gives orders');
   applyCommand(st, ctx, { team: 'blue', type: 'lay', groups: [ek], what: 'wire', line }); assert(eng.job && eng.job.what === 'wire', 'wire job started');
@@ -1065,5 +1082,22 @@ assert.equal(st.inv.cur, 0, 'not taken while a defender is in it'); assert.equal
   st.time = V.limit - 0.01; step(st, ctx); assert.equal(st.winner, 'blue', 'time up: the defenders win'); assert(/time/.test(st.winReason));
   JSON.parse(JSON.stringify(st));
   console.log('invasion: objectives ' + V.objectives.map(o => `${o.n} ${o.name} (${o.pick + 1}/${o.of})`).join(', '));
+}
+// --- track marks (Dec 15, Yusuf): tanks and trucks leave ruts on grass, none on roads ---
+{
+  const { makeTracks } = await import('../public/src/sim/tracks.js');
+  const tr = makeTracks(ctx);
+  const farm = map.areas.find(a => a.kind === 'farmland'), xs = farm.poly.map(p => p[0]), ys = farm.poly.map(p => p[1]);
+  const y0 = (Math.min(...ys) + Math.max(...ys)) / 2, x0 = Math.min(...xs) + 20;
+  const tank = { id: 1, kind: 'tank', alive: true, layer: 0, x: x0, y: y0 }, other = { id: 2, kind: 'tank', alive: true, layer: 0, x: x0, y: y0 + 20 };
+  for (let k = 0; k <= 30; k++) { tank.x = x0 + k; other.x = x0 + k; tr.update([tank, other], u => u.id === 1); }
+  console.log('track marks after 30 m across a field: %d segments', tr.segs.length);
+  assert(tr.segs.length >= 15 && tr.segs.every(q => q.k === 'tank'), 'a tank leaves tracks across a field');
+  // a road: no marks
+  const ri = terrain.carRoad.findIndex(v => v), [rx, ry2] = terrain.cellCentre(ri % terrain.w, (ri / terrain.w) | 0);
+  assert(!tr.softAt(rx, ry2), 'roads take no track marks');
+  const n0 = tr.segs.length, truck = { id: 3, kind: 'truck', alive: true, layer: 0, x: rx, y: ry2 };
+  tr.update([truck]); truck.x += 2; tr.update([truck]);
+  assert.equal(tr.segs.length, n0, 'no marks on the road');
 }
 console.log('ALL OK');
