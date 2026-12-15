@@ -1,3 +1,4 @@
+import { CRAM, HOLE_RADIUS, SUPPLY_RADIUS } from './sim/field.js';
 import { gridRef } from './grid.js';
 // Top-down canvas renderer. Reads game state, never changes it.
 import { centroid, isPinned, gunSpot, GUN } from './sim/game.js';
@@ -395,12 +396,25 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.lineCap = 'round'; }
     if (hoverBuilding != null && P.buildings[hoverBuilding]) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 1.6 / cam.zoom * 2; ctx.stroke(P.buildings[hoverBuilding].p); }
     drawCraters(state.craters || []);
+    drawOpenings(state);
+    for (const a of state.aircraft) {
+      ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(Math.atan2(a.vy, a.vx));
+      ctx.fillStyle = COLOURS[a.team]; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1 / cam.zoom;
+      const r = Math.max(5, 9 / cam.zoom);
+      ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(-r, -r); ctx.lineTo(-r / 2, 0); ctx.lineTo(-r, r);
+      ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
     drawInvasion(state, team); drawBases(state, team); drawCrates(state.crates || []); drawBridgeSel(view.bridge); drawRally(view.rally);
     drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team)); drawJobs(view.jobs || [], view.drawLine);
     if (view.grid) drawGrid();
     // Shots.
     for (const e of state.effects) {
       if (e.kind === 'toss' || e.kind === 'crew') continue;   // drawn with the smoke, further down
+      if (e.kind === 'intercept') {
+        ctx.save(); ctx.globalAlpha = e.ttl; ctx.strokeStyle = e.success ? '#4ee4ff' : '#e39542';
+        ctx.lineWidth = 3 / cam.zoom; ctx.beginPath(); ctx.arc(e.ax, e.ay, (2 - e.ttl) * 12 / cam.zoom, 0, 7); ctx.stroke();
+        ctx.restore(); continue;
+      }
       if (e.kind === 'cannon') { const t = 1 - e.ttl / 0.3; ctx.fillStyle = `rgba(255,230,140,${0.9 * (1 - t)})`; ctx.beginPath(); ctx.arc(e.ax, e.ay, 1.5 + t * 3, 0, 7); ctx.fill();   // muzzle flash and the round's track
         ctx.strokeStyle = `rgba(255,220,120,${0.8 * (1 - t)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); continue; }
       if (e.kind === 'blast') { if (e.ttl > e.show) continue; const t = 1 - e.ttl / e.show, sc = e.scale || (e.big ? 2 : 1), r = (1.5 + t * 6) * sc;   // grenade burst (a tank round: twice the size, a 105 mm shell: three times)
@@ -433,7 +447,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (f.c) { ctx.lineWidth = 1.2 * k; ctx.beginPath(); ctx.moveTo(f.c[0], f.c[1]); ctx.lineTo(f.x, f.y); ctx.stroke(); }
       ctx.setLineDash([]);
       ctx.fillStyle = `rgba(${col},1)`; ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(f.mode === 'supply' ? (f.bad ? (f.ammo === 'wire' || f.ammo === 'mines' ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
+      ctx.fillText(f.mode === 'supply' ? (f.bad ? (['infantry', 'cram', 'wire', 'mines'].includes(f.ammo) ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ infantry: 'INFANTRY', cram: 'C-RAM', smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
       if (f.mode === 'fire' && !f.bad) { ctx.font = `bold ${10 * k}px system-ui`; ctx.fillText(!f.spotter ? 'NO SPOTTER' : f.corrected ? `OBSERVED: ${f.spotter}` : 'WATCHED · awaiting first impact', f.x, f.y - 14 * k);
         if (f.danger) ctx.fillText('DANGER CLOSE: own troops near', f.x, f.y + 14 * k); } }
     // The tank's route: a line of dots (drag one to bend the route), bigger dots for the player's own route points; red if impossible.
@@ -625,6 +639,22 @@ export function makeRenderer(canvas, map, assets = {}) {
   }
   // The logistics truck is drawn independently.
   function drawGun(u, sel) {
+    if (u.wpn === 'cram' && u.deploy !== 'towing') {
+      const z = cam.zoom, r = Math.max(2.4, 9 / z);
+      ctx.save(); ctx.translate(u.x, u.y);
+      if (sel && u.alive) {
+        ctx.strokeStyle = '#126670'; ctx.fillStyle = 'rgba(25,146,159,.09)';
+        ctx.lineWidth = 2 / z; ctx.setLineDash([7 / z, 5 / z]);
+        ctx.beginPath(); ctx.arc(0, 0, CRAM.radius, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.fillStyle = u.alive ? COLOURS[u.team] : '#777'; ctx.strokeStyle = sel ? '#ffd23a' : '#fff';
+      ctx.lineWidth = 2 / z; ctx.beginPath(); ctx.moveTo(-r, -r); ctx.lineTo(r, -r);
+      ctx.quadraticCurveTo(r, r * 0.7, 0, r * 1.2); ctx.quadraticCurveTo(-r, r * 0.7, -r, -r);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold ' + r + 'px system-ui';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('C', 0, -r * 0.12);
+      ctx.restore(); return;
+    }
     if (u.carried) {   // a light / medium mortar: nothing to draw while the gunner carries it; set up: base plate and tube
       if (u.deploy === 'carried' && u.alive) return;
       const z = cam.zoom, d = u.turret ?? u.facing ?? 0; ctx.globalAlpha = u.alive ? 1 : 0.6;
@@ -691,6 +721,11 @@ export function makeRenderer(canvas, map, assets = {}) {
   function crateShape(x, y, ammo, a) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(a || 0);
     ctx.fillStyle = '#a5844f'; ctx.fillRect(-1.1, -0.9, 2.2, 1.8);   // wooden pallet
+    if (ammo === 'infantry' || ammo === 'cram') {
+      ctx.fillStyle = ammo === 'infantry' ? '#356144' : '#2f597c'; ctx.fillRect(-1, -0.8, 2, 1.6);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 1.15px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(ammo === 'infantry' ? 'IN' : 'C', 0, 0); ctx.restore(); return;
+    }
     if (ammo === 'wire') { ctx.strokeStyle = '#4a4d50'; ctx.lineWidth = 0.12; for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { ctx.beginPath(); ctx.arc(-0.5 + i, -0.42 + j * 0.84, 0.4, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(-0.5 + i, -0.42 + j * 0.84, 0.22, 0, 7); ctx.stroke(); } ctx.restore(); return; }   // coils of wire
     if (ammo === 'mines') { for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { ctx.fillStyle = '#4f5a2c'; ctx.beginPath(); ctx.arc(-0.5 + i, -0.42 + j * 0.84, 0.4, 0, 7); ctx.fill(); ctx.fillStyle = '#2f3518'; ctx.beginPath(); ctx.arc(-0.5 + i, -0.42 + j * 0.84, 0.12, 0, 7); ctx.fill(); } ctx.restore(); return; }   // M15 mines
     for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) { ctx.fillStyle = ammo === 'smoke' ? '#7b8577' : '#56602f'; ctx.fillRect(-1.0 + i * 1.02, -0.85 + j * 0.57, 0.96, 0.52);
@@ -699,10 +734,14 @@ export function makeRenderer(canvas, map, assets = {}) {
   }
   function drawCrates(list) {
     for (const c of list) { if (c.x < vb[0] || c.x > vb[2] || c.y < vb[1] || c.y > vb[3]) continue;
+      if (c.ammo === 'infantry') {
+        ctx.save(); ctx.strokeStyle = 'rgba(34,106,53,.7)'; ctx.lineWidth = 1.5 / cam.zoom;
+        ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]); ctx.beginPath(); ctx.arc(c.x, c.y, SUPPLY_RADIUS, 0, 7); ctx.stroke(); ctx.restore();
+      }
       if (cam.zoom < 0.8) { ctx.fillStyle = c.ammo === 'smoke' ? '#7b8577' : c.ammo === 'wire' ? '#4a4d50' : '#56602f'; ctx.fillRect(c.x - 2.5, c.y - 2.5, 5, 5); continue; }
       crateShape(c.x, c.y, c.ammo, c.a);
       if (cam.zoom > 2.5) { const k = 1 / cam.zoom; ctx.font = `bold ${11 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
-        const t = c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
+        const t = c.ammo === 'infantry' ? 'Infantry · 100 m' : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
   }
   // Barbed wire: a concertina, drawn as a dark line with loops along it (the part still being laid grows as the man walks).
   function drawWire(list) {
@@ -785,6 +824,26 @@ export function makeRenderer(canvas, map, assets = {}) {
   }
   // Shell craters, which stay for the rest of the game: a brown mud crater on grass and fields, a grey broken-concrete
   // crater on roads and paving, flattened trees in woods, and a hole torn in the roof of a building.
+  function drawOpenings(state) {
+    const z = cam.zoom;
+    if (z < 0.35) return;
+    for (const [bi, d] of Object.entries(state.damage)) for (const h of d.holes) {
+      if (h.x < vb[0] || h.x > vb[2] || h.y < vb[1] || h.y > vb[3]) continue;
+      ctx.save(); if (P.buildings[bi]) ctx.clip(P.buildings[bi].p);
+      ctx.fillStyle = '#211915'; ctx.strokeStyle = '#d2a676'; ctx.lineWidth = 0.38;
+      ctx.beginPath();
+      for (let i = 0; i < 16; i++) {
+        const a = i * Math.PI / 8, r = HOLE_RADIUS * (i % 2 ? 1 : 0.8);
+        ctx.lineTo(h.x + r * Math.cos(a), h.y + r * Math.sin(a));
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
+    for (const w of state.breaches) {
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = 1.8; ctx.strokeStyle = '#352818';
+      ctx.beginPath(); ctx.moveTo(w.ax, w.ay); ctx.lineTo(w.bx, w.by); ctx.stroke();
+      ctx.lineWidth = 0.9; ctx.strokeStyle = '#ffdf84'; ctx.stroke(); ctx.restore();
+    }
+  }
   function drawCraters(list) {
     if (!list.length) return; const z = cam.zoom, CR = assets.craters || {};
     const one = c => {
@@ -825,9 +884,6 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.save(); if (q) ctx.clip(q.p);
         { const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, 5); g.addColorStop(0, 'rgba(25,20,18,.55)'); g.addColorStop(1, 'rgba(25,20,18,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c.x, c.y, 5, 0, 7); ctx.fill(); }   // scorched roof
         ctx.fillStyle = 'rgba(60,50,45,.55)'; ctx.beginPath(); for (let k = 0; k <= 14; k++) { const a = k / 14 * Math.PI * 2, rr = 3.2 + R() * 1.6; k ? ctx.lineTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr) : ctx.moveTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr); } ctx.closePath(); ctx.fill();   // tiles stripped
-        ctx.fillStyle = '#1e1916'; ctx.beginPath(); for (let k = 0; k <= 11; k++) { const a = k / 11 * Math.PI * 2, rr = 1.6 + R() * 1.1; k ? ctx.lineTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr) : ctx.moveTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr); } ctx.closePath(); ctx.fill();   // the hole
-        ctx.strokeStyle = '#9a7650'; ctx.lineWidth = 0.22; const ra = c.a || 0;   // broken rafters across it
-        for (let k = -2; k <= 2; k++) { const ox = -Math.sin(ra) * k * 0.75, oy = Math.cos(ra) * k * 0.75, l = 2 + R() * 1.4; ctx.beginPath(); ctx.moveTo(c.x + ox - Math.cos(ra) * l, c.y + oy - Math.sin(ra) * l); ctx.lineTo(c.x + ox + Math.cos(ra) * l * (0.3 + R() * 0.6), c.y + oy + Math.sin(ra) * l * (0.3 + R() * 0.6)); ctx.stroke(); }
         ctx.restore();
         for (let k = 0; k < 12; k++) { const a = R() * Math.PI * 2, d = 2.5 + R() * 5, x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d, s2 = 0.18 + R() * 0.25;   // tiles and bricks blown out around it
           ctx.fillStyle = R() < 0.5 ? '#7d5a48' : '#6c6862'; ctx.fillRect(x - s2, y - s2, s2 * 2, s2 * 1.4); }

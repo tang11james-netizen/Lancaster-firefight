@@ -177,8 +177,10 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   const [scx, scy] = terrain.toCell(sx, sy), [tcx, tcy] = terrain.toCell(tx, ty);
   if (!terrain.inside(scx, scy) || !terrain.inside(tcx, tcy)) return null;
   const veh = !!opts.vehicle, carRoad = terrain.carRoad;
+  // Cover orders use a multi-goal search on the same graph, including doors and ramps.
+  const seeking = !veh && opts.seekCover;
   const cost = veh ? (i => { const v = carRoad[i] ? VEH_SPEED.car : VEH_SPEED[type[i]]; return v ? VEH_SPEED.car / v : Infinity; })
-    : (i => type[i] === T.BUILDING ? (allow.has(building[i]) ? 1.3 : Infinity) : COST[type[i]]);
+    : (i => type[i] === T.BUILDING ? (seeking || allow.has(building[i]) ? 1.3 : Infinity) : COST[type[i]]);
   const deckOK = d => !veh || (terrain.deckVeh && terrain.deckVeh[d]);
   let sc = scy * w + scx; const gc = tcy * w + tcx;
   const onDeck = i => D && deckId[i] >= 0 && deckOK(deckId[i]);
@@ -192,7 +194,7 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
     if (best >= 0) sc = best;
   }
   const start = startLayer && onDeck(sc) ? N + deckId[sc] : sc;
-  let goalLayer = opts.goalLayer;
+  let goalLayer = seeking ? 0 : opts.goalLayer;
   if (goalLayer == null) {
     goalLayer = onDeck(gc) ? 1 : 0;
     const p = findPath(terrain, sx, sy, tx, ty, allowBuildings, { ...opts, goalLayer });
@@ -200,8 +202,8 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
     return findPath(terrain, sx, sy, tx, ty, allowBuildings, { ...opts, goalLayer: 1 - goalLayer });   // e.g. the ground under a bridge
   }
   if (goalLayer && !onDeck(gc)) return null;
-  const goal = goalLayer ? N + deckId[gc] : gc;
-  if (!goalLayer && cost(gc) === Infinity) return null;
+  let goal = seeking ? -1 : goalLayer ? N + deckId[gc] : gc;
+  if (!seeking && !goalLayer && cost(gc) === Infinity) return null;
   const S = N + D;
   if (!bufs || bufs.n !== S) bufs = { n: S, g: new Float32Array(S), came: new Int32Array(S), closed: new Uint8Array(S), stamp: new Int32Array(S), run: 0 };
   const run = ++bufs.run, { stamp } = bufs;                       // reuse big buffers between searches: a stamp marks which cells are fresh
@@ -211,11 +213,12 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   const push = (f, i) => { heap.push([f, i]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
   const cellOf = st => st < N ? st : deckCells[st - N];
-  const hFn = c => Math.hypot((c % w) - tcx, ((c / w) | 0) - tcy);
+  const hFn = c => seeking ? 0 : Math.hypot((c % w) - tcx, ((c / w) | 0) - tcy);
   const relax = (cur, ni, nst, c) => { const ng = G[cur] + c; if (ng < gget(nst)) { if (stamp[nst] !== run) { stamp[nst] = run; closed[nst] = 0; } G[nst] = ng; came[nst] = cur; push(ng + hFn(ni), nst); } };
   // Going between a building cell and anything else needs a door on the building side.
   const doorOK = (a, b) => { const ba = type[a] === T.BUILDING ? building[a] : -1, bb = type[b] === T.BUILDING ? building[b] : -1;
     if (ba === bb) return true;
+    if (ba >= 0 && bb >= 0) return false; // Storey-specific openings are handled by the crossing order.
     if (ba >= 0 && hasDoor && hasDoor[ba] && !door[a]) return false;
     if (bb >= 0 && hasDoor && hasDoor[bb] && !door[b]) return false;
     return true; };
@@ -230,8 +233,15 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
     else if (cost(sc) !== Infinity) relax(start, sc, sc, changeLayer);
   }
   let iter = 0;
-  while (heap.length && iter++ < 1500000) {
+  while (heap.length && iter++ < (seeking ? 20000 : 1500000)) {
     const [, cur] = pop();
+    if (seeking && cur < N && (type[cur] === T.BUILDING || type[cur] === T.TREE ||
+        type[cur] === T.WOOD || type[cur] === T.HEDGE)) {
+      goal = cur;
+      if (type[cur] === T.BUILDING) allow.add(building[cur]);
+      [tx, ty] = terrain.cellCentre(cur % w, (cur / w) | 0);
+      break;
+    }
     if (cur === goal) break;
     if (closed[cur]) continue; closed[cur] = 1;
     const cc = cellOf(cur), up = cur >= N, cx = cc % w, cy = (cc / w) | 0;
@@ -255,7 +265,7 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
       relax(cur, ni, ni, leaveRoad + c * dist * (1 + (slope > 0 ? 5 * slope : 1.0 * slope * 0.3)));
     }
   }
-  if (stamp[goal] !== run || (came[goal] < 0 && goal !== start)) return null;
+  if (goal < 0 || stamp[goal] !== run || (came[goal] < 0 && goal !== start)) return null;
   const states = []; for (let i = goal; i !== -1 && i !== start; i = came[i]) states.push(i);
   states.reverse();
   if (opts.cells) return states.map(st => [cellOf(st), st >= N ? 1 : 0]);

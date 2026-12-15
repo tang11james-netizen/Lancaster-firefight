@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.mjs",
     "fetch-map": "node scripts/fetch-map.mjs",
-    "test": "node scripts/sim-test.mjs",
+    "test": "node scripts/sim-test.mjs && node scripts/field-test.mjs",
     "diagnose": "node scripts/diagnose-map.mjs",
     "fetch-dem": "node scripts/fetch-dem.mjs",
     "rebuild-map": "node scripts/fetch-map.mjs public/data/lancaster-raw.json",

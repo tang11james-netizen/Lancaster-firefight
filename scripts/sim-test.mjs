@@ -1009,7 +1009,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   send({ type: 'rallyPost', team: 'red', x: spot[0] + 200, y: spot[1] }); applyCommand(st, ctx, { team: 'red', type: 'rallyPost', x: spot[0] + 200, y: spot[1] }); assert.equal(st.muster.posts.length, 1, 'only the defender');
   const post = st.muster.posts[0];
   for (const item of ['rifle', 'truck', 'tank']) send({ type: 'buy', at: post.id, item });
-  assert.equal(st.muster.spent, 3 + 2 + 20); assert.equal(G.musterLeft(st), 75);
+  assert.equal(st.muster.spent, 3 + 2 + 20); assert.equal(G.musterLeft(st), 55);
   const sq = st.squads.filter(q => q.team === 'blue'); assert.equal(sq.length, 3, 'squad, truck and tank');
   const men = st.units.filter(u => u.squad === sq[0].id); assert(men.every(u => Math.hypot(u.x - post.x, u.y - post.y) < 60), 'the squad is at the head of the column');
   assert.equal(sq[0].formation, 'column');
@@ -1017,7 +1017,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(st.units.filter(u => u.team === 'blue' && !u.mounted).filter(onRoad).length >= st.units.filter(u => u.team === 'blue' && !u.mounted).length * 0.7, 'lined up along the road');
   const tank = st.units.find(u => u.kind === 'tank' && u.team === 'blue'); assert(Math.hypot(tank.x - post.x, tank.y - post.y) > 25, 'the tank queues behind the others');
   for (let k = 0; k < 9; k++) send({ type: 'buy', at: 'base', item: 'rifle' }); assert.equal(G.musterBought(st, 'rifle'), G.MAX_EACH, 'at most MAX_EACH');
-  send({ type: 'buy', at: 'base', item: 'tank' }); send({ type: 'buy', at: 'base', item: 'tank' }); assert(st.muster.spent <= G.BUDGET, 'never past the budget');
+  send({ type: 'buy', at: 'base', item: 'tank' }); send({ type: 'buy', at: 'base', item: 'tank' }); assert(st.muster.spent <= G.DEFENDER_BUDGET, 'never past the budget');
   send({ type: 'removePost', id: post.id }); assert.equal(st.muster.posts.length, 0);
   JSON.parse(JSON.stringify(st));
   // bridges: a cycle bridge over the Lune takes infantry only; a road bridge over it takes anything

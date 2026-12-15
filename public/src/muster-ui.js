@@ -1,11 +1,11 @@
 // The defender's start (Yusuf, Dec 14): instead of a shop before the game, the map opens on the supply base. Place up to
 // six convoy rally posts on roads, then tap a post (or the base) and buy troops there; each purchase arrives in a column
 // along the road. Also: tap any bridge to see what it is and what can cross it.
-import { CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, RALLY, musterPoints, musterLeft, musterBought } from './sim/game.js';
+import { CATALOGUE, DEFENDER_BUDGET as BUDGET, MAX_EACH, DEFAULT_ARMY, RALLY, musterPoints, musterLeft, musterBought } from './sim/game.js';
 import { bridgeAt } from './sim/bridges.js';
 
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = v => `$${(Math.round(v * 10) / 10).toLocaleString()}M`;
+const money = v => '£' + v.toLocaleString('en-GB', { maximumFractionDigits: 4 }) + 'M';
 
 export function setupMuster({ server, team, map, R, send }) {
   const $ = id => document.getElementById(id);
