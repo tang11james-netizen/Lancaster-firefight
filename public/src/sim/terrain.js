@@ -6,9 +6,11 @@ import { bridgeVehicleRule } from './bridges.js';
 
 export const CELL = 4; // metres per grid cell (the whole town is ~30 km2)
 
-// VOID = outside the playable area (beyond the M6). RAIL = track bed. FENCE = garden or lineside fence: passable,
-// but slowly (climbing over / crawling round). Bridge decks are a second layer on top of the ground (see findPath).
-export const T = { OPEN: 0, ROAD: 1, BUILDING: 2, HEDGE: 3, TREE: 4, WATER: 5, WOOD: 6, VOID: 7, RAIL: 8, FENCE: 9 };
+// VOID = outside the playable area (beyond the M6). RAIL = track bed. FENCE = garden fence: passable, but slowly
+// (climbing over / crawling round). RAILFENCE = the metal lineside fence either side of a railway: soldiers can't get
+// over it (Dec 15, Yusuf), only onto the line at a level crossing, a station platform or a gap; a vehicle flattens it.
+// Bridge decks are a second layer on top of the ground (see findPath).
+export const T = { OPEN: 0, ROAD: 1, BUILDING: 2, HEDGE: 3, TREE: 4, WATER: 5, WOOD: 6, VOID: 7, RAIL: 8, FENCE: 9, RAILFENCE: 10 };
 export const DECK_HEIGHT = 6;   // a soldier on a bridge deck stands this far above the ground under it
 
 function pointInPoly(x, y, poly) {
@@ -92,20 +94,31 @@ export function buildTerrain(map) {
   for (const hd of map.hedges) strokeLine(hd.line, 0.8, (cx, cy) => set(cx, cy, T.HEDGE, 1.8));
   // Fences only stand on open ground (never across a road, track or water).
   const fence = hgt => (cx, cy) => { if (!inside(cx, cy)) return; const i = cy * w + cx, t = type[i]; if (t === T.OPEN || t === T.TREE || t === T.WOOD || t === T.HEDGE) { type[i] = T.FENCE; height[i] = Math.max(t === T.HEDGE ? height[i] : 0, hgt); } };
-  for (const f of map.railFences || []) strokeLine(f.line, 0.3, fence(0));                  // see-through palisade
   for (const f of map.fences || []) if (!f.low) strokeLine(f.line, 0.3, fence(1.4));   // garden fences (the low front walls / gates are no obstacle)
   // Bridge decks: a second layer. Ramps are the deck cells at the ends of a bridge (not where two bridge ways join).
   const deckId = new Int32Array(w * h).fill(-1), deckCells = [], ramp = new Uint8Array(w * h);
   const vr = bridgeVehicleRule(map);   // which decks a vehicle may use (over the Lune: Yusuf's rules, see bridges.js)
-  const bridges = [...map.roads.filter(r => r.bridge && !r.area).map(r => ({ line: r.line, rad: Math.max(1.2, r.width / 2), veh: vr.road(r) })), ...map.rails.filter(r => r.bridge).map(r => ({ line: r.line, rad: 2.2, veh: vr.rail(r) }))];
+  const bridges = [...map.roads.filter(r => r.bridge && !r.area).map(r => ({ line: r.line, rad: Math.max(1.2, r.width / 2), veh: vr.road(r) })), ...map.rails.filter(r => r.bridge).map(r => ({ line: r.line, rad: 2.2, veh: vr.rail(r), rail: r.kind !== 'tram' }))];
   const ek = p => Math.round(p[0]) + ',' + Math.round(p[1]), ends = new Map();
   for (const b of bridges) for (const p of [b.line[0], b.line[b.line.length - 1]]) ends.set(ek(p), (ends.get(ek(p)) || 0) + 1);
-  const deckVehL = [];   // can a vehicle drive on this deck cell (a road bridge, not a footbridge or a railway bridge)
-  for (const b of bridges) strokeLine(b.line, b.rad, (cx, cy) => { if (inside(cx, cy) && deckId[cy * w + cx] < 0) { deckId[cy * w + cx] = deckCells.length; deckCells.push(cy * w + cx); deckVehL.push(b.veh ? 1 : 0); } });
-  const deckVeh = Uint8Array.from(deckVehL);
+  const deckVehL = [], deckRailL = [];   // can a vehicle drive on this deck cell (a road bridge, not a footbridge or a railway bridge); is it a railway bridge
+  for (const b of bridges) strokeLine(b.line, b.rad, (cx, cy) => { if (inside(cx, cy) && deckId[cy * w + cx] < 0) { deckId[cy * w + cx] = deckCells.length; deckCells.push(cy * w + cx); deckVehL.push(b.veh ? 1 : 0); deckRailL.push(b.rail ? 1 : 0); } });
+  const deckVeh = Uint8Array.from(deckVehL), deckRail = Uint8Array.from(deckRailL);
   for (const b of bridges) for (const p of [b.line[0], b.line[b.line.length - 1]]) if (ends.get(ek(p)) === 1)
     strokeLine([p, p], b.rad + CELL * 0.75, (cx, cy) => { if (inside(cx, cy) && deckId[cy * w + cx] >= 0) ramp[cy * w + cx] = 1; });
   for (const tr of map.trees) strokeLine([[tr.x, tr.y], [tr.x, tr.y]], 1.5, (cx, cy) => set(cx, cy, T.TREE, 5));
+  // Lineside fences (after the trees, so a tree never opens a gap): see-through steel palisade, a wall to soldiers. Drawn as an unbroken (4-connected) chain of cells, so
+  // there is no diagonal gap to slip through between two cells that only touch at a corner.
+  const railFence = (cx, cy) => { if (!inside(cx, cy)) return; const i = cy * w + cx, t = type[i]; if (t === T.OPEN || t === T.TREE || t === T.WOOD || t === T.HEDGE || t === T.FENCE || t === T.RAIL) { type[i] = T.RAILFENCE; height[i] = 0; } };
+  for (const f of map.railFences || []) { let pc = null;
+    for (let i = 1; i < f.line.length; i++) { const [ax, ay] = f.line[i - 1], [bx, by] = f.line[i], n = Math.ceil(Math.hypot(bx - ax, by - ay) / 0.5) + 1;
+      for (let s = 0; s <= n; s++) { const c = toCell(ax + (bx - ax) * s / n, ay + (by - ay) * s / n);
+        if (pc && c[0] !== pc[0] && c[1] !== pc[1]) railFence(c[0], pc[1]);   // a diagonal step: fill the corner
+        if (!pc || c[0] !== pc[0] || c[1] !== pc[1]) railFence(c[0], c[1]); pc = c; } } }
+  // Where a railway goes onto a bridge the fences stop (the bridge has parapets): the embankment / abutment at each end
+  // closes the gap, so nobody walks along the ground under the end of the bridge and onto the line.
+  for (const b of bridges) if (b.rail) for (const p of [b.line[0], b.line[b.line.length - 1]]) if (ends.get(ek(p)) === 1)
+    strokeLine([p, p], 6, (cx, cy) => { if (!inside(cx, cy)) return; const i = cy * w + cx, t = type[i]; if (t === T.OPEN || t === T.TREE || t === T.WOOD || t === T.HEDGE || t === T.FENCE) { type[i] = T.RAILFENCE; height[i] = 0; } });
   map.buildings.forEach((b, bi) => {
     let n = 0;
     fillPoly(b.poly, (cx, cy) => {
@@ -134,18 +147,18 @@ export function buildTerrain(map) {
       const x0 = Math.floor((Math.min(ax, bx) - hw - 2) / RB), x1 = Math.floor((Math.max(ax, bx) + hw + 2) / RB), y0 = Math.floor((Math.min(ay, by) - hw - 2) / RB), y1 = Math.floor((Math.max(ay, by) + hw + 2) / RB);
       for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) { const kk = gx + ',' + gy; let l = roadGrid.get(kk); if (!l) roadGrid.set(kk, l = []); l.push(id); } } }
   const roadIndex = { segs: roadSegs, grid: roadGrid, B: RB };
-  return { w, h, minX, minY, type, height, building, ground, dem, groundAt, hasDem: !!dem, toCell, inside, deckId, deckCells, deckVeh, ramp, door, hasDoor, carRoad, roadIndex,
+  return { w, h, minX, minY, type, height, building, ground, dem, groundAt, hasDem: !!dem, toCell, inside, deckId, deckCells, deckVeh, deckRail, ramp, door, hasDoor, carRoad, roadIndex,
     cellCentre: (cx, cy) => [minX + (cx + 0.5) * CELL, minY + (cy + 0.5) * CELL],
     at(x, y) { const [cx, cy] = toCell(x, y); return inside(cx, cy) ? cy * w + cx : -1; },
   };
 }
 
 // Movement cost per cell type (seconds-ish multiplier). Infinity = impassable.
-const COST = [1.2, 1, Infinity, 4, 1.5, Infinity, 2, Infinity, 1.4, 6];
+const COST = [1.2, 1, Infinity, 4, 1.5, Infinity, 2, Infinity, 1.4, 6, Infinity];
 export const MOVE_COST = COST;
 // Vehicles (tanks): fast on roads, slow across grass, through fences and hedges (it flattens them) slower still.
 // Never through buildings, water or woods. VEH_SPEED is m/s on each kind of ground; the path cost follows it.
-export const VEH_SPEED = { car: 12, [T.ROAD]: 5, [T.OPEN]: 4, [T.RAIL]: 3, [T.FENCE]: 3, [T.HEDGE]: 2, [T.TREE]: 2.5 };
+export const VEH_SPEED = { car: 12, [T.ROAD]: 5, [T.OPEN]: 4, [T.RAIL]: 3, [T.FENCE]: 3, [T.RAILFENCE]: 3, [T.HEDGE]: 2, [T.TREE]: 2.5 };
 export const vehSpeedAt = (terrain, i) => i < 0 ? 0 : terrain.carRoad[i] ? VEH_SPEED.car : VEH_SPEED[terrain.type[i]] || 0;
 export const vehPassable = (terrain, i) => i >= 0 && vehSpeedAt(terrain, i) > 0;
 
@@ -182,6 +195,12 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   const cost = veh ? (i => { const v = carRoad[i] ? VEH_SPEED.car : VEH_SPEED[type[i]]; return v ? VEH_SPEED.car / v : Infinity; })
     : (i => type[i] === T.BUILDING ? (seeking || allow.has(building[i]) ? 1.3 : Infinity) : COST[type[i]]);
   const deckOK = d => !veh || (terrain.deckVeh && terrain.deckVeh[d]);
+  // Sent onto a lineside fence (a tap right on it): go to the nearest spot beside it, on the near side.
+  if (!veh && type[tcy * w + tcx] === T.RAILFENCE && !(deckId && deckId[tcy * w + tcx] >= 0)) { let best = null, bd = Infinity;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = tcx + dx, ny = tcy + dy; if (!terrain.inside(nx, ny) || COST[type[ny * w + nx]] === Infinity) continue;
+      const [px, py] = terrain.cellCentre(nx, ny), d = Math.hypot(px - tx, py - ty) + 0.5 * Math.hypot(px - sx, py - sy); if (d < bd) { bd = d; best = [px, py]; } }
+    if (best) return findPath(terrain, sx, sy, best[0], best[1], allowBuildings, opts);
+  }
   let sc = scy * w + scx; const gc = tcy * w + tcx;
   const onDeck = i => D && deckId[i] >= 0 && deckOK(deckId[i]);
   // Up on a bridge but just off its deck (a walker cuts a corner of a narrow, diagonal bridge): carry on from the
@@ -228,6 +247,8 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   // A small transition cost breaks ties that otherwise bounce traffic between
   // a short deck and the road underneath as their ramp areas overlap.
   const changeLayer = 0.75;
+  // A railway bridge is joined or left only from the track itself (inside the lineside fences), never from the bank beside it.
+  const deckRail = terrain.deckRail, railOK = (deckCell, groundCell) => veh || !deckRail || !deckRail[deckId[deckCell]] || type[groundCell] === T.RAIL;
   if (D && ramp[sc] && deckId[sc] >= 0 && deckOK(deckId[sc])) {
     if (start === sc) relax(start, sc, N + deckId[sc], changeLayer);
     else if (cost(sc) !== Infinity) relax(start, sc, sc, changeLayer);
@@ -251,10 +272,10 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
       const ni = ny * w + nx, dist = dx && dy ? 1.414 : 1;
       if (up) {
         if (onDeck(ni)) { const nst = N + deckId[ni]; if (!closed[nst] || stamp[nst] !== run) relax(cur, ni, nst, dist); }     // along the deck
-        if (ramp[cc]) { const c = cost(ni); if (c !== Infinity && doorOK(cc, ni)) relax(cur, ni, ni, c * dist + changeLayer); } // step off at the end
+        if (ramp[cc] && railOK(cc, ni)) { const c = cost(ni); if (c !== Infinity && doorOK(cc, ni)) relax(cur, ni, ni, c * dist + changeLayer); } // step off at the end
         continue;
       }
-      if (onDeck(ni) && ramp[ni]) { const nst = N + deckId[ni]; relax(cur, ni, nst, dist + changeLayer); } // step onto a bridge at its end
+      if (onDeck(ni) && ramp[ni] && railOK(ni, cc)) { const nst = N + deckId[ni]; relax(cur, ni, nst, dist + changeLayer); } // step onto a bridge at its end
       const c = cost(ni); if (c === Infinity || (stamp[ni] === run && closed[ni])) continue;
       if (dx && dy && (cost(cy * w + nx) === Infinity || cost(ny * w + cx) === Infinity)) continue; // no corner cutting
       if (!doorOK(cc, ni)) continue;
@@ -308,6 +329,7 @@ function straightOK(terrain, ax, ay, bx, by, layer, veh, allow) {
   const cst = i => veh ? (vehSpeedAt(terrain, i) ? VEH_SPEED.car / vehSpeedAt(terrain, i) : Infinity) : type[i] === T.BUILDING ? 1.3 : COST[type[i]];
   const cap = Math.max(cst(ia), cst(ib)), inB = i => type[i] === T.BUILDING ? building[i] : -1, b0 = inB(ia);
   if (!Number.isFinite(cap) || (b0 >= 0 && !allow.has(b0))) return false;
+  if (!veh && crossesRailFence(terrain, ax, ay, bx, by)) return false;
   const roadLeg = veh && terrain.carRoad[ia] && terrain.carRoad[ib];
   let prev = ia;
   for (let s = 1; s <= n; s++) { const i = terrain.at(ax + (bx - ax) * s / n, ay + (by - ay) * s / n); if (i < 0) return false;
@@ -318,6 +340,22 @@ function straightOK(terrain, ax, ay, bx, by, layer, veh, allow) {
       if (t === T.BUILDING || t === T.WATER || t === T.VOID || !roadCentre(terrain, ax + (bx - ax) * s / n, ay + (by - ay) * s / n, 0, veh)) return false; }
     if (i !== prev && Math.abs(ground[i] - ground[prev]) > CELL * 1.0) return false; prev = i; }
   return true;
+}
+// Does the straight line a-b pass through any lineside-fence cell? Every cell the line touches is checked (a grid walk),
+// not samples along it, which could step over the corner of a fence cell.
+function crossesRailFence(terrain, ax, ay, bx, by) {
+  const { type, w, minX, minY } = terrain;
+  let x = (ax - minX) / CELL, y = (ay - minY) / CELL; const ex = (bx - minX) / CELL, ey = (by - minY) / CELL;
+  let cx = Math.floor(x), cy = Math.floor(y); const tx = Math.floor(ex), ty = Math.floor(ey);
+  const dx = ex - x, dy = ey - y, sx = Math.sign(dx), sy = Math.sign(dy);
+  const tdx = sx ? Math.abs(1 / dx) : Infinity, tdy = sy ? Math.abs(1 / dy) : Infinity;
+  let tmx = sx ? (sx > 0 ? cx + 1 - x : x - cx) * tdx : Infinity, tmy = sy ? (sy > 0 ? cy + 1 - y : y - cy) * tdy : Infinity;
+  for (let k = 0; k < 10000; k++) {
+    if (terrain.inside(cx, cy) && type[cy * w + cx] === T.RAILFENCE) return true;
+    if (cx === tx && cy === ty) return false;
+    if (tmx < tmy) { tmx += tdx; cx += sx; } else { tmy += tdy; cy += sy; }
+  }
+  return false;
 }
 // Grid paths weave from side to side of a road (the A* has many equally short ways along it). Put every turn that is
 // on a road onto the road's centre line, then pull the path straight wherever the straight line is as good, so the

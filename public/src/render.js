@@ -281,8 +281,11 @@ export function makeRenderer(canvas, map, assets = {}) {
       else { ctx.strokeStyle = '#3d3d40'; ctx.lineWidth = Math.max(0.6, 1.1 / z); ctx.stroke(p); }
       if (q.d.masts && z > 1.1) { ctx.fillStyle = '#4a4c50'; ctx.strokeStyle = '#4a4c50'; ctx.lineWidth = 0.15; ctx.fill(q.d.masts); ctx.stroke(q.d.masts); } } };
     drawRails(rails);
-    if (z > 0.6) { ctx.strokeStyle = '#5f6264'; ctx.lineWidth = Math.max(0.15, 0.5 / z); for (const q of P.railFences) if (visibleBB(q.bb, vb)) ctx.stroke(q.p);
-      if (z > 1.5) { ctx.setLineDash([0.12, 2.4]); ctx.lineWidth = 0.45; ctx.lineCap = 'butt'; for (const q of P.railFences) if (visibleBB(q.bb, vb)) ctx.stroke(q.p); ctx.setLineDash([]); ctx.lineCap = 'round'; } }
+    // Lineside fences: a steel palisade (soldiers can't climb it). Dark steel line, a lighter top rail, posts every 2.75 m.
+    if (z > 0.25) { const fq = P.railFences.filter(q => visibleBB(q.bb, vb));
+      ctx.strokeStyle = '#2f363b'; ctx.lineWidth = Math.max(0.35, 1.8 / z); for (const q of fq) ctx.stroke(q.p);
+      if (z > 0.9) { ctx.strokeStyle = '#9aa4ab'; ctx.lineWidth = 0.12; for (const q of fq) ctx.stroke(q.p);
+        ctx.strokeStyle = '#1f2427'; ctx.setLineDash([0.4, 2.35]); ctx.lineWidth = 0.75; ctx.lineCap = 'butt'; for (const q of fq) ctx.stroke(q.p); ctx.setLineDash([]); ctx.lineCap = 'round'; } }
     drawBridges();
     if (view.contours) {
       ctx.lineCap = 'round'; for (const c of contours) { ctx.strokeStyle = c.major ? 'rgba(200,30,25,.7)' : 'rgba(210,45,35,.42)'; ctx.lineWidth = (c.major ? 1.3 : 0.8) / cam.zoom; ctx.stroke(c.p); }
@@ -395,6 +398,7 @@ export function makeRenderer(canvas, map, assets = {}) {
         if (q.roller) { ctx.strokeStyle = COLOURS.roller; ctx.lineWidth = 0.8; ctx.stroke(q.roller); } }
       ctx.lineCap = 'round'; }
     if (hoverBuilding != null && P.buildings[hoverBuilding]) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 1.6 / cam.zoom * 2; ctx.stroke(P.buildings[hoverBuilding].p); }
+    drawTracks(view.tracks || []);
     drawCraters(state.craters || []);
     drawOpenings(state);
     for (const a of state.aircraft) {
@@ -821,6 +825,22 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.font = `bold ${11 * k}px system-ui`; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)'; const label = `RALLY POST ${q.n}`;
       ctx.strokeText(label, q.x, q.y + 6 * k); ctx.fillStyle = '#2a5cb8'; ctx.fillText(label, q.x, q.y + 6 * k);
     }
+  }
+  // Track marks across soft ground (sim/tracks.js): two ruts per vehicle, darker and wider for a tank, with tread
+  // bars when zoomed right in.
+  function drawTracks(segs) {
+    const z = cam.zoom; if (!segs.length || z < 0.3) return;
+    const paths = { tank: new Path2D(), truck: new Path2D() }; let any = false;
+    for (const s of segs) {
+      if (Math.max(s.x0, s.x1) < vb[0] - 5 || Math.min(s.x0, s.x1) > vb[2] + 5 || Math.max(s.y0, s.y1) < vb[1] - 5 || Math.min(s.y0, s.y1) > vb[3] + 5) continue;
+      const dx = s.x1 - s.x0, dy = s.y1 - s.y0, L = Math.hypot(dx, dy) || 1, nx = -dy / L * s.g, ny = dx / L * s.g, p = paths[s.k] || paths.truck;
+      p.moveTo(s.x0 + nx, s.y0 + ny); p.lineTo(s.x1 + nx, s.y1 + ny); p.moveTo(s.x0 - nx, s.y0 - ny); p.lineTo(s.x1 - nx, s.y1 - ny); any = true;
+    }
+    if (!any) return;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(38,29,18,.6)'; ctx.lineWidth = Math.max(0.62, 1.2 / z); ctx.stroke(paths.tank);
+    ctx.strokeStyle = 'rgba(42,33,22,.52)'; ctx.lineWidth = Math.max(0.38, 1 / z); ctx.stroke(paths.truck);
+    if (z > 1.5) { ctx.lineCap = 'butt'; ctx.setLineDash([0.16, 0.32]); ctx.strokeStyle = 'rgba(170,150,115,.45)'; ctx.lineWidth = 0.5; ctx.stroke(paths.tank); ctx.setLineDash([]); ctx.lineCap = 'round'; }   // tread bars pressed into the rut
   }
   // Shell craters, which stay for the rest of the game: a brown mud crater on grass and fields, a grey broken-concrete
   // crater on roads and paving, flattened trees in woods, and a hole torn in the roof of a building.

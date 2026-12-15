@@ -164,3 +164,40 @@ console.log('Shared walls, roofs, cover, capture and runner OK');
   G.step(s, ctx); assert(!u.targetId && u.ammo === u.maxAmmo);
 }
 console.log('Budget, fire missions, C-RAM, towing and stale targets OK');
+{
+  // Check the live reinforcement purse, including a charge below £10,000 on the guest.
+  const { Encoder, applyDelta } = await import('../public/src/net/sync.js');
+  const s = G.createGame(map, terrain, { muster: true, invasion: false });
+  send(s, 'buy', { at: 'base', item: 'l118' });
+  const gun = s.units.find(u => u.wpn === 'l118');
+  assert.equal(G.fundsLeft(s, 'blue'), 78500000);
+  s.paused = false; ticks(s, 40); gun.smokeShells = 3;
+  s.musters.blue.money = 1.5015;
+  const enc = new Encoder(), guest = enc.full(s);
+  send(s, 'fireMission', { ammo: 'smoke', x: gun.x + 410, y: gun.y, rounds: 3 }, gun.squad);
+  for (let i = 0; i < 800 && !s.shellSpend.blue; i++) G.step(s, ctx);
+  assert.equal(G.fundsLeft(s, 'blue'), 1500000);
+  applyDelta(guest, enc.delta(s));
+  assert.equal(G.fundsLeft(guest, 'blue'), 1500000);
+  send(s, 'buy', { at: 'base', item: 'medic' });
+  assert.equal(G.fundsLeft(s, 'blue'), 0);
+  ticks(s, 20); assert.equal(s.shellSpend.blue, 1500);
+}
+for (const seed of [0, 1]) {
+  const s = start({ cram: 1 });
+  const unit = s.units.find(u => u.wpn === 'cram');
+  place(unit, -60, -120);
+  ticks(s, 30);
+  const enemy = s.units.find(u => u.team === 'red');
+  place(enemy, 60, -120);
+  Object.assign(enemy, { at: { kind: 'javelin', n: 1 }, atCd: 0, facing: Math.PI });
+  for (const u of s.units) u.ammo = u.frags = 0;
+  s.tick = (enemy.id + 4) % 5; s.rng = seed;
+  G.step(s, ctx);
+  assert.equal(enemy.at.n, 0);
+  assert.equal(unit.shells, CRAM.capacity - 1, 'incoming missile used a charge');
+  const result = s.effects.find(e => e.kind === 'intercept');
+  assert.equal(result.success, seed === 0);
+  assert.equal(unit.hp, result.success ? 100 : 0);
+}
+console.log('Live budget, multiplayer charge precision and missile event OK');

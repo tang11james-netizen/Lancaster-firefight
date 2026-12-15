@@ -74,9 +74,16 @@ stops, and rally posts can't go there. The card at the top shows the clock, the 
 objective (tap to look at it). Tap **Objectives** to hide or restore the list while keeping the clock visible. Outlines were traced from Yusuf's screenshots as lat/lon, so they survive map changes.
 Numbers (`INVASION` in invasion.js) are my picks.
 
+**Invasion funds** start at £80M for the defender and £100M for the attacker. In
+a two-player game the attacker's opening shop comes out of his purse and he can buy more during the game at his
+Morecambe base or his own rally posts (same Deploy panel). The defenders earn **£2M a minute** while at least one of
+them is inside the objective being fought for; the attackers get **£20M for each objective** they take. A side with
+nobody left on the map and not enough money for the cheapest item has lost. At most 8 of each item on the map at once
+(bought ones with anyone still alive), so losses can be replaced.
+
 ### Buying your force (defender)
 
-You are the defender and start with **nothing** but your supply base, with a budget of **$100 million**. The map opens
+You are the defender and start with **nothing** but your supply base, with a budget of **£80 million**. The map opens
 on the base (at Lancaster University, at the south edge of the map; before Dec 15 it was on the A6 at Slyne). In the **Deploy** panel press **Place rally posts** and
 click (tap) roads to put up to **6 convoy rally posts** (each snaps to the nearest road within 40 m; they must be 40 m
 apart). Click a post's flag, or the base, to open its shop and press **Buy**: each purchase arrives at once as a
@@ -88,18 +95,19 @@ games. The attacker still buys in the shop before the game. Costs are game numbe
 
 | Section | Item | Cost | Men |
 |---|---|---|---|
-| Rifle | Rifle squad (Alpha + Bravo, as below) | $3M | 9 |
-| Rifle | Rifle squad, Bravo = **Carl Gustaf anti-tank team** (team leader, M3E1 84 mm gunner with 6 rounds out to 700 m, assistant gunner, M249) | $4.5M | 9 |
-| Rifle | Rifle squad, Bravo = **Javelin anti-tank team** (gunner with 3 missiles out to 2.5 km, one kills a tank) | $6M | 9 |
-| Rifle | Rifle squad, Bravo = **marksman team** (team leader, two snipers with M2010 rifles: very accurate, 900 m, see 450 m ahead; spotter with an M110A1) | $4.5M | 9 |
-| Combat engineer | Engineer squad (A/B teams; fights as infantry for now) | $5M | 9 |
-| Artillery | British L118 105 mm Light Gun | $1.5M | 6 |
-| Artillery | M120 120 mm heavy mortar | $8M | 8 |
-| Artillery | M252 81 mm medium mortar, carried by its section | $5M | 9 |
-| Artillery | M224 60 mm light mortar, carried by its section | $3M | 9 |
-| Logistics | M1083 supply truck (driver and cab soldier) | $2M | 2 |
-| Medical | Medic team (3 medics) | $1.5M | 3 |
-| Armour | M1A2 Abrams tank | $20M | 4 |
+| Rifle | Rifle squad (Alpha + Bravo, as below) | £3M | 9 |
+| Rifle | Rifle squad, Bravo = **Carl Gustaf anti-tank team** (team leader, M3E1 84 mm gunner with 6 rounds out to 700 m, assistant gunner, M249) | £4.5M | 9 |
+| Rifle | Rifle squad, Bravo = **Javelin anti-tank team** (gunner with 3 missiles out to 2.5 km, one kills a tank) | £6M | 9 |
+| Rifle | Rifle squad, Bravo = **marksman team** (team leader, two snipers with M2010 rifles: very accurate, 900 m, see 450 m ahead; spotter with an M110A1) | £4.5M | 9 |
+| Combat engineer | Engineer squad (A/B teams; fights as infantry for now) | £5M | 9 |
+| Artillery | British L118 105 mm Light Gun | £1.5M | 6 |
+| Artillery | M120 120 mm heavy mortar | £8M | 8 |
+| Artillery | M252 81 mm medium mortar, carried by its section | £5M | 9 |
+| Artillery | M224 60 mm light mortar, carried by its section | £3M | 9 |
+| Air defence | C-RAM | £8M | 2 |
+| Logistics | M1083 supply truck (driver and cab soldier) | £2M | 2 |
+| Medical | Medic team (3 medics) | £1.5M | 3 |
+| Armour | M1A2 Abrams tank | £20M | 4 |
 
 Rifle squads, engineers, medics and mortar sections start near Lancaster Castle (spread out behind it), vehicles on the
 roads behind them.
@@ -215,13 +223,12 @@ number inside a building).
     area and drag out to widen it (a 10-100 m radius). It must be at least **200 m** from the gun (a dashed ring
     shows that; closer turns the marker red, "TOO CLOSE"). The whole map is within range (11.5 km). If your own men are
     within about 30 m of the area the marker warns "DANGER CLOSE" (the shells hurt anyone, yours too). **Cease fire** stops it.
-  - **What a shell does:** in the open it kills within about 6 m, wounds out to about 18 m and suppresses out to about
-    45 m (lying flat, hedges and trees help a little). **A shell through a roof pins everyone in that house** (suppression
-    to the maximum) and hurts the men on the top floor most (the floors below are sheltered). Men in other buildings
-    nearby are shaken but well sheltered. A suppressed gun crew works slowly. Small arms can hit the gun crew.
-  - **Craters stay on the map:** a brown mud crater on grass, fields and gardens; a grey broken-concrete crater with
-    cracks and rubble on roads, pavements and paved yards; in woods (or on a single tree) the trees lie flattened round the
-    crater; on a building, a hole torn in the roof with broken rafters and tiles thrown round it. In the river, just a splash.
+  - The game charges the firing side **£1,000 for HE** or **£1,500 for smoke** when an artillery or mortar round leaves. Cancelling a mission saves the cost of the remaining rounds.
+  - A residential roof opens on the second HE hit. Industrial, retail and commercial roofs open on the fifth. Later hits must land in the dark opening to hurt soldiers on the exposed floor. It takes one more hit per floor in a home and two in a larger building of one of the listed types. Smoke leaves roofs intact.
+  - A shell or mortar impact within 50 m of any soldier sends the dismounted squad to cover. They resume their destination after 60 seconds without another nearby impact. **Stop** cancels the saved destination.
+  - Every soldier carries a sledgehammer. Select infantry inside a building and choose **Break wall** if a neighbour shares a wall at that level. **Cross opening** reuses it from either side.
+  - Choose **Infantry supplies** in a truck's resupply menu. A dropped crate refills ammunition, frag grenades and smoke grenades once per soldier within 100 m. For distant supplies, select the squad and choose **Send runner**. The squad receives its supplies on the runner's return. Both sides can collect dropped ammunition, including compatible shell crates.
+  - **C-RAM** appears under **Air defence**. Move it with a spare logistics truck, then supply it with dedicated crates. Its shield and circle show the game unit and its area. It can miss, and each attempt uses a charge. The default maps have no aircraft spawns. Custom scenarios can include flyovers.
 - **Sides and supply bases.** One side defends, the other attacks (for now you are the **defenders**; the red side is
   the attackers but has no attack plan yet). Since Dec 15 (Invasion) the defenders' supply base is at **Lancaster University** and the
   attackers' in **Morecambe** (the nearest proper road to each). A base (dashed ring with a flag) has unlimited
@@ -394,8 +401,8 @@ drive over them. Other bridges: road bridges take vehicles, foot and cycle bridg
 The first screen offers **Play alone** (you defend against the old red pairs at Dalton Square) or
 **two players on two devices**: one player taps *Start a game for two*, picks Defend or Attack and gets a
 4-letter code; the other types the code under *Join a game* and gets the other side. Each buys a force in
-the shop ($100M each; the attacker starts about 300 m out from their supply base in Morecambe, facing
-the defenders). Both can pause, resume and change speed.
+the shop. The defender starts with £80M and the attacker with £100M. The attacking force starts about 300 m from the Morecambe supply base, facing
+the defenders. Both can pause, resume and change speed.
 
 How it works: the starting player's page runs the simulation (`HostServer` in `net/online.js`, a
 `LocalServer` that also sends the state). `server.mjs` only pairs the two pages by code (`/play`
