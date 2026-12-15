@@ -1,7 +1,7 @@
 // The defender's start (Yusuf, Dec 14): instead of a shop before the game, the map opens on the supply base. Place up to
 // six convoy rally posts on roads, then tap a post (or the base) and buy troops there; each purchase arrives in a column
 // along the road. Also: tap any bridge to see what it is and what can cross it.
-import { CATALOGUE, BUDGET, MAX_EACH, DEFAULT_ARMY, RALLY, musterPoints, musterLeft, musterBought } from './sim/game.js';
+import { CATALOGUE, MAX_EACH, DEFAULT_ARMY, RALLY, musterOf, musterPoints as mPoints, musterLeft as mLeft, musterBought as mBought } from './sim/game.js';
 import { bridgeAt } from './sim/bridges.js';
 
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,13 +10,14 @@ const money = v => `$${(Math.round(v * 10) / 10).toLocaleString()}M`;
 export function setupMuster({ server, team, map, R, send }) {
   const $ = id => document.getElementById(id);
   const st = () => server.state;
-  const on = () => !!st().muster && st().muster.team === team;
+  const on = () => !!musterOf(st(), team);
+  const musterPoints = s => mPoints(s, team), musterLeft = s => mLeft(s, team), musterBought = (s, id) => mBought(s, id, team);   // this page's side
   let placing = false, at = null, bridge = null;   // placing rally posts; the point whose shop is open; the bridge card shown
   const el = $('muster'), card = $('bridgeCard');
 
   // --- the deploy panel ---
   const sections = [...new Set(CATALOGUE.map(c => c.section))];
-  el.innerHTML = `<header><b>Deploy</b> <span class="money">Left <b id="mLeft"></b> of ${money(BUDGET)}</span><button id="mFold" title="Hide or show">▾</button></header>
+  el.innerHTML = `<header><b>Deploy</b> <span class="money">Money <b id="mLeft"></b></span><button id="mFold" title="Hide or show">▾</button></header>
     <div class="body"><div class="row"><button id="mPlace"></button><button id="mQuick">Quick start at the base</button></div>
     <p id="mHint"></p>
     <div id="mShop" hidden><div class="at"><b id="mAt"></b><button id="mRemove">Remove post</button><button id="mClose">Close</button></div>
@@ -28,18 +29,18 @@ export function setupMuster({ server, team, map, R, send }) {
   const update = () => {
     if (!on()) { el.hidden = true; return; }
     el.hidden = false;
-    const m = st().muster, left = musterLeft(st()), p = point(); if (at && !p) at = null;
+    const m = musterOf(st(), team), left = musterLeft(st()), p = point(); if (at && !p) at = null;
     $('mLeft').textContent = money(left);
     $('mPlace').textContent = placing ? 'Done placing posts' : `Place rally posts (${m.posts.length} of ${RALLY.max})`;
     $('mPlace').classList.toggle('on', placing); $('mPlace').disabled = !placing && m.posts.length >= RALLY.max;
-    $('mQuick').hidden = m.spent > 0;
+    $('mQuick').hidden = m.spent > 0 || st().units.some(u => u.team === team);
     $('mHint').textContent = placing ? `${touch() ? 'Tap' : 'Click'} a road to put a convoy rally post there (${RALLY.max - m.posts.length} left). ${touch() ? 'Tap' : 'Click'} a post again to select it.`
       : p ? `Buy for ${p.base ? 'the supply base' : p.name}: each one arrives in a column along the road, its head at the ${p.base ? 'base' : 'post'}.`
       : `${touch() ? 'Tap' : 'Click'} the supply base or a rally post (flags) to buy troops there. Then press ${touch() ? 'Pause / Go' : 'Space'} to start. ${touch() ? 'Tap' : 'Click'} a bridge to see what can cross it.`;
     $('mShop').hidden = !p;
     if (p) { $('mAt').textContent = p.base ? 'Supply base' : p.name; $('mRemove').hidden = !!p.base;
       for (const it of el.querySelectorAll('.item')) { const c = CATALOGUE.find(x => x.id === it.dataset.id), n = musterBought(st(), c.id), b = it.querySelector('button');
-        b.disabled = n >= MAX_EACH || c.cost > left + 1e-9; it.querySelector('em').textContent = n ? `(${n} bought${n >= MAX_EACH ? ', the most allowed' : ''})` : ''; } }
+        b.disabled = n >= MAX_EACH || c.cost > left + 1e-9; it.querySelector('em').textContent = n ? `(${n} on the map${n >= MAX_EACH ? ', the most allowed at once' : ''})` : ''; } }
   };
   $('mPlace').onclick = () => { placing = !placing; if (placing) at = null; update(); };
   $('mQuick').onclick = () => { for (const [id, n] of Object.entries(DEFAULT_ARMY)) for (let k = 0; k < n; k++) send({ type: 'buy', at: 'base', item: id }); at = 'base'; setTimeout(update, 50); };
@@ -62,7 +63,7 @@ export function setupMuster({ server, team, map, R, send }) {
     if (on()) {
       const q = pointAt(sx, sy);
       if (q) { at = q.id; placing = false; showBridge(null); el.classList.remove('folded'); update(); return true; }
-      if (placing) { send({ type: 'rallyPost', x: wx, y: wy }); setTimeout(() => { if (st().muster.posts.length >= RALLY.max) placing = false; update(); }, 50); return true; }
+      if (placing) { send({ type: 'rallyPost', x: wx, y: wy }); setTimeout(() => { if (musterOf(st(), team).posts.length >= RALLY.max) placing = false; update(); }, 50); return true; }
     }
     const b = bridgeAt(map, wx, wy, Math.max(3, 10 / R.cam.zoom));
     if (b) { showBridge(bridge && bridge.id === b.id ? null : b); return true; }

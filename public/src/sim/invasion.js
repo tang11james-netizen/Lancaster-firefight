@@ -10,7 +10,10 @@
 // lat/lon so they stay put if the map area changes. Names are the real places there on OpenStreetMap.
 import { makeProjection } from './osm.js';
 
-export const INVASION = { minutes: 35, hold: 10 };   // game length, and seconds of holding an empty objective to take it (my picks)
+// Money (Yusuf, Dec 15: yes to Squad-style money as tickets, defender income, attacker bonus): income = $M a minute the
+// defenders earn while at least one of them is inside the objective being fought for; bonus = $M the attackers get for each
+// objective they take. Both are added to the side's purse (state.musters, see game.js). Numbers are my picks.
+export const INVASION = { minutes: 35, hold: 10, income: 2, bonus: 20 };   // game length, seconds of holding an empty objective to take it
 
 export const CANDIDATES = [
   [   // objective 1
@@ -70,7 +73,7 @@ export function setupInvasion(state, map, rand) {
   const proj = makeProjection(map.bbox), xy = P => P.map(([la, lo]) => proj.toXY(la, lo).map(r1));
   const objectives = CANDIDATES.map((list, k) => { const pick = Math.min(list.length - 1, Math.floor(rand() * list.length)), c = list[pick], poly = xy(c.poly), [cx, cy] = centre(poly);
     return { n: k + 1, pick, of: list.length, name: c.name, compound: c.compound, poly, x: r1(cx), y: r1(cy) }; });
-  state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), limit: INVASION.minutes * 60, hold: INVASION.hold };
+  state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), limit: INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
   state.inv = { cur: 0, hold: 0, def: 0, att: 0, taken: [] };
   return state.invasion;
 }
@@ -121,11 +124,13 @@ export function invasionStep(state, dt) {
     const [a, b, c, d] = o.bb; let nd = 0, na = 0;
     for (const u of state.units) { if (!u.alive || u.mounted || u.x < a || u.x > c || u.y < b || u.y > d || !pointInPoly(u.x, u.y, o.poly)) continue; if (u.team === def) nd++; else if (u.team === att) na++; }
     I.def = nd; I.att = na;
+    const dm = state.musters && state.musters[def]; if (dm && nd > 0) dm.money += V.income * dt / 60;   // income for holding it
     if (na > 0 && nd === 0) {
       I.hold = Math.round((I.hold + dt) * 100) / 100;
       if (I.hold >= V.hold) {
         I.taken.push(Math.round(state.time)); I.cur++; I.hold = 0; I.def = I.att = 0;
         state.log.push({ t: state.time, msg: `Objective ${o.n}, ${o.name}, has fallen to the attackers` });
+        const am = state.musters && state.musters[att]; if (am) { am.money = Math.round((am.money + V.bonus) * 1000) / 1000; state.log.push({ t: state.time, msg: `Attackers get $${V.bonus}M for taking it` }); }
         if (I.cur >= V.objectives.length) { state.winner = att; state.winReason = 'all five objectives taken'; return; }
         const nx = V.objectives[I.cur]; state.log.push({ t: state.time, msg: `Next: objective ${nx.n}, ${nx.name}` });
       }

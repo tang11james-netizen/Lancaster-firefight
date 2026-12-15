@@ -74,6 +74,13 @@ stops, and rally posts can't go there. The card at the top shows the clock, the 
 objective (tap to look at it). Tap **Objectives** to hide or restore the list while keeping the clock visible. Outlines were traced from Yusuf's screenshots as lat/lon, so they survive map changes.
 Numbers (`INVASION` in invasion.js) are my picks.
 
+**Money as tickets** (Dec 15): each side has its own purse, $100M to start. The defender buys on the map as before; in
+a two-player game the attacker's opening shop comes out of his purse and he can buy more during the game at his
+Morecambe base or his own rally posts (same Deploy panel). The defenders earn **$2M a minute** while at least one of
+them is inside the objective being fought for; the attackers get **$20M for each objective** they take. A side with
+nobody left on the map and not enough money for the cheapest item has lost. At most 8 of each item on the map at once
+(bought ones with anyone still alive), so losses can be replaced.
+
 ### Buying your force (defender)
 
 You are the defender and start with **nothing** but your supply base, with a budget of **$100 million**. The map opens

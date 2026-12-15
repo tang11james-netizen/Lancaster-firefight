@@ -51,7 +51,7 @@ function chooseArmy(team = 'blue', points = []) {
         <span class="qty"><button data-d="-1" aria-label="fewer">−</button><span>0</span><button data-d="1" aria-label="more">+</button></span>
         <small>${c.men} ${c.men === 1 ? 'man' : 'men'}. ${c.desc} <em class="all"></em></small></div>`).join('')).join('')}</div>
       <footer><button class="go" id="shopGo">Deploy and start</button><button id="shopQuick">Quick start (1 squad, 1 tank, 2 guns, 2 trucks${deploy ? ', at the base' : ''})</button><button id="shopClear">Clear</button>
-      <span class="note">${attacker ? 'Invasion: your troops start just outside your supply base in Morecambe, vehicles on the roads behind them. Take objectives 1 to 5 in order (picked at random from the marked sites) before the clock runs out: an objective falls when no defenders are left in it.' : deploy ? 'Pick a start point above, then buy what starts there. At a bridge they start just south of it, facing south; your supply base is at Lancaster University.' : 'Your troops start near Lancaster Castle; your supply base is at Lancaster University.'} Up to ${MAX_EACH} of each in all. Your last force is remembered.</span></footer></div>`;
+      <span class="note">${attacker ? 'Invasion: your troops start just outside your supply base in Morecambe, vehicles on the roads behind them. Take objectives 1 to 5 in order (picked at random from the marked sites) before the clock runs out: an objective falls when no defenders are left in it. Money is your tickets: what you don\'t spend now stays in your purse to buy reinforcements at your base (or your rally posts) during the game, and each objective you take earns $20M more.' : deploy ? 'Pick a start point above, then buy what starts there. At a bridge they start just south of it, facing south; your supply base is at Lancaster University.' : 'Your troops start near Lancaster Castle; your supply base is at Lancaster University.'} Up to ${MAX_EACH} of each in all. Your last force is remembered.</span></footer></div>`;
     const here = () => deploy ? (army[at] || {}) : army;
     const refresh = () => { const spent = cost(), left = BUDGET - spent, tot = total();
       $('shopSpent').textContent = money(spent); $('shopLeft').textContent = money(left); $('shopBar').style.width = Math.min(100, spent / BUDGET * 100) + '%';
@@ -696,7 +696,7 @@ async function start() {
   function updateInvasion(st) {
     const V = st.invasion, I = st.inv, el = $('invasion'); if (!V || !I) { el.hidden = true; return; }
     const left = Math.max(0, V.limit - st.time), mm = Math.floor(left / 60), ss = Math.floor(left % 60), o = V.objectives[I.cur], att = TEAM !== 'blue';
-    const line = o ? `Objective ${o.n} of ${V.objectives.length}: <b>${esc(o.name)}</b> <small>(${esc(o.compound)})</small>` + (I.def ? ` · defenders in it: ${I.def}` : '') + (I.hold > 0 ? ` · <b>${att ? 'taking it' : 'being taken'}: ${Math.ceil(V.hold - I.hold)} s</b>` : '')
+    const line = o ? `Objective ${o.n} of ${V.objectives.length}: <b>${esc(o.name)}</b> <small>(${esc(o.compound)})</small>` + (I.def ? ` · defenders in it: ${I.def}${att ? '' : ` (earning $${V.income || 0}M a minute)`}` : '') + (I.hold > 0 ? ` · <b>${att ? 'taking it' : 'being taken'}: ${Math.ceil(V.hold - I.hold)} s</b>` : '')
       : 'All five objectives taken';
     const key = `${I.cur}|${mm}:${ss}|${line}`; if (key === invKey && !el.hidden) return; invKey = key; el.hidden = false;
     $('invasionClock').textContent = `${mm}:${String(ss).padStart(2, '0')}`;
