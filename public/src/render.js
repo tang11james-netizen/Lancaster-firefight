@@ -140,6 +140,14 @@ export function makeRenderer(canvas, map, assets = {}) {
       }
     }
   }
+  // What a unit on the ground can be under: a bridge deck or a tree's canopy. Trees bucketed by 10 m squares.
+  const treeGrid = new Map(), TG = 10;
+  for (const t of treeList) { const k = Math.floor(t.x / TG) + ',' + Math.floor(t.y / TG); let l = treeGrid.get(k); if (!l) treeGrid.set(k, l = []); l.push(t); }
+  const treesNear = (x, y, r) => { const out = []; for (let gy = Math.floor((y - r - 6) / TG); gy <= Math.floor((y + r + 6) / TG); gy++) for (let gx = Math.floor((x - r - 6) / TG); gx <= Math.floor((x + r + 6) / TG); gx++) { const l = treeGrid.get(gx + ',' + gy); if (l) for (const t of l) if (Math.hypot(t.x - x, t.y - y) < t.r + r) out.push(t); } return out; };
+  const coverBridges = [...map.roads.filter(r => r.bridge && !r.area), ...map.rails.filter(r => r.bridge)].filter(r => r.line && r.line.length > 1).map(r => ({ line: r.line, hw: Math.max(1.5, (r.width || 4) / 2 + 0.5), bb: bbox(r.line) }));
+  const underBridge = (x, y) => coverBridges.some(b => { if (x < b.bb[0] - b.hw || x > b.bb[2] + b.hw || y < b.bb[1] - b.hw || y > b.bb[3] + b.hw) return false;
+    for (let i = 1; i < b.line.length; i++) { const [ax, ay] = b.line[i - 1], [bx, by] = b.line[i], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+      if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < b.hw) return true; } return false; });
   // Elevation layers: hillshaded colour tint (offscreen image) and contour lines.
   const dem = map.dem;
   let shade = null, contours = [];
@@ -176,12 +184,12 @@ export function makeRenderer(canvas, map, assets = {}) {
   // Bridges: a soft shadow on what is underneath, dark parapets either side, and the deck in the road's own colour and
   // surface (so a road runs on over its bridge without a change of colour); never thinner than ~4 px on screen, so every
   // crossing stands out at any zoom.
-  function drawBridges() {
-    const z = cam.zoom, minW = 4 / z;
+  function drawBridges(alpha = 1, cover = false) {
+    const z = cam.zoom, minW = 4 / z; ctx.globalAlpha = alpha;
     const bridgeRoads = P.roads.filter(q => q.o.bridge && !q.solid && visibleBB(q.bb, vb)), bridgeRails = P.rails.filter(q => q.o.bridge && visibleBB(q.bb, vb));
     ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
     bridgeRoads.sort((a, b) => roadRank(a.o.kind) - roadRank(b.o.kind));   // a footway or cycle lane on the same bridge never paints over the road deck
-    const sh = Math.max(1.2, 2 / z); ctx.save(); ctx.translate(sh * 0.6, sh); ctx.strokeStyle = 'rgba(25,30,35,.28)';
+    const sh = Math.max(1.2, 2 / z); ctx.save(); ctx.translate(sh * 0.6, sh); ctx.strokeStyle = cover ? 'rgba(0,0,0,0)' : 'rgba(25,30,35,.28)';   // (drawn over a unit underneath: no second shadow)
     // zoomed out a bridge is its road's own width (at least ~2.5 px) with a thin dark edge, so it reads as part of the road, not a blob
     const deckW = r => Math.max(r.width, (roadRank(r.kind) >= 3 ? 2.5 : 2) / z);
     for (const { o: r, p } of bridgeRoads) { ctx.lineWidth = Math.max(r.width + 3, deckW(r) + 3 / z); ctx.stroke(p); }
@@ -191,27 +199,27 @@ export function makeRenderer(canvas, map, assets = {}) {
     for (const { p } of bridgeRails) { ctx.strokeStyle = '#3a3733'; ctx.lineWidth = Math.max(7, minW + 2 / z); ctx.stroke(p); }
     for (const q of bridgeRoads) { const { o: r, p } = q;   // deck: a road bridge exactly like its road; a foot / cycle bridge one plain grey
       ctx.strokeStyle = r.foot ? '#b4b0a6' : roadCol(r.kind); ctx.lineWidth = deckW(r); ctx.stroke(p);
-      if (pat.tarmac && z > 0.55 && !r.foot) { ctx.globalAlpha = 0.9; ctx.strokeStyle = pat.tarmac; ctx.stroke(p); ctx.globalAlpha = 1; }
+      if (pat.tarmac && z > 0.55 && !r.foot) { ctx.globalAlpha = 0.9 * alpha; ctx.strokeStyle = pat.tarmac; ctx.stroke(p); ctx.globalAlpha = alpha; }
     }
     for (const { p, d } of bridgeRails) { ctx.strokeStyle = '#a49c8e'; ctx.lineWidth = Math.max(4.2, minW); ctx.stroke(p);
       if (z > 0.9) { ctx.lineCap = 'butt'; ctx.setLineDash([0.26, 0.36]); ctx.strokeStyle = '#6e5c49'; ctx.lineWidth = 2.6; ctx.stroke(p); ctx.setLineDash([]); ctx.lineCap = 'round'; }
       ctx.strokeStyle = '#2f2f31'; ctx.lineWidth = Math.max(0.13, 0.45 / z); if (z > 0.9) { ctx.stroke(d.left); ctx.stroke(d.right); } else ctx.stroke(p); }
-    ctx.lineCap = 'round';
+    ctx.lineCap = 'round'; ctx.globalAlpha = 1;
   }
 
-  function drawMotorways() {
-    const z = cam.zoom, list = P.motorways.filter(q => visibleBB(q.bb, vb));
+  function drawMotorways(onlyBridges = false, alpha = 1) {
+    const z = cam.zoom, list = P.motorways.filter(q => visibleBB(q.bb, vb) && (!onlyBridges || q.o.bridge)); ctx.globalAlpha = alpha;
     ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
     ctx.strokeStyle = '#2f2d2a'; for (const q of list) if (q.o.bridge) { ctx.lineWidth = Math.max(q.o.width + 2.6, 5 / z); ctx.stroke(q.p); }   // bridge parapets
     ctx.strokeStyle = '#3e4043'; for (const q of list) { ctx.lineWidth = Math.max(q.o.width + 0.8, 3 / z); ctx.stroke(q.p); }
     for (const q of list) { ctx.strokeStyle = '#55585c'; ctx.lineWidth = Math.max(q.o.width, 2 / z); ctx.stroke(q.p);
-      if (pat.tarmac && z > 0.55) { ctx.globalAlpha = .45; ctx.strokeStyle = pat.tarmac; ctx.stroke(q.p); ctx.globalAlpha = 1; } }
+      if (pat.tarmac && z > 0.55) { ctx.globalAlpha = .45 * alpha; ctx.strokeStyle = pat.tarmac; ctx.stroke(q.p); ctx.globalAlpha = alpha; } }
     if (z > 0.45) {
       ctx.strokeStyle = '#a9adb1'; ctx.lineWidth = 0.5; for (const q of list) if (q.barrier) ctx.stroke(q.barrier);          // central crash barrier
       ctx.strokeStyle = '#f2f2ee'; ctx.lineWidth = Math.max(0.2, 0.35 / z); for (const q of list) for (const p of q.solid) ctx.stroke(p);
       ctx.setLineDash([2, 7]); ctx.lineWidth = Math.max(0.15, 0.3 / z); for (const q of list) for (const p of q.dashed) ctx.stroke(p); ctx.setLineDash([]);
     }
-    ctx.lineCap = 'round';
+    ctx.lineCap = 'round'; ctx.globalAlpha = 1;
   }
 
   function drawWorld(view) {
@@ -454,13 +462,34 @@ export function makeRenderer(canvas, map, assets = {}) {
     }
     // Units: simple counters (a disc in the team colour, a tick showing which way the soldier faces).
     const r = Math.max(0.9, 6 / cam.zoom);
-    for (const u of state.units) {
-      if (u.team !== team && !visible.has(u.id) && !(seenDead && seenDead.has(u.id))) continue;
+    // Under cover: a unit on the ground under a bridge deck, or under trees, is drawn first and the deck or the
+    // canopy is drawn again over it (see-through), so it is plain to see that it is underneath; then everyone else.
+    const shown = state.units.filter(u => !u.mounted && (u.team === team || visible.has(u.id) || (seenDead && seenDead.has(u.id))));
+    const unitR = u => u.kind === 'tank' ? TANK_LEN * 0.6 : u.kind === 'truck' || u.kind === 'gun' ? 5 : r;
+    const cover = new Map();
+    for (const u of shown) { if (u.layer || (u.building != null)) continue;
+      if (underBridge(u.x, u.y)) cover.set(u.id, 'bridge'); else if (treesNear(u.x, u.y, 0).length) cover.set(u.id, 'tree'); }
+    const under = shown.filter(u => cover.has(u.id)), over = shown.filter(u => !cover.has(u.id));
+    for (const u of under) drawUnit(u);
+    if (under.length) {
+      const ub = under.filter(u => cover.get(u.id) === 'bridge');
+      if (ub.length) { ctx.save(); ctx.beginPath(); for (const u of ub) { const rr = unitR(u) * 1.6; ctx.moveTo(u.x + rr, u.y); ctx.arc(u.x, u.y, rr, 0, 7); } ctx.clip();
+        drawBridges(0.6, true); drawMotorways(true, 0.6); ctx.restore(); }
+      const canopy = new Set(); for (const u of under) if (cover.get(u.id) === 'tree') for (const t of treesNear(u.x, u.y, unitR(u))) canopy.add(t);
+      if (canopy.size) { const k = cam.zoom > 1.2 ? 1 : 1.4, blob = new Path2D(); for (const t of canopy) { blob.moveTo(t.x + t.r * k, t.y); blob.arc(t.x, t.y, t.r * k, 0, 6.2832); }
+        ctx.fillStyle = 'rgba(46,107,46,.72)'; ctx.fill(blob); ctx.strokeStyle = COLOURS.treeEdge; ctx.lineWidth = 0.3; if (cam.zoom > 1.2) ctx.stroke(blob); }
+      // a dashed ring over each of your own men underneath, so you can still find (and pick) them
+      ctx.setLineDash([r * 0.5, r * 0.4]); ctx.lineWidth = Math.max(0.25, 1.2 / cam.zoom);
+      for (const u of under) if (u.team === team && u.alive) { ctx.strokeStyle = selected.has(u.id) ? '#ffd23a' : 'rgba(244,242,234,.9)'; ctx.beginPath(); ctx.arc(u.x, u.y, unitR(u) * 1.15, 0, 7); ctx.stroke(); }
+      ctx.setLineDash([]);
+    }
+    for (const u of over) drawUnit(u);
+    function drawUnit(u) {
       const sel = selected.has(u.id);
-      if (u.kind === 'tank') { drawTank(u, sel); continue; }
-      if (u.kind === 'gun') { drawGun(u, sel); continue; }
-      if (u.kind === 'truck') { drawTruck(u, sel, state.units.filter(p => p.alive && p.ride === u.id).length); continue; }
-      if (u.mounted) continue;   // riding in a truck
+      if (u.kind === 'tank') { drawTank(u, sel); return; }
+      if (u.kind === 'gun') { drawGun(u, sel); return; }
+      if (u.kind === 'truck') { drawTruck(u, sel, state.units.filter(p => p.alive && p.ride === u.id).length); return; }
+      if (u.mounted) return;   // riding in a truck
       ctx.globalAlpha = u.alive ? 1 : 0.6;
       ctx.fillStyle = u.alive ? COLOURS[u.team] : '#6b6b6b'; ctx.strokeStyle = sel ? '#ffd23a' : '#f4f2ea'; ctx.lineWidth = sel ? r * 0.4 : r * 0.25;
       ctx.beginPath(); if (u.building != null) ctx.rect(u.x - r, u.y - r, 2 * r, 2 * r); else ctx.arc(u.x, u.y, r, 0, 7); ctx.fill(); ctx.stroke();

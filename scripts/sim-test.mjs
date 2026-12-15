@@ -1,7 +1,7 @@
 // Headless check of the simulation: map conversion, pathing into a building, stairs, combat.
 import assert from 'node:assert/strict';
 import { osmToGameMap, summariseMap, estimateLevels } from '../public/src/sim/osm.js';
-import { buildTerrain, findPath, T, groundLayer } from '../public/src/sim/terrain.js';
+import { buildTerrain, findPath, T, groundLayer, roadCentre } from '../public/src/sim/terrain.js';
 import { createGame, applyCommand, step, buildingAt, centroid, nearestVehicleSpot as nvs } from '../public/src/sim/game.js';
 import { makeFixture, FIXTURE_BBOX } from '../test/fixture.mjs';
 import { decodeTerrarium, sampleDem, contourSegments, tilesForBbox, lonLatToTilePx } from '../public/src/sim/dem.js';
@@ -229,6 +229,21 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   // every point of a path along a deck is a deck cell, so a walker never cuts across off the bridge
   assert(drift.filter(q => q[2] === 1).every(q => tt.deckId[tt.at(q[0], q[1])] >= 0), 'deck path points all on the deck');
   console.log('bridge drift: back on the deck, %d m to get off', fl.toFixed(0));
+}
+
+// --- roads: paths go straight down the middle of a road, not weaving from side to side (Yusuf, Dec 15) ---
+{
+  const len = l => l.reduce((a, p, i) => i ? a + Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0, 0);
+  const road = map.roads.filter(r => !r.bridge && !r.area && !r.foot && r.width >= 4).sort((a, b) => len(b.line) - len(a.line))[0];
+  const a = road.line[0], b = road.line[road.line.length - 1];
+  for (const vehicle of [true, false]) {
+    const p = findPath(terrain, a[0], a[1], b[0], b[1], [], { vehicle }), raw = findPath(terrain, a[0], a[1], b[0], b[1], [], { vehicle, raw: true });
+    assert(p && raw, 'a path along the road');
+    const off = p.slice(0, -1).map(q => { const c = roadCentre(terrain, q[0], q[1], 0, vehicle); return c ? Math.hypot(q[0] - c[0], q[1] - c[1]) : 99; });
+    console.log('along a %d m road (%s): %d turns (grid path %d), furthest off the centre line %s m', len(road.line).toFixed(0), vehicle ? 'vehicle' : 'on foot', p.length, raw.length, Math.max(0, ...off).toFixed(1));
+    assert(off.every(d => d < 0.5), 'every turn on the road centre line');
+    assert(p.length <= road.line.length + 1, 'turns only where the road does');
+  }
 }
 
 // --- doors: soldiers go in and out of buildings through doors ---

@@ -935,18 +935,52 @@ function tankMove(state, ctx, u, dt) {
   if (!o) { u.speed = 0; return; }
   if (u.immobile) { u.speed = 0; u.path = []; u.order = null; return; }   // tracks blown off by a mine: it can still turn its turret, not move
   if (!u.path.length) { u.speed = 0; if (!Number.isFinite(o.face) || turnTo(o.face, V.hullTurn) < 0.01) u.order = null; return; }
-  const [px, py, pl] = u.path[0], dx = px - u.x, dy = py - u.y, d = Math.hypot(dx, dy);
+  // Down the middle of the road, pulling over to the left (UK) only while another vehicle comes the other way.
+  if ((state.tick + u.id) % 5 === 0) { const v = oncoming(state, ctx, u); if (!v) { u.passing = null; u.pass = 0; } else if (u.passing !== v.id) { u.passing = v.id;
+    // keep left (UK), unless the other one is already on this one's left: then away from it, to the right
+    // (if the other one has already pulled over for this one, the same way as it, so they pass on opposite sides)
+    const across = (v.x - u.x) * Math.sin(u.facing) - (v.y - u.y) * Math.cos(u.facing), dir = v.passing === u.id && v.pass ? Math.sign(v.pass) : across > 0.5 ? -1 : 1;
+    u.pass = dir * passRoom(terrain, u, dir); } }
+  const side = u.side || 0, goal = u.pass || 0;
+  if (side !== goal) u.side = side + Math.sign(goal - side) * Math.min(Math.abs(goal - side), 2 * dt);
+  const [cx0, cy0, pl] = u.path[0], sd = u.side || 0, h0 = sd && Math.hypot(cx0 - u.x, cy0 - u.y) < 4 ? u.facing : Math.atan2(cy0 - u.y, cx0 - u.x);
+  const px = cx0 + Math.sin(h0) * sd, py = cy0 - Math.cos(h0) * sd, dx = px - u.x, dy = py - u.y, d = Math.hypot(dx, dy);   // (sin, -cos): the vehicle's left
   if (d < 0.2) { u.x = px; u.y = py; u.layer = pl || 0; u.path.shift(); return; }
   const want = Math.atan2(dy, dx), left = turnTo(want, V.hullTurn);
   let vmax = (u.layer ? VEH_SPEED.car : vehSpeedAt(terrain, terrain.at(u.x, u.y)) || 2) * PACE[o.mode || 'normal'];
   const sl = u.layer ? 0 : slopeAt(terrain, u, dx, dy, d); if (sl > 0) vmax /= 1 + 2 * sl;
   if (left > 0.6) vmax = Math.min(vmax, 0.8); else if (left > 0.2) vmax *= 0.4;          // pivoting / steering hard
+  if (u.pass) vmax = Math.min(vmax, 6);                                                   // slows down to pass oncoming traffic
   if (u.path.length > 1) { const [qx, qy] = u.path[1], turn = angDiff(Math.atan2(qy - py, qx - px), want);    // brake for the next corner
     if (turn > 0.4) vmax = Math.min(vmax, Math.max(3, Math.sqrt(2 * V.brake * d) + 3 - turn * 2)); }
   else vmax = Math.min(vmax, Math.max(1, Math.sqrt(2 * V.brake * d)));                 // stop gently at the end
   u.speed = (u.speed || 0) + Math.max(-V.brake * dt, Math.min(V.accel * dt, vmax - (u.speed || 0)));
   const s = u.speed * dt;
   if (s >= d) { u.x = px; u.y = py; u.layer = pl || 0; u.path.shift(); } else { u.x += dx / d * s; u.y += dy / d * s; }
+}
+
+// Another vehicle driving towards this one along the road, close ahead: both pull over to their left to pass. Once
+// passing, it keeps over until the other one is level with it or gone, so it does not swerve in and out.
+function oncoming(state, ctx, u) {
+  if (!u.path.length) return null;
+  const fx = Math.cos(u.facing), fy = Math.sin(u.facing);
+  const held = u.passing != null ? state.units.find(v => v.id === u.passing) : null;
+  if (held && held.alive) { const rx = held.x - u.x, ry = held.y - u.y; if (rx * fx + ry * fy > -2 && Math.hypot(rx, ry) < 60) return held; }
+  const i = ctx.terrain.at(u.x, u.y); if (!u.layer && (i < 0 || !ctx.terrain.carRoad[i])) return null;   // only starts on a road
+  for (const v of state.units) {
+    if (v === u || !v.alive || !isVehicle(v) || v.carried || !v.path || !v.path.length || (v.speed || 0) < 0.5 || (v.layer || 0) !== (u.layer || 0)) continue;
+    const rx = v.x - u.x, ry = v.y - u.y, d = Math.hypot(rx, ry); if (d < 1 || d > Math.max(40, ((u.speed || 0) + (v.speed || 0)) * 4)) continue;
+    const towardV = (rx * fx + ry * fy) / d, towardU = -(rx * Math.cos(v.facing) + ry * Math.sin(v.facing)) / d;   // each one heading at the other (also round a bend)
+    if (towardV > 0.8 && towardU > 0.8) return v;
+  }
+  return null;
+}
+// How far the vehicle can pull over (dir 1: to its left, -1: right): about to the kerb, onto the verge if it must.
+function passRoom(terrain, u, dir = 1) {
+  const lx = Math.sin(u.facing) * dir, ly = -Math.cos(u.facing) * dir;
+  for (const off of [2.2, 1.8, 1.4, 1]) { const ok = k => { const i = terrain.at(u.x + lx * k, u.y + ly * k); return i >= 0 && (u.layer ? terrain.deckId[i] >= 0 : vehPassable(terrain, i)); };
+    if (ok(off) && ok(off + 1.2)) return off; }   // onto the verge or the pavement if it has to
+  return 0.8;
 }
 
 // --- Moving in formation ---
@@ -1000,7 +1034,16 @@ function followStep(state, ctx, u, o) {
   const h = headingOf(L), fx = Math.cos(h), fy = Math.sin(h);
   if (lo.laneTick !== state.tick) {   // the leader's ground, worked out once per tick for the whole group
     const mem = state.units.filter(v => v.alive && v.order && v.order.follow === L.id), need = Math.max(2, ...mem.map(v => Math.abs(v.order.off[1]))) + 1.5;
-    lo.lane = laneAt(terrain, L.x, L.y, h, L.layer || 0, need, mem.length + 1); lo.laneTick = state.tick;
+    const nl = laneAt(terrain, L.x, L.y, h, L.layer || 0, need, mem.length + 1), ticks = lo.laneTick == null ? 1e9 : state.tick - lo.laneTick; lo.laneTick = state.tick;
+    // Steady files: the road's edges are read off a 4 m grid, so the raw answer jumps about from metre to metre and
+    // flips between one file and two. Change the files only when the new shape has held for 1.5 s, and ease the
+    // offsets, so the men walk straight down the road instead of weaving after every change.
+    const cur = lo.lane;
+    if (!cur || L.layer || ticks > 40) { lo.lane = nl; lo.laneNext = null; }
+    else if (nl.mode !== cur.mode) { if (!lo.laneNext || lo.laneNext.mode !== nl.mode) lo.laneNext = { mode: nl.mode, since: state.tick };
+      if (state.tick - lo.laneNext.since >= 30) { lo.lane = nl; lo.laneNext = null; } }
+    else { lo.laneNext = null; const k = 1 - Math.exp(-ticks / 40), ease = (a, b) => a + (b - a) * k;
+      lo.lane = nl.mode === 'two' ? { mode: 'two', left: ease(cur.left, nl.left), right: ease(cur.right, nl.right) } : nl.mode === 'file' ? { mode: 'file', lat: ease(cur.lat, nl.lat) } : nl; }
   }
   const lane = lo.lane;
   let [dx, dy] = [L.x + fx * o.off[0] - fy * o.off[1], L.y + fy * o.off[0] + fx * o.off[1]];
@@ -1012,7 +1055,8 @@ function followStep(state, ctx, u, o) {
     const rank = o.rank || 1, two = lane.mode === 'two';
     const back = two ? Math.ceil(rank / 2) * 3 : rank * 2.5, lat = two ? (rank % 2 ? lane.left : lane.right) : lane.lat;
     const [bx, by] = trailBack(back), qx = bx - fy * lat, qy = by + fx * lat;
-    [dx, dy] = passable(terrain, qx, qy) ? [qx, qy] : [bx, by];
+    [dx, dy] = [bx, by];   // his place in the file, or as far out towards it as the ground allows (not all the way back to the middle)
+    for (const t of [1, 0.75, 0.5, 0.25]) { const px = bx + (qx - bx) * t, py = by + (qy - by) * t; if (passable(terrain, px, py)) { [dx, dy] = [px, py]; break; } }
     path = findPath(terrain, u.x, u.y, dx, dy, [u.building], { startLayer: u.layer || 0 });
   } else if (passable(terrain, dx, dy) && !(L.layer && !u.layer)) {
     path = findPath(terrain, u.x, u.y, dx, dy, [u.building], { startLayer: u.layer || 0, goalLayer: L.layer || 0 });
