@@ -1,5 +1,6 @@
+import { gridRef } from './grid.js';
 // Top-down canvas renderer. Reads game state, never changes it.
-import { centroid, isPinned } from './sim/game.js';
+import { centroid, isPinned, gunSpot, GUN } from './sim/game.js';
 import { contourSegments } from './sim/dem.js';
 import { offsetChain } from './sim/osm.js';
 
@@ -42,7 +43,6 @@ export async function loadAssets(base = 'assets/') {
   return A;
 }
 const TANK_LEN = 7.7, TANK_WID = 3.7;   // the M1A2's hull (matches TANK in sim/game.js)
-const HUMVEE_LEN = 7, HUMVEE_WID = 2.5, GUN_LEN = 6.1;   // the M1083 MTV tow truck and the M119A3 behind it (matches GUN in sim/game.js)
 // A small seeded random generator, so each crater always looks the same.
 const seeded = seed => { let a = (seed * 2654435761) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 const hash = id => { let h = 2166136261; for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
@@ -346,6 +346,17 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.stroke(); };
     ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(25,35,50,.16)'; lines(false);
     ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(25,35,50,.38)'; lines(true);
+    // Label the local cells directly. At low zoom label only the larger divisions.
+    const step = [100, 200, 500, 1000, 2000].find(m => m % minor === 0 && m * z >= 145) || 2000;
+    ctx.font = '600 11px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.strokeStyle = 'rgba(255,254,238,.8)'; ctx.lineWidth = 3; ctx.fillStyle = 'rgba(35,54,65,.85)';
+    for (let e = Math.ceil((x0 - B.minX) / step) * step; B.minX + e < x1; e += step) {
+      for (let n = Math.ceil((B.maxY - y1) / step) * step; B.maxY - n > y0; n += step) {
+        const x = B.minX + e, y = B.maxY - n, [sx, sy] = worldToScreen(x, y);
+        const ref = gridRef(map, x + 1, y - 1);
+        ctx.strokeText(ref, sx + 5, sy - 4); ctx.fillText(ref, sx + 5, sy - 4);
+      }
+    }
     // Grid numbers along the left and bottom of the screen: km east and north of the map's south-west corner.
     const fmt = m => minor >= 1000 ? String(Math.round(m / 1000)).padStart(2, '0') : (m / 1000).toFixed(minor % 100 === 0 ? 1 : minor % 50 === 0 ? 2 : 3) + (Math.abs(m % 1000) < 1e-6 ? ' km' : '');
     ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'middle';
@@ -389,7 +400,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     if (view.grid) drawGrid();
     // Shots.
     for (const e of state.effects) {
-      if (e.kind === 'toss') continue;   // drawn with the smoke, further down
+      if (e.kind === 'toss' || e.kind === 'crew') continue;   // drawn with the smoke, further down
       if (e.kind === 'cannon') { const t = 1 - e.ttl / 0.3; ctx.fillStyle = `rgba(255,230,140,${0.9 * (1 - t)})`; ctx.beginPath(); ctx.arc(e.ax, e.ay, 1.5 + t * 3, 0, 7); ctx.fill();   // muzzle flash and the round's track
         ctx.strokeStyle = `rgba(255,220,120,${0.8 * (1 - t)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); continue; }
       if (e.kind === 'blast') { if (e.ttl > e.show) continue; const t = 1 - e.ttl / e.show, sc = e.scale || (e.big ? 2 : 1), r = (1.5 + t * 6) * sc;   // grenade burst (a tank round: twice the size, a 105 mm shell: three times)
@@ -397,7 +408,7 @@ export function makeRenderer(canvas, map, assets = {}) {
           g.addColorStop(0, `rgba(${dust},${0.7 * (1 - t)})`); g.addColorStop(1, `rgba(${dust},0)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(e.ax, e.ay, r * 1.5, 0, 7); ctx.fill(); }
         ctx.fillStyle = e.water ? `rgba(235,245,255,${0.85 * (1 - t)})` : `rgba(255,${Math.round(200 - t * 120)},60,${0.85 * (1 - t) * (sc >= 3 ? Math.max(0, 1 - t * 2) : 1)})`; ctx.beginPath(); ctx.arc(e.ax, e.ay, sc >= 3 ? r * 0.6 : r, 0, 7); ctx.fill();
         ctx.strokeStyle = `rgba(60,50,40,${0.6 * (1 - t)})`; ctx.lineWidth = 0.6; ctx.stroke(); continue; }
-      if (e.kind === 'howitzer') { const t = 1 - e.ttl / 0.6, d = e.dir || 0, k = e.scale || 1;   // the gun firing: muzzle flash and a puff of smoke (a mortar: up, smaller)
+      if (e.kind === 'artillery') { const t = 1 - e.ttl / 0.6, d = e.dir || 0, k = e.scale || 1;   // the gun firing: muzzle flash and a puff of smoke (a mortar: up, smaller)
         ctx.fillStyle = `rgba(255,225,130,${Math.max(0, 0.95 - t * 3)})`; ctx.beginPath(); ctx.arc(e.ax + Math.cos(d) * 1.5 * k, e.ay + Math.sin(d) * 1.5 * k, 2.2 * k, 0, 7); ctx.fill();
         ctx.fillStyle = `rgba(200,200,195,${0.6 * (1 - t)})`; ctx.beginPath(); ctx.arc(e.ax + Math.cos(d) * (2 + t * 5) * k, e.ay + Math.sin(d) * (2 + t * 5) * k, (2 + t * 4) * k, 0, 7); ctx.fill(); continue; }
       if (e.kind === 'launch') { ctx.setLineDash([1, 1.5]); ctx.strokeStyle = 'rgba(255,240,200,.7)'; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); ctx.setLineDash([]); continue; }
@@ -418,12 +429,12 @@ export function makeRenderer(canvas, map, assets = {}) {
     for (const f of view.focus || []) { const k = 1 / cam.zoom, col = f.bad ? '210,40,30' : f.mode === 'fire' ? '225,115,20' : f.mode === 'supply' ? '130,95,40' : f.mode === 'smoke' ? '95,95,95' : f.mode === 'suppress' ? '200,50,30' : '40,110,210';
       ctx.fillStyle = `rgba(${col},${f.sel ? 0.18 : 0.08})`; ctx.strokeStyle = `rgba(${col},${f.sel ? 0.9 : 0.5})`; ctx.lineWidth = 2 * k; ctx.setLineDash([6 * k, 4 * k]);
       ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill(); ctx.stroke();
-      if (f.mode === 'fire' && f.spread > f.r + 1) { ctx.fillStyle = `rgba(${col},${f.sel ? 0.07 : 0.04})`; ctx.lineWidth = 1.2 * k; ctx.setLineDash([3 * k, 5 * k]); ctx.beginPath(); ctx.arc(f.x, f.y, f.spread, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([6 * k, 4 * k]); ctx.lineWidth = 2 * k; }   // where rounds may fall with nobody watching
+      if (f.mode === 'fire' && f.spread > f.r + 1) { ctx.fillStyle = `rgba(${col},${f.sel ? 0.07 : 0.04})`; ctx.lineWidth = 1.2 * k; ctx.setLineDash([3 * k, 5 * k]); ctx.beginPath(); ctx.ellipse(f.x, f.y, f.spread, f.across, f.angle, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); ctx.setLineDash([6 * k, 4 * k]); ctx.lineWidth = 2 * k; }   // possible impacts
       if (f.c) { ctx.lineWidth = 1.2 * k; ctx.beginPath(); ctx.moveTo(f.c[0], f.c[1]); ctx.lineTo(f.x, f.y); ctx.stroke(); }
       ctx.setLineDash([]);
       ctx.fillStyle = `rgba(${col},1)`; ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(f.mode === 'supply' ? (f.bad ? (f.ammo === 'wire' || f.ammo === 'mines' ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `FIRE MISSION · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
-      if (f.mode === 'fire' && !f.bad) { ctx.font = `bold ${10 * k}px system-ui`; ctx.fillText(f.spotter ? `OBSERVED: ${f.spotter}` : 'NO SPOTTER: wide spread (outer ring)', f.x, f.y - 14 * k);
+      ctx.fillText(f.mode === 'supply' ? (f.bad ? (f.ammo === 'wire' || f.ammo === 'mines' ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
+      if (f.mode === 'fire' && !f.bad) { ctx.font = `bold ${10 * k}px system-ui`; ctx.fillText(!f.spotter ? 'NO SPOTTER' : f.corrected ? `OBSERVED: ${f.spotter}` : 'WATCHED · awaiting first impact', f.x, f.y - 14 * k);
         if (f.danger) ctx.fillText('DANGER CLOSE: own troops near', f.x, f.y + 14 * k); } }
     // The tank's route: a line of dots (drag one to bend the route), bigger dots for the player's own route points; red if impossible.
     for (const rt of view.routes || []) { const k = 1 / cam.zoom, col = rt.bad ? '210,40,30' : '40,100,200';
@@ -465,6 +476,49 @@ export function makeRenderer(canvas, map, assets = {}) {
     // Under cover: a unit on the ground under a bridge deck, or under trees, is drawn first and the deck or the
     // canopy is drawn again over it (see-through), so it is plain to see that it is underneath; then everyone else.
     const shown = state.units.filter(u => !u.mounted && (u.team === team || visible.has(u.id) || (seenDead && seenDead.has(u.id))));
+    const poses = new Map(), gestures = [];
+    if (cam.zoom >= 3) for (const gun of shown) {
+      if (gun.wpn !== 'l118' || !gun.alive || gun.deploy !== 'ready') continue;
+      const m = gun.mission, flash = state.time - gun.lastShot;
+      if (flash >= 0.45 && (!m?.laid || m.cd > 5 || m.waiting || m.noCrew)) continue;
+      const crew = shown.filter(c => c.vehicle === gun.id && c.atGun && c.alive && !c.broken && c.sup < 65);
+      if (crew.length < 3) continue;
+      const [caller, loader, passer] = crew;
+      const cd = flash < 0.45 ? -flash : m.cd;
+      const phase = (start, end) => Math.min(1, Math.max(0, (start - cd) / (start - end)));
+      const reach = (c, to, t) => {
+        const a = Math.atan2(to.y - c.y, to.x - c.x);
+        const length = t * Math.min(1.35, Math.hypot(to.x - c.x, to.y - c.y) * 0.36);
+        const pose = { ...c, x: c.x + length * Math.cos(a), y: c.y + length * Math.sin(a), facing: a };
+        poses.set(c.id, pose);
+        return pose;
+      };
+      const pass = phase(5, 3), load = phase(3, 1.65), fire = phase(1.1, 0);
+      const a = reach(passer, loader, Math.sin(pass * Math.PI));
+      const b = reach(loader, gun, Math.sin(load * Math.PI));
+      const c = reach(caller, gun, Math.sin(fire * Math.PI * .7) * (1 - phase(0, -.45)));
+      gestures.push(() => {
+        ctx.save(); ctx.lineCap = 'round';
+        if (cd > 1.65) {
+          const from = cd > 3 ? a : b, to = cd > 3 ? b : gun, t = cd > 3 ? pass : load;
+          const x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t - .55 * Math.sin(t * Math.PI);
+          ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x));
+          ctx.strokeStyle = '#392b17'; ctx.lineWidth = .78; ctx.beginPath(); ctx.moveTo(-.55, 0); ctx.lineTo(.55, 0); ctx.stroke();
+          ctx.strokeStyle = '#ffcd60'; ctx.lineWidth = .48; ctx.stroke(); ctx.restore();
+        }
+        const actor = cd > 3 ? a : cd > 1.1 ? b : c;
+        const label = cd > 3 ? 'PASS' : cd > 1.1 ? 'LOAD' : 'FIRE!';
+        if (actor === c) {
+          ctx.strokeStyle = '#ffcf54'; ctx.lineWidth = .35; ctx.beginPath(); ctx.moveTo(c.x, c.y);
+          ctx.lineTo(c.x + Math.cos(c.facing - fire) * 1.9, c.y + Math.sin(c.facing - fire) * 1.9); ctx.stroke();
+        }
+        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.font = `bold ${11 / cam.zoom}px system-ui`;
+        ctx.strokeStyle = '#23291e'; ctx.lineWidth = 3 / cam.zoom; ctx.fillStyle = '#ffe9a4';
+        const y = actor.y - r - 3 / cam.zoom;
+        ctx.strokeText(label, actor.x, y); ctx.fillText(label, actor.x, y);
+        ctx.restore();
+      });
+    }
     const unitR = u => u.kind === 'tank' ? TANK_LEN * 0.6 : u.kind === 'truck' || u.kind === 'gun' ? 5 : r;
     const cover = new Map();
     for (const u of shown) { if (u.layer || (u.building != null)) continue;
@@ -484,7 +538,9 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.setLineDash([]);
     }
     for (const u of over) drawUnit(u);
+    for (const drawGesture of gestures) drawGesture();
     function drawUnit(u) {
+      u = poses.get(u.id) || u;
       const sel = selected.has(u.id);
       if (u.kind === 'tank') { drawTank(u, sel); return; }
       if (u.kind === 'gun') { drawGun(u, sel); return; }
@@ -526,7 +582,7 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.fillStyle = '#163a66';
         if (p.kind === 'tank') { ctx.fillRect(sx - 7, py - 2, 14, 7); ctx.beginPath(); ctx.arc(sx, py - 2, 4, Math.PI, 0); ctx.fill(); ctx.fillRect(sx, py - 5, 9, 2); }   // a tank: hull, turret, gun
         else if (p.kind === 'truck') { ctx.fillRect(sx - 9, py - 4, 12, 8); ctx.fillRect(sx + 4, py - 2, 5, 6); ctx.beginPath(); ctx.arc(sx - 5, py + 5, 2, 0, 7); ctx.arc(sx + 5, py + 5, 2, 0, 7); ctx.fill(); }   // a lorry
-        else if (p.kind === 'gun') { ctx.beginPath(); ctx.arc(sx - 3, py + 3, 3.5, 0, 7); ctx.fill(); ctx.save(); ctx.translate(sx - 3, py + 1); ctx.rotate(-0.55); ctx.fillRect(0, -1.3, 12, 2.6); ctx.restore(); ctx.fillRect(sx - 9, py + 3, 8, 2); }   // a howitzer: wheel, raised barrel, trail
+        else if (p.kind === 'gun') { ctx.beginPath(); ctx.arc(sx - 3, py + 3, 3.5, 0, 7); ctx.fill(); ctx.save(); ctx.translate(sx - 3, py + 1); ctx.rotate(-0.55); ctx.fillRect(0, -1.3, 12, 2.6); ctx.restore(); ctx.fillRect(sx - 9, py + 3, 8, 2); }   // a field gun: wheel, raised barrel, trail
         else if (p.kind === 'mortar') { ctx.save(); ctx.translate(sx, py + 4); ctx.rotate(-0.9); ctx.fillRect(0, -2, 13, 4); ctx.restore(); ctx.fillRect(sx - 7, py + 4, 11, 2.5); ctx.fillRect(sx + 2, py - 2, 1.6, 8); }   // a mortar: tube, base plate, bipod
         else if (p.kind === 'medic') { ctx.fillStyle = '#fff'; ctx.fillRect(sx - 8, py - 8, 16, 16); ctx.fillStyle = '#c0282d'; ctx.fillRect(sx - 2.5, py - 6.5, 5, 13); ctx.fillRect(sx - 6.5, py - 2.5, 13, 5); }   // a red cross
         else { ctx.beginPath(); ctx.arc(sx, py - 6, 3, 0, 7); ctx.fill(); ctx.fillRect(sx - 2.5, py - 3, 5, 8); ctx.fillRect(sx - 8, py - 1, 9, 2); }   // a soldier: head, body, rifle
@@ -567,8 +623,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     else if (u.hp < 100) { const bw = 6, by = u.y - TANK_LEN / 2 - 2; ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, 0.6); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, 0.6); }
     ctx.globalAlpha = 1;
   }
-  // Gun 1: the truck with the M119 hitched behind it (barrel folded back over the trail), or, once set up, the gun
-  // unhitched on its trail with the barrel pointing where it is laid and the truck parked alongside.
+  // The logistics truck is drawn independently.
   function drawGun(u, sel) {
     if (u.carried) {   // a light / medium mortar: nothing to draw while the gunner carries it; set up: base plate and tube
       if (u.deploy === 'carried' && u.alive) return;
@@ -579,20 +634,10 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.globalAlpha = 1; return; }
     const col = u.alive ? COLOURS[u.team] : '#6b6b6b', z = cam.zoom, f = u.facing || 0;
     ctx.globalAlpha = u.alive ? 1 : 0.7;
-    if (HUMVEE_LEN * z < 12) {   // counter: a rectangle with the artillery dot
+    if (GUN.len * z < 12) {   // counter: a rectangle with the artillery dot
       const w = 9 / z, h = 6 / z; ctx.fillStyle = col; ctx.strokeStyle = sel ? '#ffd23a' : '#f4f2ea'; ctx.lineWidth = (sel ? 2 : 1.2) / z;
       ctx.fillRect(u.x - w, u.y - h, 2 * w, 2 * h); ctx.strokeRect(u.x - w, u.y - h, 2 * w, 2 * h);
       ctx.fillStyle = '#f4f2ea'; ctx.beginPath(); ctx.arc(u.x, u.y, h * 0.4, 0, 7); ctx.fill(); ctx.globalAlpha = 1; return; }
-    const humvee = (x, y, a) => { ctx.save(); ctx.translate(x, y); ctx.rotate(a);
-      ctx.fillStyle = col; ctx.globalAlpha *= 0.5; ctx.fillRect(-HUMVEE_LEN / 2 - 0.3, -HUMVEE_WID / 2 - 0.3, HUMVEE_LEN + 0.6, HUMVEE_WID + 0.6); ctx.globalAlpha = u.alive ? 1 : 0.7;
-      if (sel) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = Math.max(0.2, 2 / z); ctx.strokeRect(-HUMVEE_LEN / 2 - 0.5, -HUMVEE_WID / 2 - 0.5, HUMVEE_LEN + 1, HUMVEE_WID + 1); }
-      const L = HUMVEE_LEN, W = HUMVEE_WID;   // an M1083 MTV: cab at the front, canvas-covered cargo bed (crew and crates) behind
-      ctx.fillStyle = '#5f6247'; ctx.fillRect(L / 2 - 2.2, -W / 2, 2.2, W);
-      ctx.fillStyle = '#2f3a40'; ctx.fillRect(L / 2 - 1.0, -W / 2 + 0.2, 0.3, W - 0.4);
-      ctx.fillStyle = '#6e6a4c'; ctx.fillRect(-L / 2, -W / 2, L - 2.4, W);
-      ctx.strokeStyle = '#55523b'; ctx.lineWidth = 0.08; for (let k = 1; k < 5; k++) { ctx.beginPath(); ctx.moveTo(-L / 2 + k * 0.92, -W / 2); ctx.lineTo(-L / 2 + k * 0.92, W / 2); ctx.stroke(); }
-      if (u.cargo > 0) crateShape(-L / 2 + 1.4, 0, 'he', 0);
-      ctx.restore(); };
     const gun = (x, y, a, towed) => { ctx.save(); ctx.translate(x, y); ctx.rotate(a);   // a points along the barrel
       ctx.strokeStyle = '#4b4c38'; ctx.lineCap = 'butt';
       if (towed) { ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(3.4, 0); ctx.stroke(); }          // trail to the truck's hitch
@@ -601,11 +646,12 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.fillStyle = '#585a42'; ctx.fillRect(-0.6, -0.7, 1.3, 1.4);                                                         // cradle / shield
       ctx.lineWidth = 0.28; ctx.strokeStyle = '#3f4130'; ctx.beginPath(); ctx.moveTo(0.2, 0); ctx.lineTo(towed ? 2.9 : 3.6, 0); ctx.stroke();   // barrel
       ctx.restore(); ctx.lineCap = 'round'; };
-    const back = GUN_LEN / 2 + HUMVEE_LEN / 2 + 0.6, gx = u.x - Math.cos(f) * back, gy = u.y - Math.sin(f) * back;
-    if (u.deploy === 'ready' || u.deploy === 'emplacing' && u.deployT > 4) {
-      const side = 4.5, hx = u.x - Math.sin(f) * side + Math.cos(f) * 1.5, hy = u.y + Math.cos(f) * side + Math.sin(f) * 1.5;   // pulled forward and to one side
-      gun(gx, gy, u.turret ?? f, false); humvee(hx, hy, f);
-    } else { gun(gx + Math.cos(f) * 0.0, gy, f, true); humvee(u.x, u.y, f); }
+    const [gx, gy] = gunSpot(u), towing = u.deploy === 'towing';
+    gun(gx, gy, towing ? f : u.turret ?? f, towing);
+    if (sel) {
+      ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 1.6 / z;
+      ctx.beginPath(); ctx.arc(gx, gy, 4.2, 0, 2 * Math.PI); ctx.stroke();
+    }
     if (!u.alive) { ctx.strokeStyle = '#111'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(u.x - 1.6, u.y - 1.6); ctx.lineTo(u.x + 1.6, u.y + 1.6); ctx.moveTo(u.x + 1.6, u.y - 1.6); ctx.lineTo(u.x - 1.6, u.y + 1.6); ctx.stroke(); }
     else if (u.hp < 100 || u.sup > 10) { const bw = 5, by = u.y - 3.2; ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, 0.5); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, 0.5);
       if (u.sup > 10) { ctx.fillStyle = u.sup >= 65 ? '#e0662a' : '#e8b03a'; ctx.fillRect(u.x - bw / 2, by - 0.7, bw * u.sup / 100, 0.4); } }
@@ -624,8 +670,18 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.fillStyle = '#2f3a40'; ctx.fillRect(L / 2 - 1.0, -W / 2 + 0.2, 0.3, W - 0.4);          // windscreen
     ctx.fillStyle = '#6e6a4c'; ctx.fillRect(-L / 2, -W / 2, L - 2.4, W);                       // cargo bed
     ctx.strokeStyle = '#55523b'; ctx.lineWidth = 0.08; for (let k = 1; k < 5; k++) { ctx.beginPath(); ctx.moveTo(-L / 2 + k * 0.92, -W / 2); ctx.lineTo(-L / 2 + k * 0.92, W / 2); ctx.stroke(); }
-    if (u.load && u.load.n > 0) crateShape(-L / 2 + 2.3, 0, u.load.ammo, 0);
-    if (riders) { ctx.fillStyle = col; for (let k = 0; k < Math.min(18, riders); k++) { ctx.beginPath(); ctx.arc(-L / 2 + 0.5 + Math.floor(k / 2) * 0.5, (k % 2 ? 0.7 : -0.7), 0.28, 0, 7); ctx.fill(); } }   // heads in the back
+    // Three equal rear bays. The two cab occupants are fixed.
+    for (let i = 0; i < u.loads.length; i++) {
+      ctx.save(); ctx.translate(-L / 2 + .8 + i * 1.5, 0); ctx.scale(.72, .72);
+      crateShape(0, 0, u.loads[i].ammo, Math.PI / 2); ctx.restore();
+    }
+    if (u.alive) {
+      ctx.fillStyle = col;
+      for (const y of [-.55, .55]) { ctx.beginPath(); ctx.arc(1.95, y, .29, 0, 7); ctx.fill(); }
+      for (let k = 0; k < riders; k++) {
+        ctx.beginPath(); ctx.arc(.7 - Math.floor(k / 2) * .49, k % 2 ? .66 : -.66, .22, 0, 7); ctx.fill();
+      }
+    }
     ctx.restore();
     if (!u.alive) { ctx.strokeStyle = '#111'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(u.x - 1.6, u.y - 1.6); ctx.lineTo(u.x + 1.6, u.y + 1.6); ctx.moveTo(u.x + 1.6, u.y - 1.6); ctx.lineTo(u.x - 1.6, u.y + 1.6); ctx.stroke(); }
     else if (u.hp < 100) { const bw = 5, by = u.y - 3.2; ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, 0.5); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, 0.5); }

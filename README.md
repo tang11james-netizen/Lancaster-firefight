@@ -71,7 +71,7 @@ taken. The attackers win by taking objective 5; the defenders win if the **35-mi
 doesn't count) runs out first. Wiping out the other side still wins too. **Defenders may not enter the no-entry zone**
 (the north of the map past the dashed blue line, Morecambe and the attackers' base): a defender who reaches its edge
 stops, and rally posts can't go there. The card at the top shows the clock, the current objective and a chip per
-objective (tap to look at it). Outlines were traced from Yusuf's screenshots as lat/lon, so they survive map changes.
+objective (tap to look at it). Tap **Objectives** to hide or restore the list while keeping the clock visible. Outlines were traced from Yusuf's screenshots as lat/lon, so they survive map changes.
 Numbers (`INVASION` in invasion.js) are my picks.
 
 **Money as tickets** (Dec 15): each side has its own purse, $100M to start. The defender buys on the map as before; in
@@ -89,7 +89,7 @@ click (tap) roads to put up to **6 convoy rally posts** (each snaps to the neare
 apart). Click a post's flag, or the base, to open its shop and press **Buy**: each purchase arrives at once as a
 column along the road, its head at the post and the rest stretching back along the road towards the base (at the base,
 away from the attackers' base). More purchases at the same place queue up behind whoever is still standing there. **Quick start at the
-base** buys the old fixed force (1 rifle squad, 1 tank, 2 howitzers, 2 trucks). You can buy during the game too. At
+base** buys the old fixed force (1 rifle squad, 1 tank, 2 L118s, 2 trucks). You can buy during the game too. At
 most 8 of each. Commands `rallyPost`, `removePost`, `buy` (game.js `applyMuster`), so it works the same in two-player
 games. The attacker still buys in the shop before the game. Costs are game numbers (my picks), in `CATALOGUE` in game.js:
 
@@ -100,11 +100,11 @@ games. The attacker still buys in the shop before the game. Costs are game numbe
 | Rifle | Rifle squad, Bravo = **Javelin anti-tank team** (gunner with 3 missiles out to 2.5 km, one kills a tank) | $6M | 9 |
 | Rifle | Rifle squad, Bravo = **marksman team** (team leader, two snipers with M2010 rifles: very accurate, 900 m, see 450 m ahead; spotter with an M110A1) | $4.5M | 9 |
 | Combat engineer | Engineer squad (A/B teams; fights as infantry for now) | $5M | 9 |
-| Artillery | M119A3 105 mm howitzer, towed by a Humvee (driver + 8 crew) | $12M | 9 |
-| Artillery | M120 120 mm heavy mortar, on a trailer behind a Humvee (driver + 8 crew) | $8M | 9 |
+| Artillery | British L118 105 mm Light Gun | $1.5M | 6 |
+| Artillery | M120 120 mm heavy mortar | $8M | 8 |
 | Artillery | M252 81 mm medium mortar, carried by its section | $5M | 9 |
 | Artillery | M224 60 mm light mortar, carried by its section | $3M | 9 |
-| Logistics | M1083 supply truck (driver) | $2M | 1 |
+| Logistics | M1083 supply truck (driver and cab soldier) | $2M | 2 |
 | Medical | Medic team (3 medics) | $1.5M | 3 |
 | Armour | M1A2 Abrams tank | $20M | 4 |
 
@@ -113,13 +113,13 @@ roads behind them.
 
 - **Anti-tank gunners** fire by themselves: at enemy vehicles they see first, otherwise at enemies holding a building
   (the round bursts inside: the men on that floor are hurt and pinned). Never with friends within 12 m of the target.
-  Javelin: one hit destroys a tank (a Carl Gustaf needs two from the front, fewer from the side); trucks and Humvees go
+  Javelin: one hit destroys a tank (a Carl Gustaf needs two from the front, fewer from the side); trucks go
   with one hit. The red side has no vehicles yet, so for now they are mostly building-busters.
 - **Mortar sections** (60 / 81 mm) move like a squad (9 men, marked "M": section sergeant, squad leader, gunner,
   assistant gunner, 3 ammunition bearers, forward observer, radio operator). When they stop, the mortar is set up next to
   the gunner (8 s for the 60 mm, 12 s for the 81 mm; never inside a building) and takes fire missions exactly like a
   gun (R). Moving the section cancels the mission. 60 mm: 70 m - 3.5 km, a round every 3 s, small blast; 81 mm: 80 m -
-  5.9 km, every 4 s. The **120 mm heavy mortar** is towed like the howitzer: 200 m - 7.2 km, every 8 s, a blast a bit
+  5.9 km, every 4 s. The **120 mm heavy mortar** is towed like the L118: 200 m - 7.2 km, every 8 s, a blast a bit
   bigger than the 105 mm. Smaller rounds leave smaller craters.
 - **Ammunition per weapon:** each weapon only uses its own calibre. A supply run fetches rounds for the weapon nearest
   where you drop the crate (105 mm: 24 a pallet, 120 mm: 30, 81 mm: 72, 60 mm: 96); the crew keep 10 (105 / 120 mm),
@@ -205,33 +205,27 @@ number inside a building).
   (a tank is loud: heard about 150 / 300 / 500 m away, and idling at 60 m). Watch area and Suppress area work as for
   the infantry: the turret points at the area; suppressing, it fires its machine gun into it and now and then a
   120 mm round.
-- **Artillery: Gun 1, Gun 2, ... each an M119A3 105 mm light howitzer towed by an M1152 Humvee** (10 rounds of high
-  explosive ready each) start on roads behind the troops. Select one (click it or one of its men, or its "Artillery" pin zoomed out;
-  Shift adds the other, so both fire on the same mission) and move it exactly like the tank (marker, dotted route you can
-  bend; roads fast, never woods, water or buildings). Once it stops, the crew get out and take about **20 s to set the
-  gun up** (the Humvee parks beside it); told to move again they take **10 s to hitch it up** and climb back in. Moving
-  the gun cancels its fire mission.
-  - **The men:** a driver, who stays at the wheel, and an **8-man gun crew** (section chief, gunner, assistant gunner,
-    ammunition team chief, 4 cannoneers, marked "G") with M4A1 carbines. They ride in the Humvee while it tows (then nobody can shoot
-    them) and stand round the gun once it is set up. There they can be shot, and they shoot back at enemies they see, but
-    they take no attack, watch or suppress orders. The gun works at the speed of the men at it who are not pinned down:
-    four men work it at full speed (the others carry ammunition and stand in for casualties), three men three quarters as fast, and with nobody left it can't fire (the driver alone can hitch it up,
-    slowly). Small arms can't hurt the gun, the Humvee or the men inside it.
-  - **Spotters:** if any of your soldiers (or the tank) can see the target area (clear line of sight, up to 600 m), he
-    watches the rounds fall and corrects them: they land inside the circle you marked. With nobody watching, the rounds
-    spread over a much bigger circle (the marked radius + 30 m + 3% of the range: about 65 m at 400 m), shown as a faint
-    outer ring. The marker says "OBSERVED: name" or "NO SPOTTER"; it updates as men move.
+- **Artillery** includes the British L118 Light Gun with a six-person crew. Select the gun or one
+  of its crew to give orders. Shift-select additional sections to include them in the same mission.
+  - **Transport** uses the standard logistics truck. A move order calls the nearest reachable idle truck
+    without passengers. The truck picks up the section, drops it off and becomes available again.
+    You can then select that truck for a supply run or another move. If all trucks are busy, wait for
+    one to finish or buy another and repeat the order. Moving cancels the section's current mission.
+  - **L118 missions** show a dashed outline around the target circle. The game widens this area with each
+    kilometre and stretches it into an ellipse at longer distances. After the first impact, subsequent
+    shots use a smaller area while a friendly soldier can see the target. A new mission resets the bonus.
+  - **Crew activity** is visible at close zoom. Three counters move through pass, load and fire animations.
+    The L118 varies between six and eight rounds per game minute during continuous fire. Crew or ammunition shortages can interrupt a mission. With sound enabled, zoom in to hear the grid
+    when ordering a mission. Stay near the crew to hear the loading sound and “Fire!” before each shot.
+    The game uses local, synthesized voice clips generated with Flite and a synthesized metallic sound.
   - **Fire mission:** **R** (or **Fire mission** in the panel), pick **3, 6 or 12 rounds**, then click / tap the target
     area and drag out to widen it (a 10-100 m radius). It must be at least **200 m** from the gun (a dashed ring
     shows that; closer turns the marker red, "TOO CLOSE"). The whole map is within range (11.5 km). If your own men are
-    within about 30 m of the area the marker warns "DANGER CLOSE" (the shells hurt anyone, yours too). The crew swings
-    the trail round onto the target, takes 6 s to lay the first round, then fires one round every 10 s; each lands at a
-    random spot in the area (plus a few metres of scatter) about 3 s later. **Cease fire** stops it.
+    within about 30 m of the area the marker warns "DANGER CLOSE" (the shells hurt anyone, yours too). **Cease fire** stops it.
   - **What a shell does:** in the open it kills within about 6 m, wounds out to about 18 m and suppresses out to about
     45 m (lying flat, hedges and trees help a little). **A shell through a roof pins everyone in that house** (suppression
     to the maximum) and hurts the men on the top floor most (the floors below are sheltered). Men in other buildings
-    nearby are shaken but well sheltered. A suppressed gun crew works slowly. Small arms can hit the gun crew (the Humvee
-    and gun shield take most of it).
+    nearby are shaken but well sheltered. A suppressed gun crew works slowly. Small arms can hit the gun crew.
   - **Craters stay on the map:** a brown mud crater on grass, fields and gardens; a grey broken-concrete crater with
     cracks and rubble on roads, pavements and paved yards; in woods (or on a single tree) the trees lie flattened round the
     crater; on a building, a hole torn in the roof with broken rafters and tiles thrown round it. In the river, just a splash.
@@ -239,15 +233,14 @@ number inside a building).
   the attackers but has no attack plan yet). Since Dec 15 (Invasion) the defenders' supply base is at **Lancaster University** and the
   attackers' in **Morecambe** (the nearest proper road to each). A base (dashed ring with a flag) has unlimited
   ammunition (construction supplies come later).
-- **Supply trucks: Truck 1 and Truck 2** (M1083 FMTV cargo trucks, a driver each, parked behind the guns), each starting
-  with a pallet of 24 HE shells on board. Select one and press **Resupply (L)**: a drop-down opens with two drop-downs
-  in it, **Artillery** (HE shell crates, Smoke shell crates) and **Combat engineering** (Barbed wire crates, 300 m;
-  Anti-tank mines, 20). Pick one, then click / tap where the crates should go. Artillery crates must be **within 40 m
-  of one of your guns** (dashed rings; otherwise the
-  marker turns red, "TOO FAR FROM A GUN"). A truck already carrying that kind drives straight there; otherwise it first
-  drives to the supply base, loads a pallet (15 s; any other load is swapped), drives back and sets the crate down
-  (10 s). Moving the truck yourself cancels the run. **A truck that is shot up (rifles can damage it, it is not
-  armoured) or shelled is destroyed with its driver and its load is lost.**
+- **Supply trucks** have a fixed driver and a soldier in the cab. Each crate takes six of the
+  18 rear seats. A truck can carry three crates, two crates with six passengers, one crate with
+  twelve passengers, or eighteen passengers alone. The crew of a towed gun also needs rear space.
+  - **Drop crate** stops the truck and puts the first crate behind it.
+  - **Resupply** drives to base, fills all free crate spaces with the selected supply type, and
+    returns to the starting point with the crates on board. Existing cargo stays on board.
+  - **Deliver to map (L)** takes one crate to the point you choose. If needed, the truck visits
+    base first and can exchange one crate there when full. Moving or stopping cancels the trip.
 - **Combat engineers: barbed wire and anti-tank mines** (Dec 14). Engineer crates can go anywhere a truck can drive.
   Select a combat engineer squad (or one of its teams) **within 30 m of a wire or mine crate** and **Place barbed wire**
   / **Place mines** appear in the panel. Press (touch) where the line starts and draw it on the map (up to 500 m; red
@@ -270,7 +263,7 @@ number inside a building).
 - X stops the selected group. Escape clears the selection.
 - Space pauses, 1×/2×/4× changes speed. WASD / arrows / middle-drag (or right-drag with nothing
   selected) to pan, wheel to zoom.
-- The box at the bottom shows the grid reference (km east and north, matching the map grid) and
+- The box at the bottom shows the local grid reference (two groups of three digits, in 100 m cells east and north from the map origin) and
   the ground height under the mouse.
 - iPad: tap a soldier (or a team pin) to select his section, tap him again for his fire team (or use the panel
   buttons), tap the map to send them. Touch and hold, then drag, to place the formation and turn it. For a focus area

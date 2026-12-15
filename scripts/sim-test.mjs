@@ -1,5 +1,6 @@
 // Headless check of the simulation: map conversion, pathing into a building, stairs, combat.
 import assert from 'node:assert/strict';
+import { gridRef } from '../public/src/grid.js';
 import { osmToGameMap, summariseMap, estimateLevels } from '../public/src/sim/osm.js';
 import { buildTerrain, findPath, T, groundLayer, roadCentre } from '../public/src/sim/terrain.js';
 import { createGame, applyCommand, step, buildingAt, centroid, nearestVehicleSpot as nvs } from '../public/src/sim/game.js';
@@ -16,6 +17,8 @@ const map = osmToGameMap(makeFixture(), FIXTURE_BBOX);
 const sum = summariseMap(map); console.log('map', sum);
 assert(sum.roads > 10 && sum.buildings > 40 && sum.hedges > 10 && sum.trees > 40);
 const terrain = buildTerrain(map); const ctx = { map, terrain };
+assert.equal(gridRef({ grid: { x0: -200, y0: 500 } }, 250, 1), '004 004');
+assert.equal(gridRef({ bounds: { minX: 100, maxY: 1000 } }, 300, 700), '002 003');
 const state = createGame(map, terrain, { seed: 7 });
 const blue = state.units.filter(u => u.team === 'blue' && !u.kind), red = state.units.filter(u => u.team === 'red');
 console.log('units', blue.length, 'blue,', red.length, 'red; red floors', red.map(u => u.floor).join(','));
@@ -245,6 +248,24 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
     assert(off.every(d => d < 0.5), 'every turn on the road centre line');
     assert(p.length <= road.line.length + 1, 'turns only where the road does');
   }
+  const traffic = createGame(map, terrain, { army: { tank: 1, truck: 1 } });
+  const vehicles = traffic.units.filter(u => u.team === 'blue' && ['truck','tank'].includes(u.kind));
+  const point = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const ends = [point(.4), point(.6)];
+  for (let i = 0; i < 2; i++) {
+    const v = vehicles[i], [x,y] = ends[1 - i];
+    [v.x, v.y] = ends[i]; v.facing = Math.atan2(y - v.y, x - v.x);
+    applyCommand(traffic, ctx, {team: 'blue', type: 'squadMove', groups: [String(v.squad)], x, y});
+    assert(v.order);
+  }
+  let closest = Infinity;
+  for (let i = 0; i < 1200 && vehicles.some(v => v.order); i++) {
+    step(traffic, ctx);
+    closest = Math.min(closest, Math.hypot(vehicles[0].x - vehicles[1].x, vehicles[0].y - vehicles[1].y));
+  }
+  console.log('Truck and tank passing clearance', closest);
+  assert(closest > 3 && vehicles.every((v,i) => !v.order && Math.hypot(v.x - ends[1-i][0], v.y - ends[1-i][1]) < 4));
+
 }
 
 // --- doors: soldiers go in and out of buildings through doors ---
@@ -575,12 +596,12 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const up = { ...T1.man, x: T1.man.x + 4, building: tall, floor: map.buildings[tall].levels - 1 };   // a man upstairs throwing out of his own window: his own building doesn't count
   assert(throwClear(terrain, up, T1.man.x - 15, T1.man.y), 'out of his own window');
 }
-// --- artillery: Gun 1 (M119A3 towed by a Humvee): drives, sets up, fire missions, craters, damage, suppression ---
+// --- artillery: Gun 1 (L118): drives, sets up, fire missions, craters, damage, suppression ---
 {
   const { GUN, HE105, SUPPLY, groupOf, craterKind, shellImpact, gunSpot, crewOf } = await import('../public/src/sim/game.js');
   const st = createGame(map, terrain, { seed: 5 }); st.paused = false;
   const gun = st.units.find(u => u.kind === 'gun'), g = groupOf(st, '3');
-  assert(gun && g && g.kind === 'gun' && gun.deploy === 'towing', 'Gun 1 is group 3, hitched to its Humvee');
+  assert(gun && g && g.kind === 'gun' && gun.wpn === 'l118' && !gun.towTruck, 'Gun 1 starts independent of transport');
   assert(terrain.carRoad[terrain.at(gun.x, gun.y)], 'the gun starts on a road');
   // what each kind of ground leaves behind
   const bi0 = st.units.find(u => u.team === 'red').building, roadCell = terrain.type.findIndex((t, i) => terrain.carRoad[i] && !(terrain.deckId && terrain.deckId[i] >= 0));
@@ -599,8 +620,17 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const dist = Math.hypot(hx - gun.x, hy - gun.y); assert(dist >= GUN.minRange, 'red house far enough for a fire mission (' + dist.toFixed(0) + ' m)');
   applyCommand(st, ctx, { team: 'blue', type: 'fireMission', groups: ['3'], x: hx, y: hy, r: 10, rounds: 6 });
   assert(gun.mission && gun.mission.left === 6, 'fire mission accepted');
+  const times = [], cues = new Map();
   let readyAt = null, first = null, peak = 0;
-  for (let i = 0; i < 20 * 140; i++) { step(st, ctx); if (gun.deploy === 'ready' && readyAt == null) readyAt = st.time; if (st.craters.length && first == null) first = st.time; for (const r of reds) peak = Math.max(peak, r.sup); }
+  for (let i = 0; i < 20 * 140; i++) { step(st, ctx);
+    if (gun.lastShot > 0 && gun.lastShot !== times[times.length - 1]) times.push(gun.lastShot);
+    for (const e of st.effects) if (e.kind === 'crew' && e.gun === gun.id) cues.set(e.id, e.cue);
+    if (gun.deploy === 'ready' && readyAt == null) readyAt = st.time; if (st.craters.length && first == null) first = st.time; for (const r of reds) peak = Math.max(peak, r.sup); }
+  assert.equal(times.length, 6);
+  assert(times.slice(1).every((t, i) => t - times[i] >= 7.5 - 1e-7), 'at most eight rounds per minute');
+  assert(times.slice(1).every((t, i) => t - times[i] <= 10 + 1e-7), 'at least six while continuously firing');
+  assert(times.slice(1).some((t, i) => t - times[i] > 8), 'varied intervals below maximum rate');
+  assert.deepEqual([...cues.values()], ['grid', ...Array(6).fill(['load', 'fire']).flat()]);
   const roofs = st.craters.filter(c => c.kind === 'roof');
   console.log('artillery: %d m away, gun set up after %ss, first round landed at %ss, %d craters (%s), %d on roofs, red in the house: suppression peak %d', dist.toFixed(0), readyAt?.toFixed(1), first?.toFixed(1), st.craters.length, [...new Set(st.craters.map(c => c.kind))].join('/'), roofs.length, Math.round(peak));
   assert(readyAt >= GUN.emplace && readyAt < GUN.emplace + 10, 'the crew get out and take ~20 s to set the gun up');
@@ -619,13 +649,13 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
     assert(oi >= 0); { shellImpact(s3, ctx, { id: 2, x: ox, y: oy, team: 'blue', by: 'test' }); assert(s3.craters[0].kind === 'mud' || s3.craters[0].kind === 'concrete');
       console.log('artillery: in the open at 2 / 12 / 30 m: hp %s, suppression %s', s3.units.map(u => Math.round(u.hp)).join(' / '), s3.units.map(u => Math.round(u.sup)).join(' / '));
       assert(!s3.units[0].alive && s3.units[1].alive && s3.units[1].hp < 100 && s3.units[2].hp === 100 && s3.units[2].sup > 20, 'damage falls off with distance'); } }
-  // crew: a driver and 8 men per gun (4 work it at full speed); in the Humvee while towing, at the gun once it is set up; two guns
-  { const { crewOf, crewWork, spotterFor, missionSpread } = await import('../public/src/sim/game.js');
+  // crew: six men per gun (4 work it at full speed); in a supply truck while towing, at the gun once it is set up; two guns
+  { const { crewOf, crewWork, spotterFor, missionArea } = await import('../public/src/sim/game.js');
     const guns = st.units.filter(u => u.kind === 'gun'); assert.equal(guns.length, 2, 'two guns'); assert(groupOf(st, '4') && groupOf(st, '4').kind === 'gun', 'Gun 2 is group 4');
-    const crew = crewOf(st, gun), drv = st.units.find(u => u.vehicle === gun.id && u.driver);
-    assert.equal(crew.length, 8); assert(drv && drv.mounted, 'the driver stays in the Humvee');
+    const crew = crewOf(st, gun), drv = st.units.find(u => u.vehicle === st.units.find(t => t.kind === 'truck').id && u.driver);
+    assert.equal(crew.length, 6); assert(drv && drv.mounted, 'the driver stays in the supply truck');
     assert(crew.every(c => !c.mounted && c.atGun) && crewWork(st, gun) === 1, 'the crew are out at the gun');
-    // red can shoot the crew at the gun but not the gun or the men inside the Humvee
+    // red can shoot the crew at the gun but not the gun or the men inside the supply truck
     const r0 = st.units.find(u => u.team === 'red' && u.alive); const sm = { ...st, units: [{ ...r0, x: gun.x + 60, y: gun.y, building: null, floor: 0, facing: Math.PI, cooldown: 0, targetId: null, hp: 1e9 }, gun, drv, ...crew] };
     for (let i = 0; i < 20 * 20; i++) step(sm, ctx);
     console.log('artillery crew: a red rifleman 60 m away: gun hp %d, driver hp %d, crew hp %s; crew fired back: %s', gun.hp, drv.hp, crew.map(c => Math.round(c.hp)).join(','), crew.some(c => c.lastShot > 0));
@@ -633,7 +663,24 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
     // spotting: someone who can see the target makes the rounds land in the marked circle; nobody, much wider
     const far = [gun.x + 5000, gun.y]; assert.equal(spotterFor(st, terrain, 'blue', far[0], far[1]), null, 'nobody sees 5 km away');
     const me = st.units.find(u => u.team === 'blue' && !u.kind), seen = [me.x + 30, me.y]; assert(spotterFor(st, terrain, 'blue', ...seen), 'a soldier sees 30 m in front of him');
-    console.log('fire mission circle at 400 m, 25 m marked: observed %d m, unobserved %d m', missionSpread(25, 400, true), missionSpread(25, 400, false));
+    const area = (km, landed, spotter = 'Scout') => missionArea(gun, { x: gun.x, y: gun.y + km * 1000, r: 25, landed, spotter });
+    const firstArea = area(5, false), later = area(5, true);
+    assert.deepEqual(firstArea, area(5, true, null), 'no correction before impact or without a soldier');
+    assert(firstArea.spread > later.spread && later.spread > area(4, true).spread);
+    assert(firstArea.spread > area(4, false).spread && firstArea.spread > firstArea.across && later.spread > later.across);
+    assert.equal(firstArea.angle, Math.PI / 2);
+    // The first impact belongs to one mission, even if another starts while it is in flight.
+    const copy = JSON.parse(JSON.stringify(st)), piece = copy.units.find(u => u.id === gun.id);
+    const mission = { team: 'blue', type: 'fireMission', groups: ['3'], x: hx, y: hy, r: 15, rounds: 3 };
+    applyCommand(copy, ctx, mission);
+    for (let i = 0; i < 600 && !copy.incoming.length; i++) step(copy, ctx);
+    const shot = copy.incoming[0];
+    assert(shot && !shot.observed && piece.mission.firstShot === shot.id && !piece.mission.landed);
+    const replaced = JSON.parse(JSON.stringify(copy));
+    applyCommand(replaced, ctx, mission);
+    for (let i = 0; i < 200 && copy.time < shot.t; i++) { step(copy, ctx); step(replaced, ctx); }
+    assert(piece.mission.landed, 'first impact registered');
+    assert(!replaced.units.find(u => u.id === gun.id).mission.landed, 'old impact ignored');
     const spread = (obs) => {   // average miss distance of 12 rounds at the red house, with or without someone watching it
       const s4 = JSON.parse(JSON.stringify(st)), G = s4.units.find(u => u.id === gun.id); G.shells = 99;
       s4.units.filter(u => u.team === 'red').forEach(u => { u.hp = 1e9; u.ammo = 0; u.grenades = 0; });
@@ -642,7 +689,8 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
       const sp = spotterFor(s4, terrain, 'blue', hx, hy); if (!!sp !== obs) return null; s4.craters = [];
       applyCommand(s4, ctx, { team: 'blue', type: 'fireMission', groups: ['3'], x: hx, y: hy, r: 15, rounds: 12 });
       for (let i = 0; i < 20 * 160; i++) step(s4, ctx);
-      const ds = s4.craters.map(c => Math.hypot(c.x - hx, c.y - hy)); return ds.reduce((a, b) => a + b, 0) / Math.max(1, ds.length); };
+      // Only later rounds get the bonus. Exclude the opening round from both samples.
+      const ds = s4.craters.slice(1).map(c => Math.hypot(c.x - hx, c.y - hy)); return ds.reduce((a, b) => a + b, 0) / Math.max(1, ds.length); };
     const isVehicleT = u => u.kind === 'tank' || u.kind === 'gun';
     let OP = null;   // an observation post 70-150 m from the house with a clear view of it
     for (let d = 70; d <= 150 && !OP; d += 20) for (let k = 0; k < 16 && !OP; k++) { const x = hx + Math.cos(k * Math.PI / 8) * d, y = hy + Math.sin(k * Math.PI / 8) * d;
@@ -652,7 +700,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
     assert(un != null && un > 20, 'without a spotter the rounds spread wide');
     if (ob != null) assert(ob < un * 0.6 && ob < 15, 'a spotter brings them in tight');
     // a crew member down: slower; all down: no fire
-    crew.slice(0, 4).forEach(c => c.alive = false); assert.equal(crewWork(st, gun), 1, 'four men left: still full speed'); crew[4].alive = false; assert.equal(crewWork(st, gun), 0.75, 'three men: three quarters speed');
+    crew.slice(0, 2).forEach(c => c.alive = false); assert.equal(crewWork(st, gun), 1, 'four men left: still full speed'); crew[2].alive = false; assert.equal(crewWork(st, gun), 0.75, 'three men: three quarters speed');
     crew.forEach(c => c.alive = false); assert.equal(crewWork(st, gun), 0, 'no crew, no fire'); crew.forEach(c => { c.alive = true; c.hp = 100; });
   }
   // moving: hitch up first, then drive; the mission is cancelled
@@ -660,10 +708,30 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const [tx, ty] = nearestVehicleSpotT(gun.x + 60, gun.y);
   applyCommand(st, ctx, { team: 'blue', type: 'squadMove', groups: ['3'], x: tx, y: ty });
   assert(!gun.mission, 'moving the gun cancels its fire mission');
-  for (let i = 0; i < 20 * 5; i++) step(st, ctx); assert(gun.deploy === 'limbering' && gun.speed === 0, 'hitching up before it moves');
+  const tow = st.units.find(t => t.id === gun.towTruck);
+  assert(tow && tow.kind === 'truck' && tow.towGun === gun.id);
+  const busy = JSON.parse(JSON.stringify(st));
+  const other = busy.units.find(t => t.kind === 'truck' && !t.towGun);
+  other.run = { phase: 'loading', t: 10 };
+  applyCommand(busy, ctx, { team: 'blue', type: 'squadMove', groups: ['4'], x: tx, y: ty });
+  assert(!busy.units.find(u => u.squad === 4 && u.kind === 'gun').order && !other.towGun, 'busy trucks cannot be reassigned');
+  applyCommand(busy, ctx, { team: 'blue', type: 'stop', groups: ['3'] });
+  step(busy, ctx);
+  assert(!busy.units.find(t => t.id === tow.id).towGun, 'stopping pickup frees the truck');
+  for (let i = 0; i < 20 * 60 && gun.deploy === 'ready'; i++) step(st, ctx);
+  assert(gun.deploy === 'limbering' && gun.speed === 0, 'hitching up before it moves');
+  for (let i = 0; i < 20 * 60 && gun.deploy !== 'towing'; i++) step(st, ctx);
+  assert(gun.deploy === 'towing' && tow.x === gun.x && crewOf(st, gun).every(c => c.mounted));
   for (let i = 0; i < 20 * 60 && (gun.order || gun.deploy !== 'ready'); i++) step(st, ctx);
-  assert(Math.hypot(gun.x - tx, gun.y - ty) < 3 && gun.deploy !== 'towing', 'drove there and is setting up again');
+  assert(Math.hypot(gun.x - tx, gun.y - ty) < 12 && gun.deploy !== 'towing', 'drove there and is setting up again');
   assert(crewOf(st, gun).some(c => !c.mounted), 'the crew got out again');
+  assert(!tow.towGun && !gun.towTruck, 'transport released');
+  applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: [String(tow.squad)], ammo: 'he', x: gun.x, y: gun.y });
+  assert(tow.run, 'same truck can make a supply run');
+  const parked = [gun.x, gun.y];
+  for (let i = 0; i < 20 * 60 && tow.run; i++) step(st, ctx);
+  assert(!tow.run && !tow.loads.length && gun.deploy === 'ready');
+  assert.deepEqual([gun.x, gun.y], parked, 'gun stays in place during delivery');
   JSON.parse(JSON.stringify(st));
   function nearestVehicleSpotT(x, y) { return nvs(terrain, x, y, 80, true) || [x, y]; }
 }
@@ -675,14 +743,14 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(st.sides.blue.base.y > st.sides.red.base.y && st.sides.blue.base.x > st.sides.red.base.x, 'the defenders\' base (Lancaster University) is south-east of the attackers\' (Morecambe)');
   console.log('sides: defender base at (%d, %d), attacker base at (%d, %d)', st.sides.blue.base.x, st.sides.blue.base.y, st.sides.red.base.x, st.sides.red.base.y);
   const trucks = st.units.filter(u => u.kind === 'truck'); assert.equal(trucks.length, 2, 'a supply truck per gun'); assert(groupOf(st, '5').kind === 'truck');
-  const [t1] = trucks, gun = st.units.find(u => u.kind === 'gun'); assert(t1.load && t1.load.n === TRUCK.pallet && t1.load.ammo === 'he', 'starts with a pallet of HE');
+  const [t1] = trucks, gun = st.units.find(u => u.kind === 'gun'); assert(t1.loads.length && t1.loads[0].n === TRUCK.pallet && t1.loads[0].ammo === 'he', 'starts with a pallet of HE');
   for (let i = 0; i < 20 * 30; i++) step(st, ctx); assert.equal(gun.deploy, 'ready');
   assert(st.crates.some(k => k.src === gun.id && k.n === 24), 'the tow truck set its own crates down by the gun'); st.crates = [];   // this part checks the supply truck's crate
   const [gx, gy] = gunSpot(gun);
   applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: ['5'], ammo: 'he', x: gx + 200, y: gy }); assert(!t1.run, 'a drop point far from any gun is refused');
   applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: ['5'], ammo: 'he', x: gx + 12, y: gy + 4 }); assert(t1.run && t1.run.phase === 'toDrop', 'loaded: straight to the guns');
   let i = 0; for (; i < 20 * 180 && !st.crates.length; i++) step(st, ctx);
-  const crate = st.crates[0]; assert(crate && crate.n === TRUCK.pallet && !t1.load, 'crate set down near the gun');
+  const crate = st.crates[0]; assert(crate && crate.n === TRUCK.pallet && !t1.loads.length, 'crate set down near the gun');
   console.log('supply: crate of %d HE set down %s m from Gun 1 after %s s', crate.n, Math.hypot(crate.x - gx, crate.y - gy).toFixed(0), (i / 20).toFixed(0));
   gun.shells = 0; let j = 0; for (; j < 20 * 240 && gun.shells < SUPPLY.standby; j++) step(st, ctx);
   console.log('gun crew carried %d shells to the gun in %s s (crate now %d)', gun.shells, (j / 20).toFixed(0), crate.n);
@@ -699,25 +767,25 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(!gun.mission && st.smoke.length - sm0 === 2 && st.smoke.every(c => (c.size || 1) > 1 || c.team), 'two smoke shells, two big clouds');
   console.log('smoke mission: %d clouds, gun has HE %d smoke %d ready', st.smoke.length - sm0, gun.shells, gun.smokeShells);
   // ambush: a truck destroyed with its load
-  const t2 = trucks[1]; assert(t2.load && t2.load.n > 0); shellImpact(st, ctx, { id: 99999, x: t2.x, y: t2.y, team: 'red', by: 'test' });
-  assert(!t2.alive && !t2.load && st.log.some(l => /shells are lost/.test(l.msg)), 'a destroyed truck loses its load'); assert(!st.units.find(u => u.vehicle === t2.id).alive, 'and its driver');
+  const t2 = trucks[1]; assert(t2.loads.length && t2.loads[0].n > 0); shellImpact(st, ctx, { id: 99999, x: t2.x, y: t2.y, team: 'red', by: 'test' });
+  assert(!t2.alive && !t2.loads.length && st.log.some(l => /rounds lost/.test(l.msg)), 'a destroyed truck loses its load'); assert(!st.units.find(u => u.vehicle === t2.id).alive, 'and its driver');
   JSON.parse(JSON.stringify(st));
 }
 // --- buying the defending force: budget, sections, mortars, anti-tank, marksmen, medics ---
 {
   const G = await import('../public/src/sim/game.js');
   const { CATALOGUE, BUDGET, cleanArmy, armyCost, DEFAULT_ARMY, groupOf, gunOfGroup, crewOf, crewWork, ART, AT, MEDIC, isVehicle } = G;
-  assert.equal(armyCost(DEFAULT_ARMY), 51); assert(armyCost(cleanArmy({ tank: 8, rifle: 8 })) <= BUDGET, 'never over budget');
+  assert.equal(armyCost(DEFAULT_ARMY), 30); assert(armyCost(cleanArmy({ tank: 8, rifle: 8 })) <= BUDGET, 'never over budget');
   assert.deepEqual(cleanArmy({ tank: 6 }), { tank: 5 }, 'five tanks is the whole budget'); assert.deepEqual(cleanArmy({ rifle: 99 }), { rifle: 8 }, 'at most 8 of each');
-  const army = { rifle: 2, rifle_cg: 1, rifle_jav: 1, rifle_mk: 1, engineer: 1, medic: 1, m252: 1, m224: 1, howitzer: 1, m120: 1, truck: 2 };
+  const army = { rifle: 2, rifle_cg: 1, rifle_jav: 1, rifle_mk: 1, engineer: 1, medic: 1, m252: 1, m224: 1, l118: 1, m120: 1, truck: 2 };
   console.log('bought: $%sM of $%sM', armyCost(army), BUDGET); assert(armyCost(army) <= BUDGET);
   const st = createGame(map, terrain, { seed: 4, army }); st.paused = false;
   const blueSq = st.squads.filter(q => q.team === 'blue'), ids = new Set(st.squads.map(q => q.id));
   assert.equal(ids.size, st.squads.length, 'group ids unique'); assert(st.squads.filter(q => q.team === 'red').every(q => q.id > 100), 'red groups 101+');
   const types = blueSq.map(q => q.type || q.kind); console.log('blue groups:', blueSq.map(q => `${q.id} ${q.name}`).join(', '));
   assert.equal(types.filter(t => t && t.startsWith('rifle')).length, 5); assert(types.includes('engineer') && types.includes('medic'));
-  assert.equal(st.units.filter(u => u.kind === 'gun').length, 4, 'howitzer, heavy mortar, two carried mortars'); assert.equal(st.units.filter(u => u.kind === 'truck').length, 2);
-  for (const q of blueSq.filter(q => q.kind === 'mortar' || q.kind === 'gun')) { const men = q.unitIds.length - (q.kind === 'gun' ? 1 : 0); assert.equal(men, 9, `${q.name}: 9 men`); }
+  assert.equal(st.units.filter(u => u.kind === 'gun').length, 4, 'l118, heavy mortar, two carried mortars'); assert.equal(st.units.filter(u => u.kind === 'truck').length, 2);
+  for (const q of blueSq.filter(q => q.kind === 'mortar' || q.kind === 'gun')) { const men = q.unitIds.length - (q.kind === 'gun' ? 1 : 0); assert.equal(men, q.kind === 'mortar' ? 9 : st.units.find(u => u.id === q.unitIds[0]).wpn === 'l118' ? 6 : 8, q.name); }
   const veh = st.units.filter(u => isVehicle(u) && !u.carried);
   for (const a of veh) for (const b of veh) if (a !== b) assert(Math.hypot(a.x - b.x, a.y - b.y) >= 11.9, 'vehicles parked apart');
   const at = st.units.filter(u => u.at); assert.deepEqual(at.map(u => u.at.kind).sort(), ['cg', 'javelin']); assert.equal(st.units.filter(u => u.weapon === 'sniper').length, 2);
@@ -784,7 +852,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
 // Two players: the attacker (red) buys a force too; the host's state reaches the other page exactly via deltas.
 {
   const { Encoder, applyDelta, prepareFull, smooth } = await import('../public/src/net/sync.js');
-  const st = createGame(map, terrain, { seed: 11, army: { rifle: 2, tank: 1 }, redArmy: { rifle: 2, rifle_jav: 1, howitzer: 1, truck: 1 } });
+  const st = createGame(map, terrain, { seed: 11, army: { rifle: 2, tank: 1 }, redArmy: { rifle: 2, rifle_jav: 1, l118: 1, truck: 1 } });
   const red = st.units.filter(u => u.team === 'red'), redSq = st.squads.filter(q => q.team === 'red');
   assert(red.length > 30 && redSq.every(q => q.id >= 201), 'attacker force bought and numbered from 201');
   assert(redSq.some(q => q.kind === 'gun') && redSq.some(q => q.kind === 'truck'), 'attacker guns and trucks');
@@ -806,7 +874,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const G = await import('../public/src/sim/game.js');
   const pts = G.deployPoints(map, terrain); assert(pts[0] && pts[0].id === 'base', 'the defenders\' base is a start point');
   const st = createGame(map, terrain, { seed: 4, army: { base: { rifle: 3, truck: 1 } } }); st.paused = false;
-  const blue = st.units.filter(u => u.team === 'blue'); assert(blue.length === 27 + 2, 'bought force deployed');
+  const blue = st.units.filter(u => u.team === 'blue'); assert(blue.length === 27 + 3, 'bought force deployed');
   assert(blue.every(u => Math.hypot(u.x - pts[0].x, u.y - pts[0].y) < 400), 'everyone starts at the base');
   assert.deepEqual(G.cleanDeploy({ base: { rifle: 6 }, x: { rifle: 6 } }, ['base']).base.rifle, 8, 'at most MAX_EACH in all; unknown points go to the base');
   const tr = st.units.find(u => u.kind === 'truck'), tk = String(tr.squad), run = s => { for (let i = 0; i < s * 20; i++) step(st, ctx); };
@@ -815,7 +883,50 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   applyCommand(st, ctx, { team: 'red', type: 'unload', groups: [tk] }); assert.equal(G.ridersOf(st, tr).length, G.TRUCK.seats, 'only the owner can unload');
   applyCommand(st, ctx, { team: 'blue', type: 'unload', groups: [tk] });
   assert.equal(G.ridersOf(st, tr).length, 0, 'all out'); assert(st.units.filter(u => u.squad === 1).every(u => !u.mounted && Math.hypot(u.x - tr.x, u.y - tr.y) < 20), 'they get out behind the truck');
+  const cab = st.units.filter(u => u.vehicle === tr.id);
+  assert(cab.length === 2 && cab.every(u => u.mounted) && cab.some(u => u.driver) && cab.some(u => u.cab));
+  const command = (type, extra = {}) => applyCommand(st, ctx, { team: 'blue', type, groups: [tk], ...extra });
+  const origin = [tr.x, tr.y];
+  command('resupply', { ammo: 'wire' });
+  assert(tr.run?.refill);
+  run(120);
+  assert(!tr.run && tr.loads.length === 3 && tr.loads.every(l => l.ammo === 'wire'));
+  assert(Math.hypot(tr.x - origin[0], tr.y - origin[1]) < 8, 'returns to start with cargo');
+  command('dropCrate');
+  assert.equal(st.crates.length, 1);
+  assert.equal(G.rearSeats(tr), 6);
+  command('board', { groups: ['1'], truck: tr.id });
+  assert(!st.units.some(u => u.board === tr.id), 'nine people cannot fit beside two crates');
+  command('board', { groups: ['1A', '1B'], truck: tr.id });
+  run(40);
+  assert.equal(G.ridersOf(st, tr).length, 5, 'one fire team fits but cannot overbook the other seats');
+  command('resupply');
+  assert(!tr.run, 'passengers leave no space for another crate');
+  command('unload');
+  command('resupply', { ammo: 'smoke', cal: 'm252' });
+  run(120);
+  assert.deepEqual(tr.loads.map(l => l.ammo), ['wire', 'wire', 'smoke']);
+  assert.equal(tr.loads[2].cal, 'm252');
+  command('dropCrate');
+  command('resupply');
+  command('stop');
+  run(2);
+  assert(!tr.run && !tr.order && tr.loads.length === 2, 'stop cancels the supply trip');
   console.log(`start points: ${pts.map(p => p.name).join(', ')}; truck carried ${G.TRUCK.seats} men`);
+}
+
+// Exactly six passengers alongside two crates. Neither cab seat counts against the bed.
+{
+  const { ridersOf } = await import('../public/src/sim/game.js');
+  const mixed = createGame(map, terrain, { army: { base: { medic: 2, truck: 1 } } });
+  const truck = mixed.units.find(u => u.kind === 'truck');
+  const teams = mixed.squads.filter(q => q.type === 'medic').map(q => String(q.id));
+  truck.loads = [{ ammo: 'wire', n: 300 }, { ammo: 'he', cal: 'l118', n: 24 }];
+  applyCommand(mixed, ctx, { team: 'blue', type: 'board', groups: teams, truck: truck.id });
+  for (let i = 0; i < 1200 && ridersOf(mixed, truck).length < 6; i++) step(mixed, ctx);
+  assert.equal(ridersOf(mixed, truck).length, 6);
+  assert.equal(truck.loads.length, 2);
+  assert.equal(mixed.units.filter(u => u.mounted && u.vehicle === truck.id).length, 2);
 }
 
 // Truck resupply for combat engineers, barbed wire and anti-tank mines (Dec 14).
@@ -874,8 +985,16 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   // a tank driving through the wire flattens a gap in it
   const bt = st.units.find(u => u.kind === 'tank' && u.team === 'blue'), n0 = st.wire.length, wd = Math.atan2(line[2][1] - line[0][1], line[2][0] - line[0][0]) + Math.PI / 2;
   bt.x = line[1][0] - Math.cos(wd) * 15; bt.y = line[1][1] - Math.sin(wd) * 15; bt.layer = 0; bt.facing = wd;
-  applyCommand(st, ctx, { team: 'blue', type: 'squadMove', groups: [String(bt.squad)], x: line[1][0] + Math.cos(wd) * 15, y: line[1][1] + Math.sin(wd) * 15 }); run(60, () => !bt.order);
-  assert(!G.inWire(st, ...line[1]) && st.wire.length >= n0, 'tank crushed a gap in the wire');
+  applyCommand(st, ctx, { team: 'blue', type: 'squadMove', groups: [String(bt.squad)], x: line[1][0] + Math.cos(wd) * 15, y: line[1][1] + Math.sin(wd) * 15 });
+  // Check the actual intersection. The route may bend between the start and destination.
+  let crossing = null;
+  run(60, () => {
+    const distance = (bt.x - line[1][0]) * Math.cos(wd) + (bt.y - line[1][1]) * Math.sin(wd);
+    if (distance >= 0 && !crossing) crossing = [bt.x, bt.y];
+    return !bt.order;
+  });
+  assert(crossing && Math.hypot(crossing[0] - line[1][0], crossing[1] - line[1][1]) < 5);
+  assert(!G.inWire(st, ...crossing) && st.wire.length >= n0, 'tank crushed a gap at its crossing');
   JSON.parse(JSON.stringify(st));
 }
 // The defender's start (Dec 14): only the supply base; rally posts on roads; troops bought there arrive in a column on the road.
