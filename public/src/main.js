@@ -133,7 +133,7 @@ async function start() {
   try { map = await mapP; } catch (e) { $('loading').textContent = 'Could not load map: ' + e.message; return; }
   console.log('Map loaded', summariseMap(map), map.warnings || '');
   if (map.warnings && map.warnings.length) $('attribution').insertAdjacentHTML('beforeend', ' · <b>Note:</b> ' + map.warnings.join('; '));
-  if (!map.boundary || !map.boundary.length) $('attribution').insertAdjacentHTML('beforeend', ' · <b>Note:</b> the River Lune / M6 were not found, so the map is the plain rectangle');
+  if ((!map.boundary || !map.boundary.length) && !(map.chains && map.chains.a683)) $('attribution').insertAdjacentHTML('beforeend', ' · <b>Note:</b> the River Lune / M6 were not found, so the map is the plain rectangle');
   $('loading').textContent = 'Loading elevation data…';
   map.dem = await loadDemInBrowser(map);       // null = flat ground (offline / blocked)
   console.log(map.dem ? `Elevation ${map.dem.min.toFixed(0)}-${map.dem.max.toFixed(0)} m` : 'No elevation data');

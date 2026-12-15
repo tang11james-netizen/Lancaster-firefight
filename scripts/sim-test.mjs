@@ -183,15 +183,16 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(g.buildings.some(b => b.name === 'Near bank'), 'a house on the near bank is kept');
   assert(g.farGrid && g.farGrid.runs.reduce((a, b) => a + b, 0) === g.farGrid.w * g.farGrid.h, 'far grid covers the map');
   const m6r = m6roads[0]; assert.equal(ct.type[ct.at(m6r.line[0][0], c.bounds.minY + 3)], 1, 'M6 is road all the way');
-  // Since Dec 14: with the A683 in the data it is the north line, the M6 is no longer an edge (land beyond it is generated)
+  // Since Dec 15: the A683 is no longer an edge either: north of it is generated in full detail (Morecambe, Slyne, Halton)
   const n = osmToGameMap(makeFixture({ boundary: true, a683: true }), FIXTURE_BBOX);
-  console.log('with the A683:', n.boundary.map(b => b.name).join(', '), n.buildings.length, 'buildings;', n.roads.filter(r => r.far).length, 'plain roads north of it');
-  assert.deepEqual(n.boundary.map(b => b.name), ['a683'], 'the A683 is the only boundary');
+  console.log('with the A683:', n.boundary.length, 'boundaries,', n.buildings.length, 'buildings;', n.roads.filter(r => r.far).length, 'plain roads');
+  assert.equal(n.boundary.length, 0, 'no edge boundary: the whole rectangle is generated');
+  assert(n.chains && n.chains.a683 && n.chains.a683.length > 2, 'the A683 line is still found');
   assert(n.buildings.some(b => b.name === 'Beyond the M6'), 'buildings beyond the M6 are generated');
   assert(n.buildings.some(b => b.name === 'Between river and A683'), 'across the river, south of the A683: generated');
-  assert(!n.buildings.some(b => b.name === 'North of the A683'), 'north of the A683: no buildings');
-  assert(n.roads.some(r => r.far) && n.roads.filter(r => r.far).every(r => r.line.some(([, y]) => y < n.chains.a683[0][1] + 60)), 'north of the A683: roads only, plain');
-  assert(n.bankGrid && n.farGrid, 'far grid (north of the A683) and the Lune north bank grid');
+  assert(n.buildings.some(b => b.name === 'North of the A683' && !b.far), 'north of the A683: buildings in full detail');
+  assert(!n.roads.some(r => r.far) && !n.buildings.some(b => b.far), 'nothing is plain any more');
+  assert(n.bankGrid && !n.farGrid, 'the Lune north bank grid is kept; no far (plain) grid');
   const nt = buildTerrain(n); assert.notEqual(nt.type[nt.at(n.bounds.maxX - 5, n.bounds.minY + 40)], 7, 'nothing is void any more');
 }
 
