@@ -4,7 +4,7 @@
 // Lancaster: the River Lune on the north and west, the M6 on the east, just past Lancaster
 // University (Bailrigg) on the south. This rectangle is generous; osmToGameMap() then trims it to
 // the real river and M6 lines found in the data (see clipPolygons). Edit here to change the area.
-export const LANCASTER_BBOX = { south: 54.0075, west: -2.8600, north: 54.0850, east: -2.7050 }; // south edge: through the north of Lancaster University
+export const LANCASTER_BBOX = { south: 53.9985, west: -2.8600, north: 54.0850, east: -2.7050 }; // south edge: 1 km south of the north of Lancaster University (Dec 15; was 54.0075)
 export const REFERENCE_POINT = { lat: 54.0496, lon: -2.8024 }; // Lancaster Castle: which side of the river / M6 to keep
 
 export const STOREY_HEIGHT = 3; // metres per storey
@@ -16,7 +16,7 @@ export const FAR_BAND = 1500;
 // map runs the full height again, up to 54.085 N (past the A683 everywhere; north of the A683 is plain, roads only).
 // Grid numbers keep the full rectangle's south-west corner as their origin, so a place keeps the same grid reference.
 // Set to null to generate everything.
-export const CROP = { west: 500, north: Infinity, east: 7000 };   // metres from the full rectangle's west edge / south edge (Dec 14: 7 km east of grid 0 is enough)
+export const CROP = { west: 500, north: Infinity, east: 6000 };   // metres from the full rectangle's west edge / south edge (Dec 15: 6 km east of grid 0 is enough)
 
 const TILE = (b, nx, ny) => { const out = []; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) out.push({ south: b.south + (b.north - b.south) * j / ny, north: b.south + (b.north - b.south) * (j + 1) / ny, west: b.west + (b.east - b.west) * i / nx, east: b.west + (b.east - b.west) * (i + 1) / nx }); return out; };
 const BB = b => `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;

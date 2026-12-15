@@ -10,7 +10,7 @@ const COLOURS = {
   ground: '#aebf8d', water: '#8fb5d6', roadEdge: '#8f8a7c', hedge: '#3f7a2c', tree: 'rgba(46,107,46,.75)', treeEdge: '#24521f',
   blue: '#2a5cb8', red: '#c0392b', offmap: '#56605c', farSide: '#cdcabf', garden: '#9dbd78', fence: '#86623d',
   window: '#a9cfe6', door: '#5a3a22', roller: '#7c8287',
-  road: { motorway: '#7e8aa6', trunk: '#5e8a50', primary: '#d9b66a', secondary: '#dcc58b', default: '#a8a8a2', footway: '#cfc9b8' },
+  road: { motorway: '#7e8aa6', trunk: '#d0995a', primary: '#d9b66a', secondary: '#dcc58b', default: '#a8a8a2', footway: '#cfc9b8' },
 };
 // Land-use fills. Towns are paved (concrete), industry is darker, green only where OSM says green.
 export const AREA_STYLE = {
