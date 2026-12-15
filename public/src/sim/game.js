@@ -4,7 +4,7 @@
 import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, ATTACKER_BASE } from './invasion.js';
 import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
 import { luneCrossings } from './bridges.js';
-import { T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable } from './terrain.js';
+import { T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable, roadCentre } from './terrain.js';
 
 export const TICK = 1 / 20;          // fixed simulation step (s)
 const SPEED = 1.7;                   // walking speed on open ground (m/s)
@@ -39,7 +39,7 @@ const TANK_PACE = { sneak: 0.45, normal: 1, hurry: 1.3 };
 export const isTank = u => u && u.kind === 'tank';
 // Towed sections borrow an idle supply truck only for movement.
 export const GUN = { name: 'L118 105 mm Light Gun', tow: 'M1083 MTV', len: 7, wid: 2.5, gunLen: 6.1, gunWid: 2.0, eye: 2,
-  hullTurn: 0.9, accel: 2.5, brake: 5, emplace: 20, limber: 10, lay: 6, traverse: 0.35, every: 7.5, minRange: 200, maxRange: 11500,
+  hullTurn: 0.9, accel: 2.5, brake: 5, emplace: 20, limber: 10, lay: 6, traverse: 0.35, every: 7.5, slowest: 10, minRange: 200, maxRange: 11500,
   shells: 36, minR: 10, maxR: 100, rounds: [3, 6, 12], crew: 6, need: 4, spot: 600 };
 export const GUN_CREW = [{ role: 'Section Chief', rank: 'SSgt' }, { role: 'Gunner', rank: 'Sgt' }, { role: 'Assistant Gunner', rank: 'Cpl' }, { role: 'Ammunition Team Chief', rank: 'Spc' },
   { role: 'Cannoneer', rank: 'Spc' }, { role: 'Cannoneer', rank: 'Pfc' }];
@@ -219,7 +219,7 @@ export const CATALOGUE = [
   { id: 'rifle_jav', section: 'Rifle section', name: 'Rifle squad, Bravo = Javelin anti-tank team', cost: 6, men: 9, desc: 'Bravo: team leader, Javelin gunner (3 missiles, 2.5 km, kills a tank), assistant gunner, M249.' },
   { id: 'rifle_mk', section: 'Rifle section', name: 'Rifle squad, Bravo = marksman team', cost: 4.5, men: 9, desc: 'Bravo: team leader, two snipers with M2010 rifles (very accurate, see 450 m), spotter with an M110A1.' },
   { id: 'engineer', section: 'Combat engineer section', name: 'Combat engineer squad', cost: 5, men: 9, desc: 'Lays barbed wire and anti-tank mines along a line you draw, from crates a supply truck brings (they must be within 30 m of the crate). Coming next: bridges, tank traps, demolition, anti-personnel mines.' },
-  { id: 'l118', section: 'Artillery section', name: 'L118 105 mm Light Gun', cost: 1.5, men: 6, desc: 'British Army field gun with six crew, up to 8 rounds per minute. Moving calls an idle logistics truck. A soldier watching the target improves accuracy after the first impact.' },
+  { id: 'l118', section: 'Artillery section', name: 'L118 105 mm Light Gun', cost: 1.5, men: 6, desc: 'British Army field gun with six crew, 6–8 rounds per minute. Moving calls an idle logistics truck. A soldier watching the target improves accuracy after the first impact.' },
   { id: 'm120', section: 'Artillery section', name: 'M120 120 mm heavy mortar', cost: 8, men: 8, desc: 'Eight crew. Moving calls an idle logistics truck. 200 m - 7.2 km, 1 round / 8 s.' },
   { id: 'm252', section: 'Artillery section', name: 'M252 81 mm medium mortar', cost: 5, men: 9, desc: 'Carried on foot by 9 men (incl. forward observer). 80 m - 5.9 km, 1 round / 4 s.' },
   { id: 'm224', section: 'Artillery section', name: 'M224 60 mm light mortar', cost: 3, men: 9, desc: 'Carried on foot by 9 men (incl. forward observer). 70 m - 3.5 km, 1 round / 3 s, small blast.' },
@@ -927,10 +927,24 @@ function unloadTruck(state, ctx, groups) {
   }
 }
 
+// A move can end on a road deck. Spawn and supply searches still need ground.
+export function driveDestination(terrain, x, y) {
+  const i = terrain.at(x, y);
+  if (i >= 0) {
+    const deck = terrain.deckVeh[terrain.deckId[i]] ? 1 : 0;
+    if (deck || terrain.carRoad[i]) {
+      const c = roadCentre(terrain, x, y, deck, true);
+      const j = c ? terrain.at(...c) : -1;
+      if (j >= 0 && (deck ? terrain.deckVeh[terrain.deckId[j]] : terrain.carRoad[j])) return c;
+      return [x, y];
+    }
+  }
+  return nearestVehicleSpot(terrain, x, y, 40);
+}
 // A tank drives to the nearest spot it can reach by (x, y): roads where it can (fast), never into buildings, water or woods.
 function orderTank(state, ctx, key, g, u, x, y, facing, via = []) {
   if (u.immobile) { state.log.push({ t: state.time, msg: `${u.name} can't move: its tracks were blown off` }); return false; }
-  const spot = nearestVehicleSpot(ctx.terrain, x, y, 40); if (!spot) return false;
+  const spot = driveDestination(ctx.terrain, x, y); if (!spot) return false;
   const legs = [], pts = [...via, spot]; let ax = u.x, ay = u.y, layer = u.layer || 0;
   for (const [px, py] of pts) { const leg = findPath(ctx.terrain, ax, ay, px, py, [], { vehicle: true, startLayer: layer }); if (!leg) return false;
     legs.push(...leg); ax = px; ay = py; layer = leg.length ? leg[leg.length - 1][2] || 0 : layer; }
@@ -957,7 +971,7 @@ function tankMove(state, ctx, u, dt) {
     // keep left (UK), unless the other one is already on this one's left: then away from it, to the right
     // (if the other one has already pulled over for this one, the same way as it, so they pass on opposite sides)
     const across = (v.x - u.x) * Math.sin(u.facing) - (v.y - u.y) * Math.cos(u.facing), dir = v.passing === u.id && v.pass ? Math.sign(v.pass) : across > 0.5 ? -1 : 1;
-    u.pass = dir * passRoom(terrain, u, dir); } }
+    u.pass = dir; } }
   // Follow the centre line independently of the passing offset. Moving only the next
   // waypoint barely separates vehicles when a straight road is hundreds of metres long.
   u.x -= u.offsetX || 0; u.y -= u.offsetY || 0;
@@ -971,19 +985,25 @@ function tankMove(state, ctx, u, dt) {
   u.offsetX = Math.sin(heading) * u.side;
   u.offsetY = -Math.cos(heading) * u.side;
   if (u.side) {
-    const i = terrain.at(u.x + u.offsetX, u.y + u.offsetY);
-    if (u.layer ? i < 0 || terrain.deckId[i] < 0 : !vehPassable(terrain, i)) u.side = u.offsetX = u.offsetY = 0;
+    if (!inLane(terrain, u.x + u.offsetX, u.y + u.offsetY, u.layer)) u.side = u.offsetX = u.offsetY = 0;
   }
   u.x += u.offsetX; u.y += u.offsetY;
 
   function advanceVehicle() {
     if (d < 0.2) { u.x = px; u.y = py; u.layer = pl || 0; u.path.shift(); return; }
-    const want = Math.atan2(dy, dx), left = turnTo(want, V.hullTurn);
+    // Look a few metres through a bend without cutting across the inside of it.
+    let steer = heading;
+    if (u.path.length > 1 && d < 6) {
+      const [qx, qy] = u.path[1];
+      const turn = wrapA(Math.atan2(qy - py, qx - px) - heading);
+      if (Math.abs(turn) < 1.8) steer += turn * (6 - d) / 12;
+    }
+    const left = turnTo(steer, V.hullTurn);
     let vmax = (u.layer ? VEH_SPEED.car : vehSpeedAt(terrain, terrain.at(u.x, u.y)) || 2) * PACE[o.mode || 'normal'];
     const sl = u.layer ? 0 : slopeAt(terrain, u, dx, dy, d); if (sl > 0) vmax /= 1 + 2 * sl;
     if (left > 0.6) vmax = Math.min(vmax, 0.8); else if (left > 0.2) vmax *= 0.4;          // pivoting / steering hard
     if (u.pass) vmax = Math.min(vmax, 6);                                                   // slows down to pass oncoming traffic
-    if (u.path.length > 1) { const [qx, qy] = u.path[1], turn = angDiff(Math.atan2(qy - py, qx - px), want);    // brake for the next corner
+    if (u.path.length > 1) { const [qx, qy] = u.path[1], turn = angDiff(Math.atan2(qy - py, qx - px), heading);    // brake for the next corner
       if (turn > 0.4) vmax = Math.min(vmax, Math.max(3, Math.sqrt(2 * V.brake * d) + 3 - turn * 2)); }
     else vmax = Math.min(vmax, Math.max(1, Math.sqrt(2 * V.brake * d)));                 // stop gently at the end
     u.speed = (u.speed || 0) + Math.max(-V.brake * dt, Math.min(V.accel * dt, vmax - (u.speed || 0)));
@@ -1008,11 +1028,16 @@ function oncoming(state, ctx, u) {
   }
   return null;
 }
-// How far the vehicle can pull over (dir 1: to its left, -1: right): about to the kerb, onto the verge if it must.
+// Passing stays on the same road surface, including where a street runs under a deck.
+function inLane(terrain, x, y, layer) {
+  const i = terrain.at(x, y);
+  return i >= 0 && (layer ? terrain.deckVeh[terrain.deckId[i]] : vehPassable(terrain, i)) &&
+    roadCentre(terrain, x, y, layer, true, -0.4);
+}
 function passRoom(terrain, u, dir = 1, heading = u.facing) {
   const lx = Math.sin(heading) * dir, ly = -Math.cos(heading) * dir;
-  for (const off of [2.2, 1.8, 1.4, 1]) { const ok = k => { const i = terrain.at(u.x + lx * k, u.y + ly * k); return i >= 0 && (u.layer ? terrain.deckId[i] >= 0 : vehPassable(terrain, i)); };
-    if (ok(off) && ok(off + 1.2)) return off; }   // onto the verge or the pavement if it has to
+  const ok = k => inLane(terrain, u.x + lx * k, u.y + ly * k, u.layer);
+  for (const off of [2.2, 1.8, 1.4, 1]) if (ok(off)) return off;
   return 0;
 }
 
@@ -1665,10 +1690,12 @@ function gunFire(state, ctx, u, dt) {
   const dA = wrapA(goal - u.turret);
   if (Math.abs(dA) > 0.01) { u.turret = wrapA(u.turret + Math.sign(dA) * Math.min(Math.abs(dA), A.traverse * work * dt)); m.laid = false; return; }   // swinging the trail round
   if (!m.laid) { m.laid = true; m.cd = Math.max(m.cd || 0, A.lay); }
-  m.cd -= dt * work;   // fewer men (or men pinned down) work the gun more slowly
+  // Preserve the setup delay. Once firing, the L118 uses a bounded game timer.
+  const field = u.wpn === 'l118';
+  m.cd -= dt * (field && m.left < m.rounds ? 1 : work);
   if (u.wpn === 'l118') {
     // Keep the cooldown across cancelled and replacement missions.
-    if (u.lastShot != null) m.cd = Math.max(m.cd, u.lastShot + A.every - state.time);
+    if (u.nextRound != null) m.cd = Math.max(m.cd, u.nextRound - state.time);
     if (m.cd <= 2 && !m.loaded) { m.loaded = true; crewCue(state, u, 'load'); }
     if (m.cd <= 0.9 && !m.called) { m.called = true; crewCue(state, u, 'fire'); }
   }
@@ -1691,7 +1718,11 @@ function gunFire(state, ctx, u, dt) {
   }
   const mx = gx + Math.cos(u.turret) * (u.carried ? 0.6 : GUN.gunLen * 0.6), my = gy + Math.sin(u.turret) * (u.carried ? 0.6 : GUN.gunLen * 0.6);
   if (smokeM) u.smokeShells--; else u.shells--; m.left--;
-  m.cd = u.wpn === 'l118' ? A.every : A.every * (0.9 + rng(state) * 0.2);
+  if (field) {
+    const ticks = Math.round((GUN.slowest - A.every) / TICK);
+    m.cd = A.every + Math.round(ticks * (1 - work * rng(state))) * TICK;
+    u.nextRound = state.time + m.cd;
+  } else m.cd = A.every * (0.9 + rng(state) * 0.2);
   m.loaded = m.called = false;
   u.lastShot = state.time;
   state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'artillery', mortar: !!(u.carried || u.wpn === 'm120'), scale: u.carried ? 0.5 : 1, ax: mx, ay: my, bx: mx, by: my, dir: u.turret, team: u.team, snd: u.carried ? 'launcher' : 'cannon', ttl: 0.6 });

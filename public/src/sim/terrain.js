@@ -128,7 +128,7 @@ export function buildTerrain(map) {
   // Road centre lines, bucketed, so paths can run straight down the middle of a road instead of weaving across it.
   const roadSegs = [], roadGrid = new Map(), RB = 16;
   for (const r of map.roads) { if (r.area || !r.line || r.line.length < 2 || r.kind === 'steps') continue;
-    const car = !r.foot && r.width >= 4, hw = Math.max(1.2, r.width / 2), deck = r.bridge ? 1 : 0;
+    const car = r.bridge ? vr.road(r) : !r.foot, hw = Math.max(1.2, r.width / 2), deck = r.bridge ? 1 : 0;
     for (let k = 1; k < r.line.length; k++) { const [ax, ay] = r.line[k - 1], [bx, by] = r.line[k], id = roadSegs.length;
       roadSegs.push({ ax, ay, bx, by, hw, car, deck });
       const x0 = Math.floor((Math.min(ax, bx) - hw - 2) / RB), x1 = Math.floor((Math.max(ax, bx) + hw + 2) / RB), y0 = Math.floor((Math.min(ay, by) - hw - 2) / RB), y1 = Math.floor((Math.max(ay, by) + hw + 2) / RB);
@@ -222,9 +222,12 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   stamp[start] = run; G[start] = 0; came[start] = -1; closed[start] = 0; push(hFn(cellOf(start)), start);
   // Standing on a bridge end: step on (or off) right where you are. Without this the walker had to pick the
   // next ramp cell, and with two equal choices he could swap between them on every re-plan and never get on.
+  // A small transition cost breaks ties that otherwise bounce traffic between
+  // a short deck and the road underneath as their ramp areas overlap.
+  const changeLayer = 0.75;
   if (D && ramp[sc] && deckId[sc] >= 0 && deckOK(deckId[sc])) {
-    if (start === sc) relax(start, sc, N + deckId[sc], 0.01);
-    else if (cost(sc) !== Infinity) relax(start, sc, sc, 0.01);
+    if (start === sc) relax(start, sc, N + deckId[sc], changeLayer);
+    else if (cost(sc) !== Infinity) relax(start, sc, sc, changeLayer);
   }
   let iter = 0;
   while (heap.length && iter++ < 1500000) {
@@ -238,16 +241,18 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
       const ni = ny * w + nx, dist = dx && dy ? 1.414 : 1;
       if (up) {
         if (onDeck(ni)) { const nst = N + deckId[ni]; if (!closed[nst] || stamp[nst] !== run) relax(cur, ni, nst, dist); }     // along the deck
-        if (ramp[cc]) { const c = cost(ni); if (c !== Infinity && doorOK(cc, ni)) relax(cur, ni, ni, c * dist); }               // step off at the end
+        if (ramp[cc]) { const c = cost(ni); if (c !== Infinity && doorOK(cc, ni)) relax(cur, ni, ni, c * dist + changeLayer); } // step off at the end
         continue;
       }
-      if (onDeck(ni) && ramp[ni]) { const nst = N + deckId[ni]; relax(cur, ni, nst, dist); }                                     // step onto a bridge at its end
+      if (onDeck(ni) && ramp[ni]) { const nst = N + deckId[ni]; relax(cur, ni, nst, dist + changeLayer); } // step onto a bridge at its end
       const c = cost(ni); if (c === Infinity || (stamp[ni] === run && closed[ni])) continue;
       if (dx && dy && (cost(cy * w + nx) === Infinity || cost(ny * w + cx) === Infinity)) continue; // no corner cutting
       if (!doorOK(cc, ni)) continue;
       const slope = (terrain.ground[ni] - terrain.ground[cc]) / (dist * CELL);   // rise over run
       if (slope > 1.0 || slope < -1.4) continue;                                  // cliffs: impassable
-      relax(cur, ni, ni, c * dist * (1 + (slope > 0 ? 5 * slope : 1.0 * slope * 0.3)));
+      // Discourage leaving a paved route just to save a few cells around a bend.
+      const leaveRoad = veh && carRoad[cc] && !carRoad[ni] ? 8 : 0;
+      relax(cur, ni, ni, leaveRoad + c * dist * (1 + (slope > 0 ? 5 * slope : 1.0 * slope * 0.3)));
     }
   }
   if (stamp[goal] !== run || (came[goal] < 0 && goal !== start)) return null;
@@ -261,7 +266,10 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
     // On a bridge deck every cell is kept: a straight line between far-apart deck cells can leave a narrow,
     // diagonal deck and put the walker over the water.
     const d = n == null ? null : (n >= N) || (st >= N) ? 'L' + k : cellOf(n) - cellOf(st);
-    if (d !== pd || n == null) { const c = cellOf(st); pts.push([...terrain.cellCentre(c % w, (c / w) | 0), st >= N ? 1 : 0]); }
+    // Retain the road entrance and exit even when the grid heading is unchanged.
+    const edge = veh && st < N && ((n < N && carRoad[st] !== carRoad[n]) ||
+      (k && states[k - 1] < N && carRoad[st] !== carRoad[states[k - 1]]));
+    if (edge || d !== pd || n == null) { const c = cellOf(st); pts.push([...terrain.cellCentre(c % w, (c / w) | 0), st >= N ? 1 : 0]); }
     pd = d;
   }
   if (pts.length) pts[pts.length - 1] = [tx, ty, goalLayer]; else pts.push([tx, ty, goalLayer]);
@@ -270,14 +278,14 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
 
 // The nearest point on a road's centre line to (x, y), if (x, y) is on that road: same layer (a bridge deck or the
 // ground), and for a vehicle only roads it can drive on. Null when not on a road.
-export function roadCentre(terrain, x, y, layer = 0, vehicle = false) {
+export function roadCentre(terrain, x, y, layer = 0, vehicle = false, margin = 1) {
   const R = terrain.roadIndex; if (!R) return null;
   const l = R.grid.get(Math.floor(x / R.B) + ',' + Math.floor(y / R.B)); if (!l) return null;
   let best = null, bd = Infinity;
   for (const id of l) { const g = R.segs[id]; if (g.deck !== (layer ? 1 : 0) || (vehicle && !g.car)) continue;
     const dx = g.bx - g.ax, dy = g.by - g.ay, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - g.ax) * dx + (y - g.ay) * dy) / L2));
     const qx = g.ax + dx * t, qy = g.ay + dy * t, d = Math.hypot(x - qx, y - qy);
-    if (d <= g.hw + 1 && d < bd) { bd = d; best = [qx, qy]; } }
+    if (d <= g.hw + margin && d < bd) { bd = d; best = [qx, qy]; } }
   return best;
 }
 // Can a walker (or a vehicle) go in a straight line from a to b on this layer? Every cell on the way must be as easy
@@ -290,8 +298,11 @@ function straightOK(terrain, ax, ay, bx, by, layer, veh, allow) {
   const cst = i => veh ? (vehSpeedAt(terrain, i) ? VEH_SPEED.car / vehSpeedAt(terrain, i) : Infinity) : type[i] === T.BUILDING ? 1.3 : COST[type[i]];
   const cap = Math.max(cst(ia), cst(ib)), inB = i => type[i] === T.BUILDING ? building[i] : -1, b0 = inB(ia);
   if (!Number.isFinite(cap) || (b0 >= 0 && !allow.has(b0))) return false;
+  const roadLeg = veh && terrain.carRoad[ia] && terrain.carRoad[ib];
   let prev = ia;
   for (let s = 1; s <= n; s++) { const i = terrain.at(ax + (bx - ax) * s / n, ay + (by - ay) * s / n); if (i < 0) return false;
+    if (roadLeg && !terrain.carRoad[i]) return false;
+    if (roadLeg && !roadCentre(terrain, ax + (bx - ax) * s / n, ay + (by - ay) * s / n, 0, true, 0)) return false;
     if (!Number.isFinite(cst(i)) || inB(i) !== b0) return false;
     if (cst(i) > cap) { const t = type[i];   // the grid is coarse (4 m): a point on the road itself counts as road
       if (t === T.BUILDING || t === T.WATER || t === T.VOID || !roadCentre(terrain, ax + (bx - ax) * s / n, ay + (by - ay) * s / n, 0, veh)) return false; }
@@ -305,8 +316,10 @@ function alongRoads(terrain, pts, veh, allow, sx, sy, sl) {
   if (!terrain.roadIndex || !pts.length) return pts;
   const out = pts.map(p => p.slice()), last = out.length - 1;
   const orig = pts.map(p => p.slice()), moved = [];
-  for (let k = 0; k < last; k++) { const [x, y, l] = out[k], i = terrain.at(x, y); if (i < 0 || l) continue;   // a bridge deck keeps every cell (see findPath)
-    if ((veh ? !terrain.carRoad[i] : terrain.type[i] !== T.ROAD)) continue;
+  for (let k = 0; k < last; k++) { const [x, y, l] = out[k], i = terrain.at(x, y); if (i < 0) continue;
+    // Keep layer transitions at their original ramp cells.
+    if ((k ? pts[k - 1][2] : sl) !== l || pts[k + 1][2] !== l) continue;
+    if (!l && (veh ? !terrain.carRoad[i] : terrain.type[i] !== T.ROAD)) continue;
     const c = roadCentre(terrain, x, y, l, veh); if (c) { out[k][0] = c[0]; out[k][1] = c[1]; moved.push(k); } }
   for (const k of moved) { const l = out[k][2], prev = k ? out[k - 1] : [sx, sy, sl || 0], next = out[k + 1];   // a turn that can't be reached straight from its neighbours goes back
     if ((prev && prev[2] === l && !straightOK(terrain, prev[0], prev[1], out[k][0], out[k][1], l, veh, allow)) || (next[2] === l && !straightOK(terrain, out[k][0], out[k][1], next[0], next[1], l, veh, allow))) out[k] = orig[k]; }
@@ -314,10 +327,45 @@ function alongRoads(terrain, pts, veh, allow, sx, sy, sl) {
   const keep = []; let ax = sx, ay = sy, al = sl ? 1 : 0, i = 0;
   while (i <= last) {
     let j = i;
-    if (!al) for (let k = i; k <= Math.min(last, i + 20); k++) { if ((out[k][2] || 0) !== al) break; if (straightOK(terrain, ax, ay, out[k][0], out[k][1], al, veh, allow)) j = k; }
+    const paved = veh && !al && terrain.carRoad[terrain.at(ax, ay)];
+    for (let k = i; k <= Math.min(last, i + 20); k++) {
+      const [x, y, l] = out[k];
+      if ((l || 0) !== al) break;
+      // Never pull a long diagonal from grass across a bend to a road or vice versa.
+      if (veh && !al && terrain.carRoad[terrain.at(x, y)] !== paved) break;
+      if (straightOK(terrain, ax, ay, x, y, al, veh, allow)) j = k;
+    }
     keep.push(out[j]); [ax, ay, al] = [out[j][0], out[j][1], out[j][2] || 0]; i = j + 1;
   }
-  return keep;
+  return veh ? roundRoadTurns(terrain, keep, sx, sy, sl) : keep;
+}
+
+// Short, sampled curves on the same carriageway only. Retain the original corner
+// if the curve touches a verge, an underpass wall or a change of layer.
+function roundRoadTurns(terrain, pts, sx, sy, sl) {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = i ? pts[i - 1] : [sx, sy, sl], b = pts[i], c = pts[i + 1];
+    const [x, y, layer] = b;
+    if (!c || a[2] !== layer || c[2] !== layer) { out.push(b); continue; }
+    const lane = (x, y) => {
+      const j = terrain.at(x, y);
+      return j >= 0 && (layer ? terrain.deckVeh[terrain.deckId[j]] : terrain.carRoad[j]);
+    };
+    const da = Math.hypot(a[0] - x, a[1] - y), dc = Math.hypot(c[0] - x, c[1] - y);
+    const r = Math.min(6, da * .4, dc * .4);
+    if (r < 1 || !lane(x, y)) { out.push(b); continue; }
+    const curve = [];
+    for (let k = 0; k <= 6; k++) {
+      const t = k / 6, u = (1 - t) ** 2 * r / da, v = t * t * r / dc;
+      const px = x + (a[0] - x) * u + (c[0] - x) * v;
+      const py = y + (a[1] - y) * u + (c[1] - y) * v;
+      if (!lane(px, py)) break;
+      curve.push([px, py, layer]);
+    }
+    if (curve.length === 7) out.push(...curve); else out.push(b);
+  }
+  return out;
 }
 
 // Line of sight between two points. ah / bh are eye heights above the ground.
