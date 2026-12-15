@@ -260,13 +260,17 @@ export function addDetail(map) {
   // No garden fences (Dec 12, Yusuf: remove all wooden fences for a faster load; hedgerows stay). Gardens are plain plots.
   map.fences = [];
 
-  // Railway lineside fences: a palisade ~4 m either side of the track, with gaps at level crossings and
-  // platforms, none between parallel tracks, and none on bridges (bridges have parapets of their own).
+  // Railway lineside fences: a steel palisade ~4 m either side of the track (through woods too), with gaps at level
+  // crossings and platforms, none between parallel tracks, and none on bridges (bridges have parapets of their own).
   map.railFences = [];
-  const inWoodR = buildingIndex(map.woods || []);
   const platforms = map.platforms || [];
   for (const r of map.rails) {
     if (r.kind === 'tram' || r.bridge || r.far) continue;
+    // The roads that really cross this line (a level crossing): their centre line passes over the track. Only these open
+    // a gap in the fence; a path or road running alongside the line, or ending short of it, does not.
+    const crossing = new Set();
+    for (let i = 1; i < r.line.length; i++) { const [ax, ay] = r.line[i - 1], [bx, by] = r.line[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay)));
+      for (let k = 0; k <= n; k++) { const hit = allRoadIdx.nearest(ax + (bx - ax) * k / n, ay + (by - ay) * k / n, 1.2); if (hit) crossing.add(hit.o); } }
     for (const side of [1, -1]) {
       let run = [];
       const flush = () => { if (run.length >= 2) map.railFences.push({ id: `${r.id}_${side > 0 ? 'l' : 'r'}${map.railFences.length}`, line: simplify(run, 0.3).map(p => [r1(p[0]), r1(p[1])]) }); run = []; };
@@ -274,10 +278,13 @@ export function addDetail(map) {
         const [ax, ay] = r.line[i - 1], [bx, by] = r.line[i], L = Math.hypot(bx - ax, by - ay); if (L < 0.01) continue;
         const nx = -(by - ay) / L * side, ny = (bx - ax) / L * side, n = Math.max(1, Math.ceil(L / 2));
         for (let k = i === 1 ? 0 : 1; k <= n; k++) {
-          const t = k / n, x = ax + (bx - ax) * t + nx * 4, y = ay + (by - ay) * t + ny * 4;
+          const t = k / n, cx0 = ax + (bx - ax) * t, cy0 = ay + (by - ay) * t;
+          let x = cx0 + nx * 4, y = cy0 + ny * 4;
+          // a lane or path hard against the line: the fence stands between it and the track
+          if (allRoadIdx.touches(x, y, q => q.width / 2, 0.8, q => !crossing.has(q))) { x = cx0 + nx * 2.6; y = cy0 + ny * 2.6; }
           const between = railIdx.nearest(x, y, 3.2, o => o !== r);
-          const crossing = allRoadIdx.touches(x, y, q => q.width / 2, 2.5);
-          const blocked = between || crossing || inBuilding(x, y) >= 0 || inWoodR(x, y) >= 0 || platforms.some(p => pip(x, y, p.poly));
+          const level = crossing.size && allRoadIdx.touches(x, y, q => q.width / 2, 2.5, q => crossing.has(q));
+          const blocked = between || level || inBuilding(x, y) >= 0 || platforms.some(p => pip(x, y, p.poly));
           if (blocked) flush(); else run.push([x, y]);
         }
       }

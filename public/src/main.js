@@ -5,6 +5,7 @@ import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre,
 import { LocalServer } from './net/local.js';
 import { Link, HostServer, RemoteServer, OTHER, ROLE } from './net/online.js';
 import { makeRenderer, loadAssets } from './render.js';
+import { makeTracks } from './sim/tracks.js';
 import { setupMuster } from './muster-ui.js';
 import { loadDemInBrowser } from './sim/dem.js';
 
@@ -140,6 +141,7 @@ async function start() {
   console.log(map.dem ? `Elevation ${map.dem.min.toFixed(0)}-${map.dem.max.toFixed(0)} m` : 'No elevation data');
   const terrain = buildTerrain(map);
   const ctx = { map, terrain };
+  const tracks = makeTracks(ctx);   // vehicle track marks on grass (drawn only, not part of the shared game state)
   $('loading').hidden = true;
   const wait = m => { $('loading').hidden = false; $('loading').textContent = m; };
   let server;
@@ -164,7 +166,7 @@ async function start() {
     L.on('hostdown', () => say('the other player\'s connection dropped, waiting for them…', true)); L.on('hostup', () => say(''));
     L.on('closed', () => say('the other player has closed the game', true));
   }
-  window.game = { server, map, terrain }; // handy for debugging in the console
+  window.game = { server, map, terrain, tracks }; // handy for debugging in the console
   $('loading').hidden = true;
 
   const canvas = $('map');
@@ -781,6 +783,7 @@ async function start() {
     if (keys.has('a') || keys.has('arrowleft')) R.cam.x -= pan; if (keys.has('d') || keys.has('arrowright')) R.cam.x += pan;
     if ((visT -= dt) <= 0) { visible = visibleEnemies(st, terrain, TEAM); for (const u of st.units) if (!u.alive && visible.has(u.id)) seenDead.add(u.id); visT = 0.25; }
     const liveVisible = new Set([...visible].filter(id => st.units.find(u => u.id === id)?.alive));
+    tracks.update(st.units, u => u.team === TEAM || liveVisible.has(u.id));
     const marks = edit ? [{ ...markerOf(edit.key, edit.over), active: true, bad: !!(edit.route && !edit.route.ok) }, ...selectedMarkers().filter(m => m.key !== edit.key)] : preview ? preview.map(m => ({ ...m, active: true })) : selectedMarkers();
     const fm = focusMarks();
     if (focusDrag) { const fire = focusPlace === 'fire' && selGun(), spotter = fire ? spotterAt(focusDrag.x, focusDrag.y) : null, gc = fire ? gunSpot(selGun()) : null;
@@ -789,7 +792,7 @@ async function start() {
         bad: focusPlace === 'smoke' ? !smokeReach(focusDrag.x, focusDrag.y) : focusPlace === 'fire' ? !fireOk(focusDrag.x, focusDrag.y) : false, danger: !!fire && dangerClose(focusDrag.x, focusDrag.y, area.spread) }); }
     if (focusDrag && focusPlace === 'supply') { const f = fm[fm.length - 1]; f.n = 0; f.ammo = supplyAmmo; f.bad = !dropOk(focusDrag.x, focusDrag.y); }
     const throwRings = focusPlace === 'smoke' ? smokers().map(u => [u.x, u.y]) : focusPlace === 'fire' ? selGuns().map(u => [...gunSpot(u), artOf(u).minRange]) : focusPlace === 'supply' && !isEngLoad(supplyAmmo) ? myGunSpots().map(p => [...p, SUPPLY.dropRange]) : [];
-    R.draw(st, { selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: cones(), focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view(),
+    R.draw(st, { tracks: tracks.segs, selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: cones(), focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view(),
       drawLine: drawLine && drawLine.length ? { pts: drawLine, what: focusPlace, bad: drawLine.length > 1 && !lineOk(terrain, drawLine), len: lineLength(drawLine) } : null,
       jobs: mySquads().flatMap(sq => [sq, ...(sq.teams || [])]).filter(g => g.job).map(g => g.job) });
     playEffects(st);
