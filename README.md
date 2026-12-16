@@ -75,7 +75,7 @@ the counts, progress and time left at the current pace. Tap **Objectives** to fo
 Captured sites stay taken. Attackers win by taking all five in order. Defenders win if the **120-minute** game
 clock expires first. The dashed line near Morecambe marks the area defenders cannot enter.
 
-**Preparation time (Dec 16).** Every Invasion opens with **6 minutes of preparation** (`INVASION.prep`). The defenders can
+**Preparation time (Dec 16).** Every Invasion opens with **7 minutes of preparation** (`INVASION.prep`). The defenders can
 do anything. The attackers can buy their force, deploy on protected roads and give orders, but nothing of theirs moves or
 fires until it ends. The clock shows "Prep" while it runs. The 120-minute game clock starts when it ends.
 
@@ -84,7 +84,7 @@ osm.js). Sainsbury's Morecambe (objective 1) and Lancaster Retail Park (objectiv
 attackers' base moved inland to Low Lane, Torrisholme, about 1 km from the Morecambe Bay shore, and the no-entry line dips
 south round it.
 
-**Invasion funds** start at £80M for the defender and £100M for the attacker. Defenders earn £0.5M per minute
+**Invasion funds** start at £80M for the defender and £100M for the attacker. Defenders earn £0.1M per minute
 while at least one soldier is inside the active objective. Attackers earn £20M per capture. A side with nobody
 left on the map and too little money for the cheapest item loses. Each side can have eight of each item in play.
 

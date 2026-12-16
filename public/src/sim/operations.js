@@ -5,7 +5,7 @@ import { T, findPath } from './terrain.js';
 import { inZone } from './zones.js';
 import { areaCommand, runAreas } from './areas.js';
 import { roleTeam, inNoEntry } from './invasion.js';
-import { ENG, supplyFor, pieceNeed, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, seatsTaken, rearSeats, TRUCK,
+import { ENG, supplyFor, pieceNeed, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, seatsTaken, rearSeats, seatCap, TRUCK,
   driveTo, driveDestination, dropCrate, unloadTruck, ridersOf, supplyBase, loadText } from './game.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -244,7 +244,7 @@ export function passengerTruck(s, v, team) {
 export function pickupGroups(s, v, team) {
   const choices = [];
   if (!passengerTruck(s,v,team) || v.trip || v.order) return choices;
-  const space = rearSeats(v) - seatsTaken(s,v);
+  const space = seatCap(v) - seatsTaken(s,v);
   if (space <= 0 || s.units.some(u=>u.alive && u.board===v.id)) return choices;
   for (const q of s.squads) {
     if (q.team!==team || q.kind) continue;
@@ -325,7 +325,7 @@ export function dispatch(s, ctx, cmd) {
     if (!q) return say(s,'Choose a squad waiting at the army base');
     const men = q.unitIds.map(id => unit(s,id)).filter(u => u.alive);
     if (men.length+defenderCount(s,o)>DEFENDER_LIMIT) return say(s,'Not enough space at that objective');
-    if (men.length > rearSeats(v)) return say(s,'Not enough seats for this squad');
+    if (men.length > seatCap(v)) return say(s,'Not enough seats for this squad');
     trip.men = men.map(u=>u.id); trip.label = q.name;
     from = s.sides[cmd.team].base;
   } else {

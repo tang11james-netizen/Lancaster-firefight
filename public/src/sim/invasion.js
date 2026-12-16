@@ -18,7 +18,7 @@ import { makeProjection } from './osm.js';
 // Dec 16 (Yusuf): defender pay comes in at a much smaller rate (was £2M a minute), and the game opens with a 6-minute
 // preparation time (prep, seconds): the defenders can do anything, the attackers can only buy and plan; their force can't
 // move or fire until it ends. The 120-minute game clock starts when the preparation time ends.
-export const INVASION = { minutes: 120, hold: 10, income: 0.5, bonus: 20, prep: 360 };   // game length, seconds at base capture speed
+export const INVASION = { minutes: 120, hold: 10, income: 0.1, bonus: 20, prep: 420 };   // Dec 16 evening: prep 7 min, pay £0.1M/min   // game length, seconds at base capture speed
 
 export const CANDIDATES = [
   [   // objective 1

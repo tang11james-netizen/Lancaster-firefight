@@ -31,7 +31,7 @@ const sq = units => String(units[0].squad);
 assert.equal(G.ENG.wire.crate, 600, 'twice the wire in a crate');
 assert.equal(G.CATALOGUE.find(c => c.id === 'truck').cost, 1, 'logistics truck £1M');
 assert(G.ENG.sandbags.crate >= 270, 'sandbags much cheaper per metre');
-assert(INVASION.income < 2 && INVASION.prep === 360);
+assert(INVASION.income < 2 && INVASION.prep === 420);
 
 // Preparation time: attackers can't move, defenders can; the clock starts after it.
 {

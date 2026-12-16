@@ -890,7 +890,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const G = await import('../public/src/sim/game.js');
   const pts = G.deployPoints(map, terrain); assert(pts[0] && pts[0].id === 'base', 'the defenders\' base is a start point');
   const st = createGame(map, terrain, { seed: 4, army: { base: { rifle: 3, truck: 1 } } }); st.paused = false;
-  const blue = st.units.filter(u => u.team === 'blue'); assert(blue.length === 27 + 3, 'bought force deployed');
+  const blue = st.units.filter(u => u.team === 'blue'); assert(blue.length === 27 + 2, 'bought force deployed');
   assert(blue.every(u => Math.hypot(u.x - pts[0].x, u.y - pts[0].y) < 400), 'everyone starts at the base');
   assert.deepEqual(G.cleanDeploy({ base: { rifle: 6 }, x: { rifle: 6 } }, ['base']).base.rifle, 8, 'at most MAX_EACH in all; unknown points go to the base');
   const tr = st.units.find(u => u.kind === 'truck'), tk = String(tr.squad), run = s => { for (let i = 0; i < s * 20; i++) step(st, ctx); };
@@ -900,7 +900,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   applyCommand(st, ctx, { team: 'blue', type: 'unload', groups: [tk] });
   assert.equal(G.ridersOf(st, tr).length, 0, 'all out'); assert(st.units.filter(u => u.squad === 1).every(u => !u.mounted && Math.hypot(u.x - tr.x, u.y - tr.y) < 20), 'they get out behind the truck');
   const cab = st.units.filter(u => u.vehicle === tr.id);
-  assert(cab.length === 2 && cab.every(u => u.mounted) && cab.some(u => u.driver) && cab.some(u => u.cab));
+  assert(cab.length === 1 && cab[0].mounted && cab[0].driver, 'one fixed driver');
   const command = (type, extra = {}) => applyCommand(st, ctx, { team: 'blue', type, groups: [tk], ...extra });
   const origin = [tr.x, tr.y];
   command('resupply', { ammo: 'wire' });
@@ -942,7 +942,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   for (let i = 0; i < 1200 && ridersOf(mixed, truck).length < 6; i++) step(mixed, ctx);
   assert.equal(ridersOf(mixed, truck).length, 6);
   assert.equal(truck.loads.length, 2);
-  assert.equal(mixed.units.filter(u => u.mounted && u.vehicle === truck.id).length, 2);
+  assert.equal(mixed.units.filter(u => u.mounted && u.vehicle === truck.id).length, 1);
 }
 
 // Truck resupply for combat engineers, barbed wire and anti-tank mines (Dec 14).
