@@ -2,10 +2,10 @@ import { postEditor } from './post-ui.js';
 import { idleTruck, atBase, blueprintLine, eraserHits, inUse, objectiveNeeds } from './sim/operations.js';
 import { DEFENDER_LIMIT, defenderCount, deploymentSize } from './sim/capacity.js';
 import { firstObjectiveSetup, setupGround } from './sim/setup.js';
-import { lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft } from './sim/game.js';
+import { lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft, TRUCK } from './sim/game.js';
 import { inZone } from './sim/zones.js';
 import { areaSquad, areaLabel } from './sim/areas.js';
-import { missionLoads, crateRoom } from './sim/missions.js';
+import { missionLoads, crateRoom, seatTroops } from './sim/missions.js';
 
 const $ = id => document.getElementById(id);
 const store = { traps:'Tank traps', wire:'Barbed wire', mines:'Mines', sandbags:'Sandbags' };
@@ -100,25 +100,32 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       `<div><b>Troops requested</b> · ${N.postCount ? N.postCount+' for posts ('+posts.join(', ')+'), '+N.filled+' filled' : 'no posts'}${N.areas ? ' · '+N.areas+' squad area'+(N.areas>1?'s':'')+' ('+N.areaMen+' men)' : ''}</div>`;
   }
   // Supply missions: tick the trucks to send; the load they will fill with is shown before you start.
-  const PHASE = { toWarehouse:'to the warehouse', loading:'loading', onRoute:'on the route', parking:'parking', unloading:'unloading' };
+  const PHASE = { toBase:'fetching troops', boarding:'troops boarding', toWarehouse:'to the warehouse', loading:'loading', onRoute:'on the route', parking:'parking', unloading:'unloading' };
   const picked = () => [...$('missionTrucks').querySelectorAll('input:checked')].map(b=>+b.value);
+  const pickedTroops = () => [...$('missionTroops').querySelectorAll('input:checked')].map(b=>+b.value);
+  function checkList(box, rows, empty, was) {   // rows: [value, label]; keeps ticks while the list is the same
+    const key=rows.map(r=>r.join(':')).join('|'); if (box.dataset.key===key) return;
+    box.dataset.key=key; box.replaceChildren();
+    for (const [value,label] of rows) { const l=document.createElement('label'), c=document.createElement('input');
+      c.type='checkbox'; c.value=value; c.checked=was.has(+value); c.onchange=()=>update(); l.append(c,' '+label); box.append(l); }
+    if (!rows.length) box.textContent=empty;
+  }
   function missionPicker(s) {
-    const trucks=s.units.filter(t=>idleTruck(s,t,team) && crateRoom(s,t)>0), box=$('missionTrucks'), key=trucks.map(t=>t.id).join();
-    if (box.dataset.key!==key) {
-      const was=new Set(picked()); box.dataset.key=key; box.replaceChildren();
-      for (const t of trucks) {
-        const l=document.createElement('label'), c=document.createElement('input');
-        c.type='checkbox'; c.value=t.id; c.checked=was.has(t.id); c.onchange=()=>update();
-        l.append(c,' '+t.name+' · '+crateRoom(s,t)+' crates'); box.append(l);
-      }
-      if (!trucks.length) box.textContent='No idle logistics truck. Buy one at the army base.';
-    }
-    const slots=picked().reduce((a,id)=>a+crateRoom(s,s.units.find(u=>u.id===id)),0);
+    const trucks=s.units.filter(t=>idleTruck(s,t,team));
+    checkList($('missionTrucks'),trucks.map(t=>[t.id,t.name+' · '+crateRoom(s,t)+' crates or '+(TRUCK.seats+TRUCK.front-t.loads.length*TRUCK.crateSeats)+' seats']),'No idle logistics truck. Buy one at the army base.',new Set(picked()));
+    const waiting=atBase(s,team), alive=q=>q.unitIds.filter(id=>s.units.some(u=>u.id===id && u.alive)).length;
+    checkList($('missionTroops'),waiting.map(q=>[q.id,q.name+' · '+alive(q)+' men']),'No troops waiting at the army base.',new Set(pickedTroops()));
+    const chosen=picked().map(id=>s.units.find(u=>u.id===id)).filter(Boolean), {plan,left}=seatTroops(s,chosen,pickedTroops(),team,zone);
+    const menIn=v=>(plan[v.id]||[]).reduce((a,id)=>a+alive(s.squads.find(q=>q.id===id)),0);
+    const slots=chosen.reduce((a,v)=>a+crateRoom(s,v,menIn(v)),0);
     const loads=missionLoads(s,zone,slots), count={};
     for (const l of loads) { const t=loadText(l); count[t]=(count[t]||0)+1; }
-    $('missionLoad').textContent=slots ? 'Will load: '+Object.entries(count).map(([t,n])=>n>1?n+' × '+t:t).join(', ') : 'Tick the trucks to send. They fill up with what this objective needs.';
+    const riders=chosen.reduce((a,v)=>a+menIn(v),0);
+    $('missionLoad').textContent=!chosen.length ? 'Tick the trucks to send. They fill up with what this objective needs.'
+      : (slots ? 'Will load: '+Object.entries(count).map(([t,n])=>n>1?n+' × '+t:t).join(', ') : 'No room for crates')+(riders ? ' · '+riders+' soldiers ride along' : '')+(left.length ? ' · No seats for '+left.join(', ') : '');
   }
   function update() {
+    logiUpdate();
     if (zone < 0) return;
     const s = state(), z = s.plans[zone];
     if (zone < s.inv.cur || s.winner) return close();
@@ -216,9 +223,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   $('tripType').onchange = update;
   $('dispatch').onclick = () => {
     if ($('tripType').value === 'mission') {
-      send({ type:'mission', zone, trucks:picked() });
-      for (const b of $('missionTrucks').querySelectorAll('input')) b.checked=false;
-      hint('The trucks fill up at the warehouse, then follow the blue route. Drag a white route point to change the route.');
+      send({ type:'mission', zone, trucks:picked(), squads:pickedTroops() });
+      for (const b of panel.querySelectorAll('#missionTrucks input, #missionTroops input')) b.checked=false;
+      hint('The trucks pick up any troops, fill up at the warehouse, then follow the blue route. Drag a white route point to change it. The Logistics button at the top shows every route and lets you cancel or redirect a mission.');
       return;
     }
     const [cal,ammo] = $('stockList').value.split('/'), [source,crate] = $('crateList').value.split('/').map(Number);
@@ -242,13 +249,39 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     const steps=Math.min(400-line.length, Math.ceil(Math.hypot(dx,dy)/eraseRadius()));
     for (let i=1;i<=steps;i++) line.push([ax+dx*i/steps,ay+dy*i/steps]);
   }
+  // The Logistics button (top bar): shows every supply route and a list to cancel a mission or change where it goes.
+  // Routes are hidden otherwise, except while this objective's Logistics tab is open.
+  let routesOn=false;
+  const routesShown=()=>routesOn || (zone>=0 && tab==='logistics');
+  $('logiBtn').hidden = team!=='blue';
+  $('logiBtn').onclick=()=>{ routesOn=!routesOn; $('logiBtn').classList.toggle('on',routesOn); $('logiPanel').hidden=!routesOn; logiUpdate(); };
+  function logiUpdate() {
+    if (!routesOn) return;
+    const s=state(), list=(s.missions||[]).filter(m=>m.team===team), objs=s.invasion?.objectives||[];
+    const trucksOf=m=>m.trucks.map(id=>s.units.find(u=>u.id===id)).filter(v=>v?.alive && v.convoy?.id===m.id);
+    const key=JSON.stringify([s.inv?.cur,list.map(m=>[m.id,m.zone,trucksOf(m).map(v=>v.convoy.phase)])]), box=$('logiList');
+    if (box.dataset.key===key) return; box.dataset.key=key; box.replaceChildren();
+    if (!list.length) { box.textContent='No supply missions. Start one from an objective\'s Logistics tab.'; return; }
+    for (const m of list) {
+      const vs=trucksOf(m), row=document.createElement('div'); row.className='mrow';
+      const head=document.createElement('div'); head.textContent=m.name+' · '+vs.map(v=>v.name+' '+PHASE[v.convoy.phase]).join(', ');
+      const ctl=document.createElement('div'), sel=document.createElement('select'), stop=document.createElement('button');
+      for (const [i,o] of objs.entries()) if (i>=s.inv.cur) sel.add(new Option('Go to '+o.n+' · '+o.name,i));
+      sel.value=m.zone; sel.onchange=()=>send({type:'missionDest',mission:m.id,zone:+sel.value});
+      stop.textContent='Cancel'; stop.onclick=()=>send({type:'cancelMission',mission:m.id});
+      const look=document.createElement('button'); look.textContent='Show';
+      look.onclick=()=>{ const xs=m.line.map(p=>p[0]), ys=m.line.map(p=>p[1]); R.cam.x=(Math.min(...xs)+Math.max(...xs))/2; R.cam.y=(Math.min(...ys)+Math.max(...ys))/2;
+        R.cam.zoom=Math.max(0.1,Math.min(2,0.8*Math.min(canvas.clientWidth/(Math.max(...xs)-Math.min(...xs)+100),canvas.clientHeight/(Math.max(...ys)-Math.min(...ys)+100)))); };
+      ctl.append(sel,look,stop); row.append(head,ctl); box.append(row);
+    }
+  }
   // Drag one point of a supply mission's route to a new spot; the route is worked out again from it.
   let routeDrag=null;
   const routePoint=([x,y])=>{ let best=null, bd=16/R.cam.zoom;
     for (const m of state().missions || []) if (m.team===team) for (const [i,p] of m.points.entries()) { const d=Math.hypot(p[0]-x,p[1]-y); if (d<bd) { bd=d; best={mission:m.id,index:i,x:p[0],y:p[1]}; } }
     return best; };
   canvas.addEventListener('pointerdown', e => {
-    if (!tool && e.button===0 && e.isPrimary && team==='blue') { const hit=routePoint(world(e)); if (hit) { e.preventDefault(); canvas.setPointerCapture(e.pointerId); routeDrag=hit; return; } }
+    if (!tool && e.button===0 && e.isPrimary && team==='blue' && routesShown()) { const hit=routePoint(world(e)); if (hit) { e.preventDefault(); canvas.setPointerCapture(e.pointerId); routeDrag=hit; return; } }
     if (!tool || e.button !== 0) return;
     if (!e.isPrimary) { line = null; return; }
     e.preventDefault(); canvas.setPointerCapture(e.pointerId);
@@ -297,7 +330,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       hint(tool === 'mines' ? 'Plan submitted. Tap or drag to add more.' : 'Plan submitted. Draw another line or tap the selected tool to pan.');
     }
   });
-  return { open, close, update, drawing:()=>!!tool || !!routeDrag, active:()=>zone>=0, routeDrag:()=>routeDrag,
+  return { open, close, update, routesShown, drawing:()=>!!tool || !!routeDrag, active:()=>zone>=0, routeDrag:()=>routeDrag,
     view:()=>zone<0 ? (routeDrag ? {zone:-1,routeDrag} : null) : {routeDrag,zone, tab, tool, line, room:tab==='posts'?posts.view():null,
       radius:eraseRadius(), erase:tool==='erase' && line ? eraserHits(state().plans[zone],line,eraseRadius()) : null,
       spawn:tab==='deploy' ? spawn || current().drop : null} };

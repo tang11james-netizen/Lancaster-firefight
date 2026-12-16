@@ -418,7 +418,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     }
     drawInvasion(state, team); drawBases(state, team); drawCrates(state.crates || []); drawBridgeSel(view.bridge); drawRally(view.rally);
     drawJobs(view.jobs || [], view.drawLine);
-    drawPlans(state,view.planning,team);
+    drawPlans(state,view.planning,team,view.logistics);
     drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team));
     if (view.grid) drawGrid();
     // Shots.
@@ -865,7 +865,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     if (!blueprint) { ctx.lineWidth=Math.max(1*k,0.25); ctx.strokeStyle='#d3d8c9'; ctx.stroke(); }
     ctx.restore();
   }
-  function drawPlans(state,plan,team) {
+  function drawPlans(state,plan,team,logistics) {
     const k = 1/cam.zoom;
     ctx.save();
     for (const {x,y} of state.traps || []) drawTrap(x,y);
@@ -917,7 +917,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       }
     }
     // Supply mission routes: one line per mission, with white points to drag (a dragged point shows where it will go).
-    for (const m of state.missions || []) {
+    if (logistics) for (const m of state.missions || []) {
       if (m.team !== team || !m.line) continue;
       const drag = plan?.routeDrag?.mission === m.id ? plan.routeDrag : null;
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';

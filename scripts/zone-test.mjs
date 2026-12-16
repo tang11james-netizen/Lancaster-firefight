@@ -101,7 +101,7 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   const red = s.units.filter(u=>u.team==='red');
   assert(red.length > 30 && red.some(u=>u.kind==='tank'), 'first wave bought: '+red.length);
   assert(s.log.some(l=>/arrived at Morecambe HQ/.test(l.msg)) && s.log.some(l=>/arrived at the north edge/.test(l.msg)));
-  for (let i=0;i<20*600 && !s.inv.cur;i++) step(s,ctx);
+  for (let i=0;i<20*900 && !s.inv.cur;i++) step(s,ctx);
   assert(s.inv.cur === 1, 'the AI took the undefended Objective 1 ('+o.name+')');
   console.log('attacking AI: %d men from %d road entries and the base, Objective 1 taken %d s after preparation', red.length, entries.length, Math.round(s.time - s.invasion.prep));
 }

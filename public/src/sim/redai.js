@@ -16,7 +16,7 @@ export const AI = {
   again: 0.45,         // buy the next wave when fewer than this share of the last one is still fighting
   gap: 150,            // and at least this many seconds after the last one
   edgeIn: 200,         // a north-edge entry starts this far in along its road
-  approach: 500,       // within this of the objective the squads slow down from hurrying
+  approach: 250,       // within this of the objective the squads slow down from hurrying
 };
 const cost = id => CATALOGUE.find(c => c.id === id)?.cost ?? Infinity;
 const alive = (s, q) => q.unitIds.map(id => s.units.find(u => u.id === id)).filter(u => u && u.alive);

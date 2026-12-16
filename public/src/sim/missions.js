@@ -6,13 +6,30 @@
 import { findPath } from './terrain.js';
 import { inZone } from './zones.js';
 import { roleTeam } from './invasion.js';
-import { ENG, TRUCK, makeLoad, loadText, rearSeats, rearTaken, supplyBase, driveVia, dropCrate, driveDestination } from './game.js';
-import { idleTruck, objectiveNeeds, parkingSpot } from './operations.js';
+import { ENG, TRUCK, makeLoad, loadText, rearSeats, rearTaken, seatsTaken, ridersOf, supplyBase, driveVia, dropCrate, driveDestination, nearestVehicleSpot, boardTruck, unloadTruck } from './game.js';
+import { DEFENDER_LIMIT, defenderCount } from './capacity.js';
+import { idleTruck, objectiveNeeds, parkingSpot, atBase } from './operations.js';
 
 const say = (s, msg) => s.log.push({ t: s.time, msg });
 const unit = (s, id) => s.units.find(u => u.id === id);
 const r1 = v => Math.round(v * 10) / 10;
-export const crateRoom = (s, v) => Math.max(0, Math.floor((rearSeats(v) - rearTaken(s, v)) / TRUCK.crateSeats));
+export const crateRoom = (s, v, extraMen = 0) => Math.max(0, Math.floor((rearSeats(v) - Math.max(0, seatsTaken(s, v) + extraMen - TRUCK.front)) / TRUCK.crateSeats));
+const menOf = (s, q) => q.unitIds.map(id => unit(s, id)).filter(u => u && u.alive && !u.broken && !u.kind && !u.ride);
+const freeSeats = (s, v) => TRUCK.seats + TRUCK.front - v.loads.length * TRUCK.crateSeats - seatsTaken(s, v);
+// Troops to take along (Dec 16, Yusuf): squads waiting at the army base, each put in one truck with room for all of it;
+// the seats they take come off that truck's crates. Returns { truckId: [squad ids] } and the squads left behind.
+export function seatTroops(s, trucks, squadIds, team, zone) {
+  const o = s.invasion?.objectives[zone], waiting = new Set(atBase(s, team).map(q => q.id)), seats = new Map(trucks.map(v => [v.id, freeSeats(s, v)]));
+  let room = o ? DEFENDER_LIMIT - defenderCount(s, o) : 0;
+  const plan = {}, left = [];
+  for (const id of [...new Set(squadIds || [])]) {
+    const q = s.squads.find(g => g.id === id), n = q && waiting.has(id) ? menOf(s, q).length : 0;
+    const v = n && n <= room && trucks.find(t => seats.get(t.id) >= n);
+    if (!v) { if (q) left.push(q.name); continue; }
+    seats.set(v.id, seats.get(v.id) - n); room -= n; (plan[v.id] ||= []).push(id);
+  }
+  return { plan, left };
+}
 const ENG_KINDS = ['sandbags', 'wire', 'traps', 'mines'];
 
 // What a mission to this objective would load, in order, for `slots` crate spaces.
@@ -42,29 +59,38 @@ function makeRoute(s, ctx, from, to) {
   const cum = [0]; let prev = [from.x, from.y];
   for (const p of path) { cum.push(cum[cum.length - 1] + Math.hypot(p[0] - prev[0], p[1] - prev[1])); prev = p; }
   const total = cum[cum.length - 1], n = Math.max(1, Math.min(8, Math.round(total / 350))), points = [];
-  for (let k = 1; k <= n; k++) { const want = total * k / (n + 1); let i = cum.findIndex(c => c >= want); if (i < 1) i = 1; const p = path[i - 1]; points.push([r1(p[0]), r1(p[1])]); }
-  return points;
+  const t = ctx.terrain, ground = p => { const c = t.at(p[0], p[1]); return c >= 0 && t.carRoad[c] && !(t.deckId && t.deckId[c] >= 0); };   // never a point on a bridge
+  for (let k = 1; k <= n; k++) { const want = total * k / (n + 1); let i = Math.max(1, cum.findIndex(c => c >= want));
+    for (let d = 0; d < 40; d++) { const j = [i - d, i + d].find(j => j >= 1 && j <= path.length && ground(path[j - 1])); if (j) { i = j; break; } }
+    const p = path[i - 1]; if (ground(p)) points.push([r1(p[0]), r1(p[1])]); }
+  // keep only points the route can really go through (else the straight road route, with no points)
+  const keep = []; let a = [from.x, from.y];
+  for (const p of points) if (findPath(t, a[0], a[1], p[0], p[1], [], { vehicle: true })) { keep.push(p); a = p; }
+  return routeLine(s, ctx, from, keep, to) ? keep : [];
 }
 
 // cmd { type: 'mission', zone, trucks: [ids] }
 export function createMission(s, ctx, cmd) {
   const team = cmd.team, o = s.invasion?.objectives[cmd.zone];
   if (!o || team !== roleTeam(s, 'defender') || cmd.zone < s.inv.cur || !o.drop) return;
-  const trucks = [...new Set(cmd.trucks || [])].map(id => unit(s, id)).filter(v => idleTruck(s, v, team) && crateRoom(s, v) > 0);
+  const trucks = [...new Set(cmd.trucks || [])].map(id => unit(s, id)).filter(v => idleTruck(s, v, team));
   if (!trucks.length) return say(s, 'Choose at least one idle logistics truck');
   const from = supplyBase(s, team); if (!from) return;
   const park = parkingSpot(s, ctx, trucks[0], o);
   const points = makeRoute(s, ctx, from, park); if (!points) return say(s, 'No road from the warehouse to ' + o.name);
   const m = { id: s.nextId++, team, zone: cmd.zone, name: 'Supply mission to ' + o.name, from: { x: r1(from.x), y: r1(from.y) }, to: { x: park.x, y: park.y }, points, trucks: trucks.map(v => v.id) };
-  m.line = routeLine(s, ctx, m.from, m.points, m.to);
-  const plan = missionLoads(s, cmd.zone, trucks.reduce((a, v) => a + crateRoom(s, v), 0));
+  m.line = routeLine(s, ctx, m.from, m.points, m.to); if (!m.line) return say(s, 'No road from the warehouse to ' + o.name);
+  const { plan: troops, left } = seatTroops(s, trucks, cmd.squads, team, cmd.zone);
+  const men = v => (troops[v.id] || []).reduce((a, id) => a + menOf(s, s.squads.find(q => q.id === id)).length, 0);
+  const plan = missionLoads(s, cmd.zone, trucks.reduce((a, v) => a + crateRoom(s, v, men(v)), 0));
+  if (left.length) say(s, 'No seat or no room at ' + o.name + ' for ' + left.join(', '));
   for (const v of trucks) {
-    const loads = plan.splice(0, crateRoom(s, v));
-    v.convoy = { id: m.id, phase: 'toWarehouse', loads, t: 0 };
+    const loads = plan.splice(0, crateRoom(s, v, men(v))), squads = troops[v.id] || [];
+    v.convoy = { id: m.id, phase: squads.length ? 'toBase' : 'toWarehouse', loads, squads, t: 0 };
     v.order = null; v.path = [];
   }
   (s.missions ||= []).push(m);
-  say(s, m.name + ': ' + trucks.length + ' truck' + (trucks.length > 1 ? 's' : '') + ' heading to the warehouse');
+  say(s, m.name + ': ' + trucks.length + ' truck' + (trucks.length > 1 ? 's' : '') + (Object.keys(troops).length ? ' collecting troops, then to the warehouse' : ' heading to the warehouse'));
 }
 
 // cmd { type: 'missionRoute', mission, index, x, y }: move one route point. Kept only if the whole route still works.
@@ -77,6 +103,21 @@ export function moveRoutePoint(s, ctx, cmd) {
   m.points = points; m.line = line;
   for (const id of m.trucks) { const v = unit(s, id); if (v?.alive && v.convoy?.phase === 'onRoute') followRoute(s, ctx, v, m); }
   say(s, m.name + ': route changed');
+}
+// cmd { type: 'missionDest', mission, zone }: send the whole mission to another objective still being defended. The
+// route is made again from the warehouse; trucks already on the road turn towards the new one.
+export function missionDest(s, ctx, cmd) {
+  const m = s.missions?.find(q => q.id === cmd.mission && q.team === cmd.team), o = s.invasion?.objectives[cmd.zone];
+  if (!m || !o || !o.drop || cmd.zone < s.inv.cur || cmd.zone === m.zone) return;
+  const first = m.trucks.map(id => unit(s, id)).find(v => v?.alive && v.convoy?.id === m.id); if (!first) return;
+  const park = parkingSpot(s, ctx, first, o), points = makeRoute(s, ctx, m.from, park);
+  if (!points) return say(s, 'No road from the warehouse to ' + o.name);
+  Object.assign(m, { zone: cmd.zone, name: 'Supply mission to ' + o.name, to: { x: park.x, y: park.y }, points });
+  m.line = routeLine(s, ctx, m.from, m.points, m.to);
+  for (const id of m.trucks) { const v = unit(s, id); if (!v?.alive || v.convoy?.id !== m.id) continue;
+    if (v.convoy.phase === 'parking' || v.convoy.phase === 'unloading') v.convoy.phase = 'onRoute';
+    if (v.convoy.phase === 'onRoute') followRoute(s, ctx, v, m); }
+  say(s, m.name + ': new destination');
 }
 export function cancelMission(s, cmd) {
   const m = s.missions?.find(q => q.id === cmd.mission && q.team === cmd.team); if (!m) return;
@@ -97,6 +138,25 @@ export function missionStep(s, ctx, v, dt) {
   const end = why => { v.convoy = null; if (why) say(s, v.name + ' · ' + why); if (m && !m.trucks.some(id => unit(s, id)?.convoy?.id === m.id)) s.missions = s.missions.filter(q => q !== m); };
   if (!m || !o) return end();
   if (m.zone < s.inv.cur) return end('Objective lost');
+  if (M.phase === 'toBase') {   // fetch the troops from the army base first
+    const qs = M.squads.map(id => s.squads.find(q => q.id === id)).filter(Boolean), mem = qs.flatMap(q => menOf(s, q));
+    if (!mem.length) { M.phase = 'toWarehouse'; return; }
+    const cx = mem.reduce((a, u) => a + u.x, 0) / mem.length, cy = mem.reduce((a, u) => a + u.y, 0) / mem.length;
+    if (Math.hypot(v.x - cx, v.y - cy) <= 35 && (v.speed || 0) < 0.5) {
+      boardTruck(s, ctx, { truck: v.id, team: v.team }, qs.map(q => [String(q.id), q]));
+      M.phase = 'boarding'; M.t = 120; return;
+    }
+    const spot = nearestVehicleSpot(ctx.terrain, cx, cy, 80, true) || [cx, cy];
+    if (!driveVia(s, ctx, v, spot[0], spot[1], [])) { M.phase = 'toWarehouse'; say(s, v.name + " · can't reach the troops at the army base"); }
+    return;
+  }
+  if (M.phase === 'boarding') {
+    const waiting = s.units.some(u => u.alive && u.board === v.id);
+    if (waiting && (M.t -= dt) > 0) return;
+    if (waiting) for (const u of s.units) if (u.board === v.id) u.board = null;   // whoever isn't in after two minutes stays behind
+    const n = ridersOf(s, v).length; if (n) say(s, v.name + ' · ' + n + ' soldiers aboard');
+    M.phase = 'toWarehouse'; return;
+  }
   if (M.phase === 'toWarehouse') {
     if (Math.hypot(v.x - m.from.x, v.y - m.from.y) <= 45) { M.phase = 'loading'; M.t = TRUCK.load; return; }
     if (!driveVia(s, ctx, v, m.from.x, m.from.y, [])) return end("can't reach the warehouse");
@@ -121,6 +181,8 @@ export function missionStep(s, ctx, v, dt) {
   if (M.phase === 'unloading') {
     if ((M.t -= dt) > 0) return;
     const n = v.loads.length; while (v.loads.length) dropCrate(s, v, 0, ctx.terrain, o);
-    return end(n ? 'unloaded at ' + o.name : null);
+    const g = s.squads.find(q => q.id === v.squad);
+    if (g && ridersOf(s, v).length) unloadTruck(s, ctx, [[String(v.squad), g]]);
+    return end(n || !ridersOf(s, v).length ? 'unloaded at ' + o.name : null);
   }
 }
