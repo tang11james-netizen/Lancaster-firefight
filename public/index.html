@@ -120,6 +120,7 @@
   <header><strong id="planTitle"></strong><button id="closePlan" aria-label="Close plans">×</button></header>
   <nav><button data-tab="deploy" hidden>Deploy</button><button data-tab="build">Defences</button><button data-tab="posts">Posts</button><button data-tab="logistics">Logistics</button></nav>
   <div id="zoneCount"></div>
+  <div id="zoneNeeds"></div>
   <p id="planHint"></p>
   <section id="plan-deploy" hidden>
     <label>Unit<select id="openingItem"></select></label>
@@ -152,11 +153,12 @@
     </div>
   </section>
   <section id="plan-logistics" hidden>
-    <label>Delivery<select id="tripType"><option value="supplies">Supplies from warehouse</option><option value="troops">Troops from army base</option><option value="transfer">Transfer from another objective</option></select></label>
+    <label>Delivery<select id="tripType"><option value="mission">Supply mission (choose trucks)</option><option value="supplies">Supplies from warehouse</option><option value="troops">Troops from army base</option><option value="transfer">Transfer from another objective</option></select></label>
     <label id="stockPicker">Crate<select id="stockList"></select></label>
     <label id="squadPicker" hidden>Squad<select id="squadList"></select></label>
     <label id="transferPicker" hidden>Pickup<select id="crateList"></select></label>
-    <label>Idle truck<select id="truckList"></select></label>
+    <div id="missionPicker"><div class="pickLabel">Trucks for this mission</div><div id="missionTrucks"></div><div id="missionLoad"></div></div>
+    <label id="truckPicker">Idle truck<select id="truckList"></select></label>
     <button id="dispatch">Send truck</button>
     <details><summary>Buy at army base</summary><button data-recruit="truck">Truck £1M</button><button data-recruit="rifle">Rifle squad £3M</button><button data-recruit="engineer">Engineers £5M</button></details>
   </section>

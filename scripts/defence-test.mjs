@@ -130,4 +130,33 @@ assert(INVASION.income < 2 && INVASION.prep === 420);
   JSON.parse(JSON.stringify(s));
   console.log('squad areas: floor, building (floors %s) and objective; HMG and sniper positions hold', [...new Set(b.map(u => u.floor))].join('/'));
 }
-console.log('Preparation, wire, sandbags, shelters, direct building and squad areas OK');
+
+// Supply missions: several trucks fill up with what the objective needs, follow one route, park apart, unload.
+{
+  const s = start(); s.crates = [];
+  send(s, 'plan', { action: 'build', what: 'wire', line: [[-50, 30], [50, 30]] });
+  send(s, 'plan', { action: 'build', what: 'shelter', line: [[20, -30]] });
+  const trucks = [buy(s, 'truck')[0], buy(s, 'truck')[0]], men = buy(s, 'rifle');
+  for (const u of men) Object.assign(u, { x: 10, y: 10 });
+  for (const v of trucks) assert(v.kind === 'truck' && s.units.filter(u => u.ride === v.id || (u.mounted && u.vehicle === v.id)).length <= 1);
+  send(s, 'mission', { trucks: trucks.map(v => v.id) });
+  const m = s.missions[0];
+  assert(m && m.points.length >= 1 && m.line.length > 2, 'route made at once');
+  const loads = trucks.flatMap(v => v.mission.loads.map(l => l.ammo));
+  assert(loads.includes('wire') && loads.includes('sandbags') && loads.includes('infantry'), loads.join());
+  // drag a point somewhere no truck can drive: route unchanged; to a good spot: changed
+  const before = JSON.stringify(m.line);
+  send(s, 'missionRoute', { mission: m.id, index: 0, x: 1e6, y: 1e6 });
+  assert.equal(JSON.stringify(m.line), before);
+  const p = m.points[0];
+  send(s, 'missionRoute', { mission: m.id, index: 0, x: p[0] + 12, y: p[1] + 12 });
+  assert(m.line.length > 2);
+  run(s, 400);
+  assert(!s.missions.length && trucks.every(v => !v.mission && !v.loads.length), JSON.stringify(s.log.slice(-6)));
+  const o = s.invasion.objectives[0], here = s.crates.filter(k => Math.abs(k.x - o.x) < 70 && Math.abs(k.y) < 70);
+  assert(here.length >= loads.length, 'every crate set down at the objective');
+  assert(Math.hypot(trucks[0].x - trucks[1].x, trucks[0].y - trucks[1].y) > 8, 'trucks parked apart');
+  JSON.parse(JSON.stringify(s));
+  console.log('supply mission: %d trucks, %d crates (%s), route with %d points', trucks.length, loads.length, [...new Set(loads)].join('/'), m.points.length);
+}
+console.log('Preparation, wire, sandbags, shelters, direct building and squad areas, supply missions OK');

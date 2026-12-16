@@ -1,10 +1,11 @@
 import { postEditor } from './post-ui.js';
-import { idleTruck, atBase, blueprintLine, eraserHits, inUse } from './sim/operations.js';
+import { idleTruck, atBase, blueprintLine, eraserHits, inUse, objectiveNeeds } from './sim/operations.js';
 import { DEFENDER_LIMIT, defenderCount, deploymentSize } from './sim/capacity.js';
 import { firstObjectiveSetup, setupGround } from './sim/setup.js';
 import { lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft } from './sim/game.js';
 import { inZone } from './sim/zones.js';
 import { areaSquad, areaLabel } from './sim/areas.js';
+import { missionLoads, crateRoom } from './sim/missions.js';
 
 const $ = id => document.getElementById(id);
 const store = { traps:'Tank traps', wire:'Barbed wire', mines:'Mines', sandbags:'Sandbags' };
@@ -84,6 +85,39 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     switchTab(wasSetup?'deploy':'build');
   }
 
+  // What this objective asks for: construction supplies, ammunition on site and soldiers for its posts.
+  const UNIT = { wire:' m wire', sandbags:' m sandbags', mines:' mines', traps:' tank traps' };
+  function needsCard(s) {
+    const N=objectiveNeeds(s,zone), el=$('zoneNeeds'); if (!N) { el.textContent=''; return; }
+    const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+    const req=Object.entries(N.need).filter(([,v])=>v>0.05).map(([k,v])=>{ const have=N.site[k]||0, sh=v>have+0.05;
+      return `<span class="${sh?'short':''}">${Math.ceil(v)}${UNIT[k]} (${Math.floor(have)} here)</span>`; });
+    const am=Object.entries(N.ammo).map(([k,v])=>{ const [cal,kind]=k.split('/'); return kind ? v+' '+(ART[cal]?.cal||cal)+' '+kind.toUpperCase() : k==='infantry' ? Math.round(v)+' infantry refills' : k==='cram' ? v+' C-RAM' : v+' '+k; });
+    const slots={guard:'guard',hmg:'HMG',sniper:'sniper',reserve:'reserve',medic:'medic'};
+    const posts=Object.entries(N.posts).map(([k,v])=>v+' '+(slots[k]||k));
+    el.innerHTML=`<div><b>Supplies requested</b> · ${req.length ? req.join(' · ') : 'none'}</div>`+
+      `<div><b>Ammunition</b> · ${N.rounds.toLocaleString('en-GB')} rounds carried by ${N.men} soldiers${am.length ? ' · crates: '+esc(am.join(', ')) : ' · no crates'}</div>`+
+      `<div><b>Troops requested</b> · ${N.postCount ? N.postCount+' for posts ('+posts.join(', ')+'), '+N.filled+' filled' : 'no posts'}${N.areas ? ' · '+N.areas+' squad area'+(N.areas>1?'s':'')+' ('+N.areaMen+' men)' : ''}</div>`;
+  }
+  // Supply missions: tick the trucks to send; the load they will fill with is shown before you start.
+  const PHASE = { toWarehouse:'to the warehouse', loading:'loading', onRoute:'on the route', parking:'parking', unloading:'unloading' };
+  const picked = () => [...$('missionTrucks').querySelectorAll('input:checked')].map(b=>+b.value);
+  function missionPicker(s) {
+    const trucks=s.units.filter(t=>idleTruck(s,t,team) && crateRoom(s,t)>0), box=$('missionTrucks'), key=trucks.map(t=>t.id).join();
+    if (box.dataset.key!==key) {
+      const was=new Set(picked()); box.dataset.key=key; box.replaceChildren();
+      for (const t of trucks) {
+        const l=document.createElement('label'), c=document.createElement('input');
+        c.type='checkbox'; c.value=t.id; c.checked=was.has(t.id); c.onchange=()=>update();
+        l.append(c,' '+t.name+' · '+crateRoom(s,t)+' crates'); box.append(l);
+      }
+      if (!trucks.length) box.textContent='No idle logistics truck. Buy one at the army base.';
+    }
+    const slots=picked().reduce((a,id)=>a+crateRoom(s,s.units.find(u=>u.id===id)),0);
+    const loads=missionLoads(s,zone,slots), count={};
+    for (const l of loads) { const t=loadText(l); count[t]=(count[t]||0)+1; }
+    $('missionLoad').textContent=slots ? 'Will load: '+Object.entries(count).map(([t,n])=>n>1?n+' × '+t:t).join(', ') : 'Tick the trucks to send. They fill up with what this objective needs.';
+  }
   function update() {
     if (zone < 0) return;
     const s = state(), z = s.plans[zone];
@@ -93,6 +127,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     $('zoneCount').textContent='Defenders '+n+' / '+DEFENDER_LIMIT+(free<=0 ? ' · Full' : '')+
       (tab==='posts' ? ' · Positions '+z.posts.length+' / '+DEFENDER_LIMIT : '');
     $('zoneCount').classList.toggle('full',free<=0);
+    needsCard(s);
     panel.querySelector('[data-tab="deploy"]').hidden=!initial;
     if (wasSetup && !initial) {
       wasSetup=false; spawn=null;
@@ -110,6 +145,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     } else if (tab === 'logistics') {
       const mode = $('tripType').value;
       $('stockPicker').hidden = mode !== 'supplies';
+      $('missionPicker').hidden = mode !== 'mission';
+      $('truckPicker').hidden = mode === 'mission';
+      if (mode === 'mission') missionPicker(s);
       $('squadPicker').hidden = mode !== 'troops';
       $('transferPicker').hidden = mode !== 'transfer';
       options($('truckList'),s.units.filter(t=>idleTruck(s,t,team)).map(t => [t.id,t.name + ' · ' + (3-t.loads.length) + ' free slots']), 'No idle logistics truck');
@@ -122,7 +160,12 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
           sources.push([j+'/'+k.id,'Obj ' + o.n + ' · ' + loadText(k)]);
       }
       options($('crateList'),sources,'No crates at other objectives');
-      $('dispatch').disabled = !$('truckList').value || mode === 'troops' && !$('squadList').value || mode === 'transfer' && !$('crateList').value;
+      $('dispatch').textContent = mode === 'mission' ? 'Start supply mission' : 'Send truck';
+      $('dispatch').disabled = mode === 'mission' ? !picked().length : !$('truckList').value || mode === 'troops' && !$('squadList').value || mode === 'transfer' && !$('crateList').value;
+      for (const m of s.missions || []) if (m.team === team && m.zone === zone) {
+        const vs = m.trucks.map(id=>s.units.find(u=>u.id===id)).filter(v=>v?.alive && v.mission?.id===m.id);
+        summary.push(['Supply mission · ' + vs.length + ' truck' + (vs.length===1?'':'s') + ' · ' + [...new Set(vs.map(v=>PHASE[v.mission.phase]))].join(', '), 'mission:' + m.id]);
+      }
       for (const t of s.units) if (t.team === team && t.trip?.zone === zone) summary.push([t.name + ' · ' + t.trip.phase + ' · ' + t.trip.label]);
       for (const k of s.crates) if (k.team === team && inZone(current(),k.x,k.y)) summary.push(['On site · ' + loadText(k)]);
     } else if (tab === 'build') {
@@ -158,7 +201,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
         }
         if (id) {
           const b = document.createElement('button'); b.textContent = '×'; b.title = 'Remove ' + label;
-          b.onclick = () => command({action:'remove',id}); row.append(b);
+          b.onclick = () => String(id).startsWith('mission:') ? send({type:'cancelMission',mission:+String(id).slice(8)}) : command({action:'remove',id}); row.append(b);
         }
         list.append(row);
       }
@@ -172,6 +215,12 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   options($('stockList'),supplyOptions());
   $('tripType').onchange = update;
   $('dispatch').onclick = () => {
+    if ($('tripType').value === 'mission') {
+      send({ type:'mission', zone, trucks:picked() });
+      for (const b of $('missionTrucks').querySelectorAll('input')) b.checked=false;
+      hint('The trucks fill up at the warehouse, then follow the blue route. Drag a white route point to change the route.');
+      return;
+    }
     const [cal,ammo] = $('stockList').value.split('/'), [source,crate] = $('crateList').value.split('/').map(Number);
     send({ type:'dispatch', zone, truck:+$('truckList').value, cargo:$('tripType').value,
       cal, ammo, source, crate, squad:+$('squadList').value });
@@ -193,13 +242,20 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     const steps=Math.min(400-line.length, Math.ceil(Math.hypot(dx,dy)/eraseRadius()));
     for (let i=1;i<=steps;i++) line.push([ax+dx*i/steps,ay+dy*i/steps]);
   }
+  // Drag one point of a supply mission's route to a new spot; the route is worked out again from it.
+  let routeDrag=null;
+  const routePoint=([x,y])=>{ let best=null, bd=16/R.cam.zoom;
+    for (const m of state().missions || []) if (m.team===team) for (const [i,p] of m.points.entries()) { const d=Math.hypot(p[0]-x,p[1]-y); if (d<bd) { bd=d; best={mission:m.id,index:i,x:p[0],y:p[1]}; } }
+    return best; };
   canvas.addEventListener('pointerdown', e => {
+    if (!tool && e.button===0 && e.isPrimary && team==='blue') { const hit=routePoint(world(e)); if (hit) { e.preventDefault(); canvas.setPointerCapture(e.pointerId); routeDrag=hit; return; } }
     if (!tool || e.button !== 0) return;
     if (!e.isPrimary) { line = null; return; }
     e.preventDefault(); canvas.setPointerCapture(e.pointerId);
     line = [world(e)];
   });
   canvas.addEventListener('pointermove', e => {
+    if (routeDrag && e.isPrimary) { [routeDrag.x,routeDrag.y]=world(e); return; }
     if (!line || !e.isPrimary) return;
     if (tool==='traps' || tool==='shelter') return;
     if (tool==='erase') return eraseTo(world(e));
@@ -207,8 +263,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     if (tool === 'post' || tool === 'spawn') line[1] = p;
     else if (line.length < 399 && Math.hypot(p[0]-prev[0],p[1]-prev[1]) > 2) line.push(p);
   });
-  canvas.addEventListener('pointercancel', () => { if (line) selectTool(tool); });
+  canvas.addEventListener('pointercancel', () => { routeDrag=null; if (line) selectTool(tool); });
   canvas.addEventListener('pointerup', e => {
+    if (routeDrag && e.isPrimary) { const [x,y]=world(e), d=routeDrag; routeDrag=null; send({type:'missionRoute',mission:d.mission,index:d.index,x,y}); return; }
     if (!line || !e.isPrimary) return;
     if (tool==='erase') {
       eraseTo(world(e));
@@ -240,8 +297,8 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       hint(tool === 'mines' ? 'Plan submitted. Tap or drag to add more.' : 'Plan submitted. Draw another line or tap the selected tool to pan.');
     }
   });
-  return { open, close, update, drawing:()=>!!tool, active:()=>zone>=0,
-    view:()=>zone<0 ? null : {zone, tab, tool, line, room:tab==='posts'?posts.view():null,
+  return { open, close, update, drawing:()=>!!tool || !!routeDrag, active:()=>zone>=0, routeDrag:()=>routeDrag,
+    view:()=>zone<0 ? (routeDrag ? {zone:-1,routeDrag} : null) : {routeDrag,zone, tab, tool, line, room:tab==='posts'?posts.view():null,
       radius:eraseRadius(), erase:tool==='erase' && line ? eraserHits(state().plans[zone],line,eraseRadius()) : null,
       spawn:tab==='deploy' ? spawn || current().drop : null} };
 }

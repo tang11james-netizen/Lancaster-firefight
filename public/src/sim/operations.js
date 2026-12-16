@@ -5,7 +5,7 @@ import { T, findPath, vehPassable } from './terrain.js';
 import { inZone } from './zones.js';
 import { areaCommand, runAreas } from './areas.js';
 import { roleTeam, inNoEntry, inPrep } from './invasion.js';
-import { ENG, supplyFor, pieceNeed, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, seatsTaken, rearSeats, seatCap, TRUCK,
+import { ENG, supplyFor, pieceNeed, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, ART, seatsTaken, rearSeats, seatCap, TRUCK,
   driveTo, driveDestination, dropCrate, unloadTruck, ridersOf, supplyBase, loadText } from './game.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -234,7 +234,7 @@ export function behindBags(s, u, source) {
 }
 
 export const idleTruck = (s,t,team) => t?.alive && t.team === team && t.kind === 'truck' && !t.fixedGun &&
-  !t.towGun && !t.run && !t.trip && !t.order && !t.immobile && !seatsTaken(s,t);
+  !t.towGun && !t.run && !t.trip && !t.mission && !t.order && !t.immobile && !seatsTaken(s,t);
 export function atBase(s,team) {
   const b = s.sides[team].base;
   if (!b) return [];
@@ -438,4 +438,34 @@ export function tripStep(s,ctx,v,dt) {
     }
   } else dropCrate(s,v,r.index,ctx.terrain,o);
   cancelTrip(s,v,r.label + ' delivered to ' + o.name);
+}
+
+// What an objective asks for (Yusuf, Dec 16), shown when it is opened and used to fill supply missions:
+// construction supplies its unbuilt blueprints still need, what is already on site, ammunition there, and the
+// soldiers its posts and squad areas call for.
+export function objectiveNeeds(s, zone) {
+  const z = s.plans?.[zone], o = s.invasion?.objectives[zone], team = roleTeam(s,'defender');
+  const need = { wire:0, sandbags:0, mines:0, traps:0 }, site = {}, ammo = {};
+  if (!z || !o) return null;
+  for (const j of z.jobs) for (const t of j.tasks) if (t.s !== 2) {
+    if (j.what === 'shelter') need.sandbags += ENG.shelter.bags;
+    else if (t.p) need[j.what] += j.what === 'mines' ? 1 : 1;
+    else need[j.what] += Math.hypot(t.b[0]-t.a[0], t.b[1]-t.a[1]);
+  }
+  for (const k of s.crates) if (k.team === team && k.n > 0 && inside(o,k)) {
+    const key = k.ammo === 'he' || k.ammo === 'smoke' ? k.cal + '/' + k.ammo : k.ammo;
+    (k.ammo in need ? site : ammo)[key] = ((k.ammo in need ? site : ammo)[key] || 0) + k.n;
+  }
+  for (const v of s.units) if (v.alive && v.team === team && v.kind === 'truck' && inside(o,v)) for (const l of v.loads) {
+    const key = l.ammo === 'he' || l.ammo === 'smoke' ? l.cal + '/' + l.ammo : l.ammo;
+    (l.ammo in need ? site : ammo)[key] = ((l.ammo in need ? site : ammo)[key] || 0) + l.n;
+  }
+  const men = s.units.filter(u => u.alive && u.team === team && !u.kind && !u.mounted && inside(o,u));
+  const rounds = men.reduce((a,u) => a + (u.ammo || 0), 0);
+  const posts = {}; for (const p of z.posts) posts[p.slot || 'guard'] = (posts[p.slot || 'guard'] || 0) + 1;
+  const filled = z.posts.filter(p => p.unit != null).length;
+  const areaMen = (z.areas || []).reduce((a,ar) => a + (s.squads.find(q=>q.id===ar.squad)?.unitIds.filter(id=>s.units.some(u=>u.id===id && u.alive)).length || 0), 0);
+  const guns = {}; for (const g of s.units) if (g.alive && g.team === team && g.kind === 'gun' && g.wpn !== 'cram' && inside(o,g)) guns[g.wpn] = (guns[g.wpn] || 0) + 1;
+  const short = {}; for (const [k,v] of Object.entries(need)) if (v > (site[k] || 0) + 0.05) short[k] = v - (site[k] || 0);
+  return { need, site, short, ammo, rounds, men: men.length, posts, postCount: z.posts.length, filled, areas: (z.areas || []).length, areaMen, guns };
 }

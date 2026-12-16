@@ -11,6 +11,7 @@ import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js'
 import { attacking, openingDeployment, captured, baseAt, roadPin, supplySites, closest } from './attack.js';
 import { inZone as inObjective } from './zones.js';
 import { dropArea } from './areas.js';
+import { createMission, moveRoutePoint, cancelMission, missionStep } from './missions.js';
 import { idleTruck, runPlans, runRescues, planCommand, dispatch, passengerOrder, tripStep, cancelTrip, behindBags } from './operations.js';
 import { CRAM, SHELL_PRICE, SHELTER, breach, damageBuilding, fieldStep, opening, sendRunner, supplyNearby, takeCover } from './field.js';
 
@@ -824,6 +825,9 @@ export function applyCommand(state, ctx, cmd) {
   }
   if (cmd.type === 'pickupSoldiers' || cmd.type === 'dropSoldiers') return passengerOrder(state,ctx,cmd);
   if (cmd.type === 'dispatch') return dispatch(state, ctx, cmd);
+  if (cmd.type === 'mission') return createMission(state, ctx, cmd);
+  if (cmd.type === 'missionRoute') return moveRoutePoint(state, ctx, cmd);
+  if (cmd.type === 'cancelMission') return cancelMission(state, cmd);
   if (cmd.type === 'collectSupplies') {
     if (!attacking(state,cmd.team) || !captured(state,cmd.zone) || state.winner) return;
     const t = state.units.find(u=>u.id===cmd.truck);
@@ -857,6 +861,7 @@ export function applyCommand(state, ctx, cmd) {
       return;
     }
     for (const sq of new Set(units.filter(u => u.area).map(u => u.squad))) dropArea(state, sq);   // a direct order ends a squad's defence area
+    for (const u of units) if (u.mission) { u.mission = null; state.log.push({ t: state.time, msg: u.name + ' left its supply mission' }); }
     for (const u of units) {
       if (u.pickup) { const truck = state.units.find(t => t.id === u.pickup); if (truck) cancelTrip(state,truck,'Pickup cancelled'); }
       if (u.shelter) u.shelter.resume = null;
@@ -2037,6 +2042,7 @@ export function makeLoad(ammo, cal) {
   if ((ammo === 'he' || ammo === 'smoke') && cal !== 'cram' && Object.prototype.hasOwnProperty.call(ART, cal)) return { ammo, n: ART[cal].pallet, cal };
   return null;
 }
+export function driveVia(state, ctx, v, x, y, via) { const g = state.squads.find(q => q.id === v.squad); return !!g && orderTank(state, ctx, String(v.squad), g, v, x, y, undefined, via) && (v.path.length > 0 || Math.hypot(v.x - x, v.y - y) < 8); }
 export function driveTo(state, ctx, v, x, y) { const g = state.squads.find(q => q.id === v.squad); return !!g && orderTank(state, ctx, String(v.squad), g, v, x, y, undefined, []) && (v.path.length > 0 || Math.hypot(v.x - x, v.y - y) < 8); }
 function placeCrate(state, v, load, terrain = null, zone = null) {
   const f = v.facing, back = TRUCK.len / 2 + 1.5;
@@ -2076,6 +2082,7 @@ function truckStep(state, ctx, u, dt) {
   if (u.order) { tankMove(state, ctx, u, dt); return; }
   u.speed = 0;
   if (u.trip) return tripStep(state, ctx, u, dt);
+  if (u.mission) return missionStep(state, ctx, u, dt);
   if (!r) return;
   const base = r.pickup || supplyBase(state,u.team,u);
   const atPickup = base && (base.zone == null ? Math.hypot(u.x-base.x,u.y-base.y) <= base.r+8 :

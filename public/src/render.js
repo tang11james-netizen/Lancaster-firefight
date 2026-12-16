@@ -916,7 +916,22 @@ export function makeRenderer(canvas, map, assets = {}) {
         if (Number.isFinite(p.face)) { ctx.beginPath(); ctx.moveTo(p.x+Math.cos(p.face)*3*k,p.y+Math.sin(p.face)*3*k); ctx.lineTo(p.x+Math.cos(p.face)*9*k,p.y+Math.sin(p.face)*9*k); ctx.stroke(); }
       }
     }
-    if (plan) {
+    // Supply mission routes: one line per mission, with white points to drag (a dragged point shows where it will go).
+    for (const m of state.missions || []) {
+      if (m.team !== team || !m.line) continue;
+      const drag = plan?.routeDrag?.mission === m.id ? plan.routeDrag : null;
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.beginPath(); m.line.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+      ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 7*k; ctx.stroke();
+      ctx.strokeStyle = '#1f6fd6'; ctx.lineWidth = 3.5*k; ctx.setLineDash([10*k,6*k]); ctx.stroke(); ctx.setLineDash([]);
+      for (const [i,p] of m.points.entries()) {
+        const [x,y] = drag?.index === i ? [drag.x,drag.y] : p;
+        if (drag?.index === i) { ctx.beginPath(); ctx.moveTo(...p); ctx.lineTo(x,y); ctx.strokeStyle='#1f6fd6'; ctx.lineWidth=2*k; ctx.stroke(); }
+        ctx.beginPath(); ctx.arc(x,y,7*k,0,7); ctx.fillStyle='white'; ctx.fill(); ctx.strokeStyle='#1f6fd6'; ctx.lineWidth=3*k; ctx.stroke();
+      }
+      const [ex,ey] = m.line[m.line.length-1]; label(ex,ey-22*k,'SUPPLY MISSION','#1f6fd6');
+    }
+    if (plan && plan.zone >= 0) {
       const o = state.invasion.objectives[plan.zone];
       if (o.drop && plan.tab === 'logistics') {
         const {x,y} = o.drop;
