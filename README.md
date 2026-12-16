@@ -357,8 +357,9 @@ number inside a building).
   18 rear seats. A truck can carry three crates, two crates with six passengers, one crate with
   twelve passengers, or eighteen passengers alone. Assigned trucks keep space for their crews.
   - **Drop crate** stops the truck and puts the first crate behind it.
-  - **Resupply** drives to base, fills all free crate spaces with the selected supply type, and
-    returns to the starting point with the crates on board. Existing cargo stays on board.
+  - **Resupply**: choose each of the three crates in the three boxes beside it (any mix, or "— empty —"), then press
+    Resupply. The truck drives to base, loads them into its free crate spaces (in that order) and returns to the
+    starting point with them on board. Existing cargo stays on board.
   - **Deliver to map (L)** takes one crate to the point you choose. If needed, the truck visits
     base first and can exchange one crate there when full. Moving or stopping cancels the trip.
 - **Combat engineers: barbed wire and anti-tank mines** (Dec 14). Engineer crates can go anywhere a truck can drive.

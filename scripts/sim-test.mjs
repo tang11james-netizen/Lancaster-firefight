@@ -928,6 +928,10 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   command('stop');
   run(2);
   assert(!tr.run && !tr.order && tr.loads.length === 2, 'stop cancels the supply trip');
+  command('dropCrate'); command('dropCrate'); assert.equal(tr.loads.length, 0);
+  command('resupply', { loads: [{ ammo: 'sandbags' }, { ammo: 'he', cal: 'm224' }, { ammo: 'infantry' }] });
+  run(120);
+  assert.deepEqual(tr.loads.map(l => l.ammo + (l.cal ? '/' + l.cal : '')), ['sandbags', 'he/m224', 'infantry'], 'three crates of different kinds in one trip');
   console.log(`start points: ${pts.map(p => p.name).join(', ')}; truck carried ${G.TRUCK.seats} men`);
 }
 

@@ -930,12 +930,16 @@ export function applyCommand(state, ctx, cmd) {
       }
       const base = supplyBase(state, v.team, v);
       if (!base || freeCrates(state, v) < 1 || (v.fixedGun && v.loads.length >= 2)) { state.log.push({ t: state.time, msg: `${v.name}: no base or no free crate space` }); continue; }
-      const ammo = ['wire', 'mines', 'sandbags', 'traps', 'smoke', 'infantry', 'cram'].includes(cmd.ammo) ? cmd.ammo : 'he';
       const fixed = v.fixedGun && state.units.find(g => g.id === v.fixedGun);
-      if (fixed && (fixed.wpn === 'cram' ? ammo !== 'cram' : !['he','smoke'].includes(ammo))) continue;
-      const cal = fixed ? fixed.wpn : cmd.cal !== 'cram' && Object.keys(ART).includes(cmd.cal) ? cmd.cal : 'l118';
+      // cmd.loads: up to three crates of any kinds, one per crate space (Dec 16, Yusuf); old cmd.ammo/cal = fill with one kind
+      const pick = q => { const ammo = ['wire', 'mines', 'sandbags', 'traps', 'smoke', 'infantry', 'cram'].includes(q.ammo) ? q.ammo : 'he';
+        if (fixed && (fixed.wpn === 'cram' ? ammo !== 'cram' : !['he','smoke'].includes(ammo))) return null;
+        return { ammo, cal: fixed ? fixed.wpn : q.cal !== 'cram' && Object.keys(ART).includes(q.cal) ? q.cal : 'l118' }; };
+      const mix = Array.isArray(cmd.loads) ? cmd.loads.slice(0, 3).map(q => q && pick(q)).filter(Boolean) : null;
+      const one = mix ? mix[0] : pick(cmd); if (!one) continue;
+      const { ammo, cal } = one;
       if (driveTo(state, ctx, v, base.x, base.y)) {
-        v.run = { phase: 'toBase', pickup:base, x: v.x, y: v.y, refill: true, ammo, cal };
+        v.run = { phase: 'toBase', pickup:base, x: v.x, y: v.y, refill: true, ammo, cal, ...(mix ? { mix } : {}) };
       } else state.log.push({ t: state.time, msg: `${v.name}: cannot reach base` });
     }
     return;
@@ -2127,9 +2131,11 @@ function truckStep(state, ctx, u, dt) {
     const fixed = u.fixedGun && state.units.find(g => g.id === u.fixedGun);
     const loadSpace = fixed ? Math.min(Math.floor((rearSeats(u) - Math.max(0, (fixed.wpn === 'm120' ? M120_CREW.length : fixed.wpn === 'cram' ? 2 : GUN_CREW.length) - TRUCK.front)) / TRUCK.crateSeats), freeCrates(state,u)) : freeCrates(state,u);
     const count = r.refill ? Math.max(0,loadSpace) : 1;
-    for (let k = 0; k < count; k++) u.loads.push({ ...crate });
+    const got = r.mix ? r.mix.slice(0, count).map(q => makeLoad(q.ammo, q.cal)).filter(Boolean) : Array.from({ length: count }, () => ({ ...crate }));
+    for (const l of got) u.loads.push(l);
     r.phase = 'toDrop';
-    state.log.push({ t: state.time, msg: `${u.name}: loaded ${count} × ${loadText(crate)}, heading back` });
+    const named = {}; for (const l of got) named[loadText(l)] = (named[loadText(l)] || 0) + 1;
+    state.log.push({ t: state.time, msg: `${u.name}: loaded ${Object.entries(named).map(([t, n]) => n + ' × ' + t).join(', ') || 'nothing (no free space)'}, heading back` });
     if (!driveTo(state, ctx, u, r.x, r.y)) { u.run = null; state.log.push({ t: state.time, msg: `${u.name}: can't get back to the drop point` }); }
   } else if (r.phase === 'toDrop') {
     if (Math.hypot(u.x - r.x, u.y - r.y) <= 8) {

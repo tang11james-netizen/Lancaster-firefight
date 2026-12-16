@@ -59,8 +59,8 @@
   </div>
   <div id="supplyCtl" hidden>Truck:
     <button id="dropCrate">Drop crate</button>
-    <button id="resupplyBtn" title="Fill free spaces at the base and return here">Resupply</button>
-    <select id="refillType" aria-label="Crates to fetch"></select>
+    <button id="resupplyBtn" title="Fetch the chosen crates from the base and come back here">Resupply</button>
+    <span id="refillSlots"><select class="refillType" aria-label="Crate 1"></select><select class="refillType" aria-label="Crate 2"></select><select class="refillType" aria-label="Crate 3"></select></span>
     <button id="deliveryBtn">Deliver to map ▾ (L)</button> <small id="supplyState"></small>
     <div id="resupplyMenu" class="menu" hidden>
       <button data-load="sandbags">Sandbag crates</button>

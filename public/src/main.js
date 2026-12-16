@@ -694,22 +694,18 @@ async function start() {
   }
   const toggleResupply = () => { if (!selTrucks().length) return; const m = $('resupplyMenu'); m.hidden = !m.hidden; };
   $('deliveryBtn').onclick = toggleResupply;
-  const refill = $('refillType');
-  for (const [cal, spec] of Object.entries(ART)) {
-    if (cal === 'cram') continue;
-    for (const ammo of ['he', 'smoke']) refill.add(new Option(`${spec.cal} ${ammo === 'he' ? 'HE' : 'smoke'}`, cal + '/' + ammo));
-  }
-  refill.add(new Option('Infantry supplies', '/infantry'));
-  refill.add(new Option('C-RAM ammunition', '/cram'));
+  // Resupply (Dec 16, Yusuf): choose each of the truck's three crates; "—" leaves that space empty.
+  const refillOpts = [['', '— empty —']];
+  for (const [cal, spec] of Object.entries(ART)) { if (cal === 'cram') continue;
+    for (const ammo of ['he', 'smoke']) refillOpts.push([cal + '/' + ammo, `${spec.cal} ${ammo === 'he' ? 'HE' : 'smoke'}`]); }
+  refillOpts.push(['/infantry', 'Infantry supplies'], ['/cram', 'C-RAM ammunition'], ['/traps', 'Tank traps'], ['/sandbags', 'Sandbag walls'], ['/wire', 'Barbed wire'], ['/mines', 'Mines']);
+  const refills = [...document.querySelectorAll('#refillSlots .refillType')];
+  refills.forEach((sel, i) => { for (const [v, t] of refillOpts) sel.add(new Option(i ? t : t.replace('— empty —', '—'), v)); sel.value = i ? '' : 'l118/he'; });
   $('runnerBtn').onclick = () => send({ type: 'runner', groups: selKeys() });
-  refill.add(new Option('Tank traps', '/traps'));
-  refill.add(new Option('Sandbag walls', '/sandbags'));
-  refill.add(new Option('Barbed wire', '/wire'));
-  refill.add(new Option('Mines', '/mines'));
   $('dropCrate').onclick = () => send({ type: 'dropCrate', groups: selKeys() });
   $('resupplyBtn').onclick = () => {
-    const [cal, ammo] = refill.value.split('/');
-    send({ type: 'resupply', groups: selKeys(), cal, ammo });
+    const loads = refills.map(sel => sel.value).filter(Boolean).map(v => { const [cal, ammo] = v.split('/'); return { cal, ammo }; });
+    if (loads.length) send({ type: 'resupply', groups: selKeys(), loads });
   };
   const cargoText = v => {
     if (v.trip) return v.trip.phase + ' · ' + v.trip.label + ' → ' + v.trip.name;
