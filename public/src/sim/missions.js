@@ -19,7 +19,7 @@ const ENG_KINDS = ['sandbags', 'wire', 'traps', 'mines'];
 export function missionLoads(s, zone, slots) {
   const N = objectiveNeeds(s, zone); if (!N || slots <= 0) return [];
   const coming = {};   // already on the way in other missions
-  for (const v of s.units) if (v.alive && v.mission && s.missions?.find(m => m.id === v.mission.id)?.zone === zone) for (const l of v.mission.loads || []) coming[l.ammo] = (coming[l.ammo] || 0) + l.n;
+  for (const v of s.units) if (v.alive && v.convoy && s.missions?.find(m => m.id === v.convoy.id)?.zone === zone) for (const l of v.convoy.loads || []) coming[l.ammo] = (coming[l.ammo] || 0) + l.n;
   const out = [];
   for (const k of ENG_KINDS) { const short = (N.need[k] || 0) - (N.site[k] || 0) - (coming[k] || 0); for (let n = Math.ceil(Math.max(0, short - 0.05) / ENG[k].crate); n > 0 && out.length < slots; n--) out.push(makeLoad(k)); }
   const guns = Object.keys(N.guns), soldiers = N.men + N.postCount + N.areaMen > 0;
@@ -60,7 +60,7 @@ export function createMission(s, ctx, cmd) {
   const plan = missionLoads(s, cmd.zone, trucks.reduce((a, v) => a + crateRoom(s, v), 0));
   for (const v of trucks) {
     const loads = plan.splice(0, crateRoom(s, v));
-    v.mission = { id: m.id, phase: 'toWarehouse', loads, t: 0 };
+    v.convoy = { id: m.id, phase: 'toWarehouse', loads, t: 0 };
     v.order = null; v.path = [];
   }
   (s.missions ||= []).push(m);
@@ -75,12 +75,12 @@ export function moveRoutePoint(s, ctx, cmd) {
   const points = m.points.map((p, i) => i === cmd.index ? [r1(spot[0]), r1(spot[1])] : p), line = routeLine(s, ctx, m.from, points, m.to);
   if (!line) return say(s, 'No road that way: the route is unchanged');
   m.points = points; m.line = line;
-  for (const id of m.trucks) { const v = unit(s, id); if (v?.alive && v.mission?.phase === 'onRoute') followRoute(s, ctx, v, m); }
+  for (const id of m.trucks) { const v = unit(s, id); if (v?.alive && v.convoy?.phase === 'onRoute') followRoute(s, ctx, v, m); }
   say(s, m.name + ': route changed');
 }
 export function cancelMission(s, cmd) {
   const m = s.missions?.find(q => q.id === cmd.mission && q.team === cmd.team); if (!m) return;
-  for (const id of m.trucks) { const v = unit(s, id); if (v?.mission?.id === m.id) { v.mission = null; v.order = null; v.path = []; v.speed = 0; } }
+  for (const id of m.trucks) { const v = unit(s, id); if (v?.convoy?.id === m.id) { v.convoy = null; v.order = null; v.path = []; v.speed = 0; } }
   s.missions = s.missions.filter(q => q !== m);
   say(s, m.name + ' cancelled');
 }
@@ -93,8 +93,8 @@ function followRoute(s, ctx, v, m) {
 
 // One truck's turn on its mission (called from the truck step while it has no order to drive).
 export function missionStep(s, ctx, v, dt) {
-  const M = v.mission, m = s.missions?.find(q => q.id === M.id), o = m && s.invasion.objectives[m.zone];
-  const end = why => { v.mission = null; if (why) say(s, v.name + ' · ' + why); if (m && !m.trucks.some(id => unit(s, id)?.mission?.id === m.id)) s.missions = s.missions.filter(q => q !== m); };
+  const M = v.convoy, m = s.missions?.find(q => q.id === M.id), o = m && s.invasion.objectives[m.zone];
+  const end = why => { v.convoy = null; if (why) say(s, v.name + ' · ' + why); if (m && !m.trucks.some(id => unit(s, id)?.convoy?.id === m.id)) s.missions = s.missions.filter(q => q !== m); };
   if (!m || !o) return end();
   if (m.zone < s.inv.cur) return end('Objective lost');
   if (M.phase === 'toWarehouse') {

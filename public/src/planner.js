@@ -163,8 +163,8 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       $('dispatch').textContent = mode === 'mission' ? 'Start supply mission' : 'Send truck';
       $('dispatch').disabled = mode === 'mission' ? !picked().length : !$('truckList').value || mode === 'troops' && !$('squadList').value || mode === 'transfer' && !$('crateList').value;
       for (const m of s.missions || []) if (m.team === team && m.zone === zone) {
-        const vs = m.trucks.map(id=>s.units.find(u=>u.id===id)).filter(v=>v?.alive && v.mission?.id===m.id);
-        summary.push(['Supply mission · ' + vs.length + ' truck' + (vs.length===1?'':'s') + ' · ' + [...new Set(vs.map(v=>PHASE[v.mission.phase]))].join(', '), 'mission:' + m.id]);
+        const vs = m.trucks.map(id=>s.units.find(u=>u.id===id)).filter(v=>v?.alive && v.convoy?.id===m.id);
+        summary.push(['Supply mission · ' + vs.length + ' truck' + (vs.length===1?'':'s') + ' · ' + [...new Set(vs.map(v=>PHASE[v.convoy.phase]))].join(', '), 'mission:' + m.id]);
       }
       for (const t of s.units) if (t.team === team && t.trip?.zone === zone) summary.push([t.name + ' · ' + t.trip.phase + ' · ' + t.trip.label]);
       for (const k of s.crates) if (k.team === team && inZone(current(),k.x,k.y)) summary.push(['On site · ' + loadText(k)]);

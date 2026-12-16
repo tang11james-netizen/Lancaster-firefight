@@ -12,6 +12,7 @@ import { attacking, openingDeployment, captured, baseAt, roadPin, supplySites, c
 import { inZone as inObjective } from './zones.js';
 import { dropArea } from './areas.js';
 import { createMission, moveRoutePoint, cancelMission, missionStep } from './missions.js';
+import { setupAI, aiStep, aiEntries } from './redai.js';
 import { idleTruck, runPlans, runRescues, planCommand, dispatch, passengerOrder, tripStep, cancelTrip, behindBags } from './operations.js';
 import { CRAM, SHELL_PRICE, SHELTER, breach, damageBuilding, fieldStep, opening, sendRunner, supplyNearby, takeCover } from './field.js';
 
@@ -290,7 +291,7 @@ const SQUAD = ['smg', 'lmg', 'rifle', 'rifle', 'rifle', 'rifle'];   // leader, g
 const PINNED_AT = 65, BROKEN_AT = 20, RALLY_AT = 45;
 const CELL_SLOW = { [T.OPEN]: 1.1, [T.ROAD]: 1, [T.HEDGE]: 3, [T.TREE]: 1.4, [T.WOOD]: 1.8, [T.BUILDING]: 1.3, [T.RAIL]: 1.3, [T.FENCE]: 3.5, [T.RAILFENCE]: 3.5 }; // fences: climbing over
 
-function rng(state) { // mulberry32, state.rng is the seed so replays/servers stay deterministic
+export function rng(state) { // mulberry32, state.rng is the seed so replays/servers stay deterministic
   let t = (state.rng = (state.rng + 0x6D2B79F5) | 0);
   t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
@@ -556,7 +557,7 @@ function forces(state, map, terrain) {
   return { add, man, spawnForce };
 }
 
-export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null, muster = false, invasion = muster, prep = undefined } = {}) {
+export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null, muster = false, invasion = muster, prep = undefined, ai = false } = {}) {
   const proj = makeProjection(map.bbox);
   const state = { version: 4, breaches: [], damage: {}, shellSpend: { blue: 0, red: 0 }, aircraft: (scenario.aircraft || []).map(a => ({ ...a })), time: 0, tick: 0, paused: false, rng: seed, nextId: 1, units: [], squads: [], effects: [], smoke: [], incoming: [], craters: [], crates: [], wire: [], mines: [], wind: 0.25 * Math.sin(seed * 12.9898), log: [], winner: null };   // wind: the way smoke drifts (Lancaster: mostly westerly, so drifting east)
   const deployed = !muster && isDeployed(army) ? cleanDeploy(army) : null, buy = muster ? {} : deployed ? deployTotal(deployed) : cleanArmy(army || scenario.army || DEFAULT_ARMY, DEFENDER_BUDGET); state.army = buy; if (deployed) state.deploy = deployed;
@@ -564,6 +565,8 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
   // Invasion players deploy on the map. Prebuilt armies are still supported for scenarios.
   if (muster && invasion && redBuy && !Object.keys(redBuy).length) state.paused = true;
   if (muster) { state.musters = { blue: newMuster('blue', DEFENDER_BUDGET) }; if (redBuy) state.musters.red = newMuster('red', Math.round((BUDGET - armyCost(redBuy)) * 10) / 10); }
+  const aiOn = !!(ai && muster && invasion && !redBuy);   // playing the defender alone: the attackers are the computer's (redai.js)
+  if (aiOn) { state.redArmy = {}; state.musters.red = newMuster('red', BUDGET); }
   const { add, spawnForce } = forces(state, map, terrain);
   // --- Blue (defenders): the sections bought, on foot near the castle (the first rifle squad on the castle itself) ---
   let bx0, by0;
@@ -577,7 +580,7 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
   if (redBuy) {   // --- Red (attackers, a second player): their own bought force, just out from their Morecambe base towards the defenders' ---
     const [ux, uy] = proj.toXY(BASES.attacker.lat, BASES.attacker.lon), [dx, dy] = proj.toXY(BASES.defender.lat, BASES.defender.lon), dd = Math.hypot(dx - ux, dy - uy) || 1;
     spawnForce('red', redBuy, ux + (dx - ux) / dd * RED_START, uy + (dy - uy) / dd * RED_START, Math.atan2(uy - dy, ux - dx), 201);
-  } else {
+  } else if (!aiOn) {
     // Red defenders: pairs on the upper floors of buildings near Dalton Square.
     { const [rx, ry] = proj.toXY(scenario.red.lat, scenario.red.lon); const used = new Set();
       for (let i = 0; i < scenario.red.count; i++) {
@@ -596,6 +599,7 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
     for (const [team, role] of Object.entries(roles)) { const base = placeBase(map, terrain, proj, BASES[role]); state.sides[team] = { role, base, entries: [] }; } }   // (the attackers no longer come in from the south edge: their base is in Morecambe)
   if (invasion) {
     setupInvasion(state, map, () => rng(state), terrain, prep);
+    if (aiOn) setupAI(state);
     const side = state.sides[roleTeam(state, 'defender')], b = side.base;
     if (b) {
       const road = roadChain(terrain, b.x, b.y, b.x, b.y - 400, 340);
@@ -662,6 +666,10 @@ function applyMuster(state, ctx, cmd) {
   // buy one of a catalogue item at a point
   const c = CATALOGUE.find(x => x.id === cmd.item);
   let pt = musterPoints(state, m.team).find(q => q.id === cmd.at);
+  if (cmd.at === 'entry' && state.ai?.team === m.team) {   // the attacking AI: a road in over the north edge
+    const e = aiEntries(state, ctx).find(q => Math.hypot(q.x - cmd.x, q.y - cmd.y) < 1);
+    if (e) pt = { x: e.x, y: e.y, name: 'the north edge', entry: e };
+  }
   if (setup) {
     const o = state.invasion.objectives[0];
     const p = cmd.x == null && cmd.y == null ? o.drop : cmd;
@@ -685,7 +693,7 @@ function applyMuster(state, ctx, cmd) {
   if (c.cost > m.money + 1e-9) { say(`Not enough money left for a ${c.name}`); return; }
   const base = musterPoints(state, m.team).find(q => q.base), foe = Object.entries(state.sides || {}).find(([t]) => t !== m.team), fb = foe && foe[1].base;
   const away = base && fb ? (() => { const d = Math.hypot(base.x - fb.x, base.y - fb.y) || 1; return [pt.x + (base.x - fb.x) / d * 2000, pt.y + (base.y - fb.y) / d * 2000]; })() : [pt.x, pt.y + 2000];
-  const rear = pt.base || !base || Math.hypot(base.x - pt.x, base.y - pt.y) < 150 ? away : [base.x, base.y];   // the defenders' rear: back towards their base (at the base: away from the enemy's)
+  const rear = pt.entry ? [pt.entry.ex, pt.entry.ey] : pt.base || !base || Math.hypot(base.x - pt.x, base.y - pt.y) < 150 ? away : [base.x, base.y];   // the defenders' rear: back towards their base (at the base: away from the enemy's)
   const protectedRoad = initial ? (x,y) => inNoEntry(state,ctx,x,y) : null;
   const col = setup ? null : roadChain(terrain, pt.x, pt.y, rear[0], rear[1], 800, protectedRoad);
   const firstSq = state.squads.length, firstUnit = state.units.length;
@@ -842,7 +850,7 @@ export function applyCommand(state, ctx, cmd) {
   }
   if (cmd.type === 'replaceCrew' || cmd.type === 'replaceTruck') return replaceTeam(state, ctx, cmd);
   if (cmd.type === 'pause') {
-    if (!cmd.paused && !state.invasion?.prep && openingDeployment(state) && state.musters?.red && !state.units.some(u=>u.team==='red')) {
+    if (!cmd.paused && !state.invasion?.prep && openingDeployment(state) && state.musters?.red && !state.ai && !state.units.some(u=>u.team==='red')) {
       state.log.push({ t:state.time, msg:'Waiting for the attackers to deploy on a protected road' }); return;
     }
     state.paused = !!cmd.paused; return;
@@ -861,7 +869,7 @@ export function applyCommand(state, ctx, cmd) {
       return;
     }
     for (const sq of new Set(units.filter(u => u.area).map(u => u.squad))) dropArea(state, sq);   // a direct order ends a squad's defence area
-    for (const u of units) if (u.mission) { u.mission = null; state.log.push({ t: state.time, msg: u.name + ' left its supply mission' }); }
+    for (const u of units) if (u.convoy) { u.convoy = null; state.log.push({ t: state.time, msg: u.name + ' left its supply mission' }); }
     for (const u of units) {
       if (u.pickup) { const truck = state.units.find(t => t.id === u.pickup); if (truck) cancelTrip(state,truck,'Pickup cancelled'); }
       if (u.shelter) u.shelter.resume = null;
@@ -1509,6 +1517,7 @@ export function step(state, ctx, dt = TICK) {
   if (state.smoke && state.smoke.length && state.tick % 20 === 0) state.smoke = state.smoke.filter(c => state.time <= c.t0 || smokeDensity(c, state.time) > 0);
   noEntryAfter(state, ctx, ne);
   enforceCapacity(state,ctx,ne);
+  if (state.ai) aiStep(state, ctx, dt);
   invasionStep(state, dt); if (state.winner) return;
   // A side is out when nobody of it is left and (where it can buy) it can't afford anything more: money works as tickets.
   const onMap = new Set(state.units.filter(u => u.alive).map(u => u.team));
@@ -2082,7 +2091,7 @@ function truckStep(state, ctx, u, dt) {
   if (u.order) { tankMove(state, ctx, u, dt); return; }
   u.speed = 0;
   if (u.trip) return tripStep(state, ctx, u, dt);
-  if (u.mission) return missionStep(state, ctx, u, dt);
+  if (u.convoy) return missionStep(state, ctx, u, dt);
   if (!r) return;
   const base = r.pickup || supplyBase(state,u.team,u);
   const atPickup = base && (base.zone == null ? Math.hypot(u.x-base.x,u.y-base.y) <= base.r+8 :

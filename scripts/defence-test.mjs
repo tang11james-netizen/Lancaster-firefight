@@ -142,7 +142,7 @@ assert(INVASION.income < 2 && INVASION.prep === 420);
   send(s, 'mission', { trucks: trucks.map(v => v.id) });
   const m = s.missions[0];
   assert(m && m.points.length >= 1 && m.line.length > 2, 'route made at once');
-  const loads = trucks.flatMap(v => v.mission.loads.map(l => l.ammo));
+  const loads = trucks.flatMap(v => v.convoy.loads.map(l => l.ammo));
   assert(loads.includes('wire') && loads.includes('sandbags') && loads.includes('infantry'), loads.join());
   // drag a point somewhere no truck can drive: route unchanged; to a good spot: changed
   const before = JSON.stringify(m.line);
@@ -152,7 +152,7 @@ assert(INVASION.income < 2 && INVASION.prep === 420);
   send(s, 'missionRoute', { mission: m.id, index: 0, x: p[0] + 12, y: p[1] + 12 });
   assert(m.line.length > 2);
   run(s, 400);
-  assert(!s.missions.length && trucks.every(v => !v.mission && !v.loads.length), JSON.stringify(s.log.slice(-6)));
+  assert(!s.missions.length && trucks.every(v => !v.convoy && !v.loads.length), JSON.stringify(s.log.slice(-6)));
   const o = s.invasion.objectives[0], here = s.crates.filter(k => Math.abs(k.x - o.x) < 70 && Math.abs(k.y) < 70);
   assert(here.length >= loads.length, 'every crate set down at the objective');
   assert(Math.hypot(trucks[0].x - trucks[1].x, trucks[0].y - trucks[1].y) > 8, 'trucks parked apart');

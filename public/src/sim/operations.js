@@ -234,7 +234,7 @@ export function behindBags(s, u, source) {
 }
 
 export const idleTruck = (s,t,team) => t?.alive && t.team === team && t.kind === 'truck' && !t.fixedGun &&
-  !t.towGun && !t.run && !t.trip && !t.mission && !t.order && !t.immobile && !seatsTaken(s,t);
+  !t.towGun && !t.run && !t.trip && !t.convoy && !t.order && !t.immobile && !seatsTaken(s,t);
 export function atBase(s,team) {
   const b = s.sides[team].base;
   if (!b) return [];
@@ -367,7 +367,7 @@ const PARK_GAP = 11;
 export function parkingSpot(s, ctx, v, o) {
   const t = ctx.terrain, d = o.drop, taken = [];
   for (const u of s.units) if (u !== v && u.alive && (u.kind === 'truck' || u.kind === 'tank' || u.kind === 'gun') && !u.carried) {
-    taken.push(u); const dest = u.trip?.drop || u.mission?.park; if (dest) taken.push(dest);
+    taken.push(u); const dest = u.trip?.drop || u.convoy?.park; if (dest) taken.push(dest);
   }
   const ok = (x, y) => { const i = t.at(x, y); return i >= 0 && vehPassable(t, i) && inZone(o, x, y) && t.deckId[i] < 0 && taken.every(p => Math.hypot(p.x - x, p.y - y) >= PARK_GAP); };
   if (ok(d.x, d.y)) return { x: d.x, y: d.y };

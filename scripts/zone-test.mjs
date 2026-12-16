@@ -88,3 +88,20 @@ for (const o of sites.values()) {
   assert(truck.loads.length===1 && inZone(o,truck.x,truck.y),'Supply pickup at '+o.name);
 }
 console.log(pins.length,'protected road pins and', sites.size, 'captured objective pickups OK');
+
+// Dec 16 (Yusuf): defending alone, the attacking AI buys after preparation at its base and on roads over the north
+// edge, then goes for Objective 1 (here undefended, so it takes it).
+{
+  const s = createGame(map,t,{muster:true, ai:true, seed:7}); s.paused = false;
+  const { aiEntries } = await import('../public/src/sim/redai.js');
+  const entries = aiEntries(s,ctx), o = s.invasion.objectives[0];
+  assert(entries.length >= 3 && entries.every(e => e.y > map.bounds.minY + 20), 'roads in over the north edge');
+  assert(!s.units.some(u=>u.team==='red'), 'no attackers before they buy');
+  while (s.time < s.invasion.prep) step(s,ctx);
+  const red = s.units.filter(u=>u.team==='red');
+  assert(red.length > 30 && red.some(u=>u.kind==='tank'), 'first wave bought: '+red.length);
+  assert(s.log.some(l=>/arrived at Morecambe HQ/.test(l.msg)) && s.log.some(l=>/arrived at the north edge/.test(l.msg)));
+  for (let i=0;i<20*600 && !s.inv.cur;i++) step(s,ctx);
+  assert(s.inv.cur === 1, 'the AI took the undefended Objective 1 ('+o.name+')');
+  console.log('attacking AI: %d men from %d road entries and the base, Objective 1 taken %d s after preparation', red.length, entries.length, Math.round(s.time - s.invasion.prep));
+}
