@@ -11,7 +11,7 @@ import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js'
 import { attacking, openingDeployment, captured, baseAt, roadPin, supplySites, closest } from './attack.js';
 import { inZone as inObjective } from './zones.js';
 import { dropArea } from './areas.js';
-import { createMission, moveRoutePoint, cancelMission, missionStep } from './missions.js';
+import { createMission, moveRoutePoint, missionDest, cancelMission, missionStep } from './missions.js';
 import { setupAI, aiStep, aiEntries } from './redai.js';
 import { idleTruck, runPlans, runRescues, planCommand, dispatch, passengerOrder, tripStep, cancelTrip, behindBags } from './operations.js';
 import { CRAM, SHELL_PRICE, SHELTER, breach, damageBuilding, fieldStep, opening, sendRunner, supplyNearby, takeCover } from './field.js';
@@ -186,7 +186,7 @@ const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d 
 export const lookDir = u => (u.kind === 'tank' ? u.turret ?? u.facing : u.facing) || 0;   // where his eyes (a tank: its sights) point
 export const inFront = (u, x, y) => angDiff(Math.atan2(y - u.y, x - u.x), lookDir(u)) <= FRONT_ARC;
 export const SNIPER_VIEW = 450;   // a scoped rifle sees further ahead
-export const viewRange = u => u.kind === 'tank' ? TANK.view : u.weapon === 'sniper' ? SNIPER_VIEW : VIEW_RANGE;
+export const viewRange = u => u.kind === 'tank' ? TANK.view : u.weapon === 'sniper' || u.spotter ? SNIPER_VIEW : VIEW_RANGE;
 export const noiseOf = e => isVehicle(e) ? (e.path.length && e.order ? (e.kind === 'tank' ? TANK_NOISE : GUN_NOISE)[e.order.mode || 'normal'] : (e.kind === 'tank' ? TANK_NOISE : GUN_NOISE).still)
   : (e.path.length && e.order ? MOVE_MODES[e.order.mode || 'normal'].hear : STILL_HEAR);
 export function notices(state, u, e, d) {
@@ -219,6 +219,10 @@ const ENGINEERS = [{ role: 'Squad Leader', rank: 'SSgt', weapon: 'carbine', team
   { role: 'Combat Engineer', rank: 'Spc', weapon: 'carbine', team: 'A' }, { role: 'Combat Engineer', rank: 'Pfc', weapon: 'gren', team: 'A' },
   { role: 'Team Leader', rank: 'Sgt', weapon: 'carbine', team: 'B' }, { role: 'Automatic Rifleman', rank: 'Spc', weapon: 'm249', team: 'B' },
   { role: 'Combat Engineer', rank: 'Spc', weapon: 'carbine', team: 'B' }, { role: 'Combat Engineer', rank: 'Pfc', weapon: 'carbine', team: 'B' }];
+// Two-man support teams (Dec 16, Yusuf): a heavy machine gun team and a sniper with his spotter. Both hold their
+// position under mortar and artillery fire, like a fixed post (field.js takeCover).
+const HMG_TEAM = [{ role: 'HMG Gunner', rank: 'Spc', weapon: 'hmg', extra: { fixed: true, tag: 'H' } }, { role: 'Assistant Gunner', rank: 'Pfc', weapon: 'carbine', extra: { fixed: true } }];
+const SNIPER_TEAM = [{ role: 'Sniper', rank: 'Sgt', weapon: 'sniper', extra: { fixed: true, tag: 'S' } }, { role: 'Spotter', rank: 'Spc', weapon: 'dmr', extra: { fixed: true, spotter: true } }];
 const MEDICS = [{ role: 'Senior Medic', rank: 'Sgt' }, { role: 'Combat Medic', rank: 'Spc' }, { role: 'Combat Medic', rank: 'Spc' }];
 const TEAMS_AB = (b = 'Bravo') => [{ key: 'A', name: 'Alpha' }, { key: 'B', name: b }];
 // Infantry-type sections: roster, fire teams, and what the squad is called.
@@ -228,6 +232,8 @@ export const SQUAD_TYPES = {
   rifle_jav: { roster: [...ALPHA, ...BRAVO_AT('javelin')], teams: TEAMS_AB('Bravo AT'), name: n => `${ordinal(n)} Squad` },
   rifle_mk: { roster: [...ALPHA, ...BRAVO_MARKSMAN], teams: TEAMS_AB('Bravo Marksman'), name: n => `${ordinal(n)} Squad` },
   engineer: { roster: ENGINEERS.map(r => ({ ...r, extra: { eng: true } })), teams: TEAMS_AB(), name: n => `${ordinal(n)} Engineer Squad` },
+  hmg_team: { roster: HMG_TEAM, teams: [], name: n => `HMG Team ${n}`, formation: 'line' },
+  sniper_team: { roster: SNIPER_TEAM, teams: [], name: n => `Sniper Team ${n}`, formation: 'line' },
   medic: { roster: MEDICS.map(r => ({ ...r, weapon: 'carbine', extra: { medic: true, tag: '+' } })), teams: [], name: n => `Medic Team ${n}`, formation: 'line' },
   m252: { roster: MORTAR_CREW.map(r => ({ ...r, weapon: 'carbine', extra: { tag: 'M' } })), teams: [], name: n => `Mortar ${n} (81 mm)`, kind: 'mortar', wpn: 'm252' },
   m224: { roster: MORTAR_CREW.map(r => ({ ...r, weapon: 'carbine', extra: { tag: 'M' } })), teams: [], name: n => `Mortar ${n} (60 mm)`, kind: 'mortar', wpn: 'm224' },
@@ -248,6 +254,8 @@ export const CATALOGUE = [
   { id: 'm224', section: 'Artillery section', name: 'M224 60 mm light mortar', cost: 3, men: 9, desc: 'Carried on foot by 9 men (incl. forward observer). 70 m - 3.5 km, 1 round / 3 s, small blast.' },
   { id: 'cram', section: 'Air defence', name: 'C-RAM', cost: 8, men: 2, desc: 'Automatic defence against incoming threats. Can miss. Includes its own truck and uses C-RAM crates.' },
   { id: 'truck', section: 'Logistics section', name: 'M1083 MTV truck', cost: 1, men: 1, desc: 'One driver. Two passenger seats in the cab, and three crates or 18 soldiers in the back. Each crate uses six back seats. Available for objective deliveries.' },
+  { id: 'hmg_team', section: 'Support teams', name: 'HMG team', cost: 1.5, men: 2, desc: 'M2 .50 cal gunner and assistant. Holds its position under shellfire.' },
+  { id: 'sniper_team', section: 'Support teams', name: 'Sniper team', cost: 1.5, men: 2, desc: 'Sniper with an M2010 rifle and a spotter who sees as far as he does. Holds its position under shellfire.' },
   { id: 'medic', section: 'Medical section', name: 'Medic team', cost: 1.5, men: 3, desc: 'Three medics: each goes to wounded men within 40 m and patches them up (to 80 hp).' },
   { id: 'tank', section: 'Armour', name: 'M1A2 Abrams tank', cost: 20, men: 4, desc: 'Crew of 4. Rifles can\'t hurt it; 120 mm gun and coaxial machine gun.' },
 ];
@@ -491,7 +499,7 @@ function forces(state, map, terrain) {
     const spots = []; for (let i = -9; i <= 2; i++) for (let j = -7; j <= 7; j++) spots.push([i * 34, j * 34]);
     spots.sort((a, b) => (Math.hypot(a[0], a[1]) + Math.max(0, a[0]) * 1.5) - (Math.hypot(b[0], b[1]) + Math.max(0, b[0]) * 1.5));   // spread out behind the start point first
     let spotK = 0; const numbered = counters[team], first = state.squads.length;
-    for (const type of ['rifle', 'rifle_cg', 'rifle_jav', 'rifle_mk', 'engineer', 'medic', 'm252', 'm224']) for (let k = 0; k < (buy[type] || 0); k++) {
+    for (const type of ['rifle', 'rifle_cg', 'rifle_jav', 'rifle_mk', 'engineer', 'hmg_team', 'sniper_team', 'medic', 'm252', 'm224']) for (let k = 0; k < (buy[type] || 0); k++) {
       const ST = SQUAD_TYPES[type], [ox, oy] = rot(...spots[spotK++ % spots.length]), [cx, cy] = nearestOpen(terrain, ...inMap(bx0 + ox, by0 + oy)), form = ST.formation || 'arrow';
       const nameKey = type.startsWith('rifle') ? 'rifle' : type === 'm252' || type === 'm224' ? 'mortar' : type; numbered[nameKey] = (numbered[nameKey] || 0) + 1;
       const slots = formationSlots(form, ST.roster.length, cx, cy, face), ids = ST.roster.map((ro, j) => { const [x, y] = nearestOpen(terrain, ...slots[j]); return man(team, x, y, ro, { squad: sid, facing: face }).id; });
@@ -836,6 +844,7 @@ export function applyCommand(state, ctx, cmd) {
   if (cmd.type === 'mission') return createMission(state, ctx, cmd);
   if (cmd.type === 'missionRoute') return moveRoutePoint(state, ctx, cmd);
   if (cmd.type === 'cancelMission') return cancelMission(state, cmd);
+  if (cmd.type === 'missionDest') return missionDest(state, ctx, cmd);
   if (cmd.type === 'collectSupplies') {
     if (!attacking(state,cmd.team) || !captured(state,cmd.zone) || state.winner) return;
     const t = state.units.find(u=>u.id===cmd.truck);
@@ -1064,7 +1073,7 @@ export const rearTaken = (state, v) => Math.max(0, seatsTaken(state, v) - TRUCK.
 const freeCrates = (state, v) => Math.floor((rearSeats(v) - rearTaken(state, v)) / TRUCK.crateSeats);
 // cmd { type: 'board', groups: [squad or team keys], truck: unit id }: the men walk to the truck and climb in when it is
 // standing still. A group that would not fit stays where it is.
-function boardTruck(state, ctx, cmd, groups) {
+export function boardTruck(state, ctx, cmd, groups) {
   const v = state.units.find(u => u.id === cmd.truck); if (!v || !v.alive || v.kind !== 'truck' || v.team !== cmd.team) return;
   if (v.fixedGun || v.towGun || v.trip) { state.log.push({ t: state.time, msg: `${v.name}: reserved for gun crew` }); return; }
   for (const [, g] of groups) {

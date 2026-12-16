@@ -159,4 +159,26 @@ assert(INVASION.income < 2 && INVASION.prep === 420);
   JSON.parse(JSON.stringify(s));
   console.log('supply mission: %d trucks, %d crates (%s), route with %d points', trucks.length, loads.length, [...new Set(loads)].join('/'), m.points.length);
 }
-console.log('Preparation, wire, sandbags, shelters, direct building and squad areas, supply missions OK');
+
+// Round 3: supply missions carry troops from the army base and can be sent elsewhere; HMG and sniper teams.
+{
+  const s = start(); s.crates = [];
+  const v = buy(s, 'truck')[0], men = buy(s, 'rifle'), q = s.squads.find(g => g.id === men[0].squad);
+  for (const u of men) Object.assign(u, { x: s.sides.blue.base.x + 5, y: s.sides.blue.base.y + 5, building: null, atBase: true });
+  send(s, 'mission', { trucks: [v.id], squads: [q.id] });
+  const m = s.missions[0];
+  assert(v.convoy.phase === 'toBase' && v.convoy.squads[0] === q.id, 'goes for the troops first');
+  assert(v.convoy.loads.length === 1, 'nine riders leave room for one crate: ' + v.convoy.loads.length);
+  send(s, 'missionDest', { mission: m.id, zone: 1 });
+  assert(m.zone === 1 && s.invasion.objectives[1].poly && m.line.length > 2, 'new destination');
+  run(s, 500);
+  const o = s.invasion.objectives[1];
+  assert(!s.missions.length && !v.convoy, JSON.stringify(s.log.slice(-6)));
+  assert(men.every(u => !u.ride && Math.abs(u.x - o.x) < 70), 'troops got out at the new objective');
+  assert(s.crates.some(k => Math.abs(k.x - o.x) < 70), 'crate set down there');
+  const h = buy(s, 'hmg_team'), sn = buy(s, 'sniper_team');
+  assert(h.length === 2 && h.some(u => u.weapon === 'hmg') && h.every(u => u.fixed), 'HMG team: gunner and assistant');
+  assert(sn.length === 2 && sn.some(u => u.weapon === 'sniper') && sn.some(u => u.spotter) && G.viewRange(sn.find(u => u.spotter)) > G.VIEW_RANGE, 'sniper and spotter');
+  console.log('supply mission with a squad aboard, redirected to Objective 2; HMG and sniper teams');
+}
+console.log('Preparation, wire, sandbags, shelters, direct building and squad areas, supply missions, troops, HMG and sniper teams OK');

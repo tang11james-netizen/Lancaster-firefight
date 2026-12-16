@@ -148,7 +148,7 @@ function seekCover(t, u) {
 
 // Soldiers holding a fixed position (guard, heavy machine gun, sniper) stay put under shellfire (Yusuf, Dec 16).
 export const FIXED_POSTS = ['guard', 'hmg', 'sniper'];
-export const holdsFixedPost = (s, u) => !!s.plans && s.plans.some(z => z.posts.some(p => p.unit === u.id && FIXED_POSTS.includes(p.slot || 'guard')));
+export const holdsFixedPost = (s, u) => !!u.fixed || !!s.plans && s.plans.some(z => z.posts.some(p => p.unit === u.id && FIXED_POSTS.includes(p.slot || 'guard')));
 // The nearest indirect fire shelter of his side with room, within reach (Dec 16).
 function freeShelter(s, t, u) {
   const list = (s.shelters || []).filter(h => h.team === u.team && distance(h, u) <= SHELTER.seek);

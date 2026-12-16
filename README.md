@@ -85,6 +85,12 @@ attackers' base moved inland to Low Lane, Torrisholme, about 1 km from the Morec
 south round it. Later the same day another 250 m came off the north and 500 m off the south (`CROP.north` 8814.6,
 `CROP.south` 500; grid references are unchanged), and the whole no-entry zone moved 500 m south.
 
+**Bigger no-entry zone (Dec 16 night, Yusuf's drawing IMG_0345).** The defenders' no-entry zone now takes in everything
+west of the West Coast Main Line and north of Morecambe Road (A589), and east of the railway everything north of the
+Bay Gateway (A683) until it meets the old line near Slyne. The edge runs 40 m north of both roads, so the roads stay
+open to defenders. Three objective 1 sites fell inside it and were dropped: Beaumont Gate Farm, Watery Lane estate
+and Lancaster and Morecambe College.
+
 **Attacking AI (Dec 16).** With **Play alone** as the defender, the computer plays the attackers with the attacker's
 £100M (`public/src/sim/redai.js`). Twenty seconds before preparation ends it buys a wave of five rifle squads and a
 tank, at Morecambe HQ and on the roads that come in over the north edge of the map. When preparation ends every
@@ -180,7 +186,13 @@ Tap any unclaimed objective in the list to plan ahead, even while paused.
   more ammunition and building stores), then all follow one blue route to the objective. The route is made at once
   with a few white points; drag one to another spot a truck can drive to and the route is worked out again through it
   (it stays as it was if there is no road that way). The trucks park apart in the objective and set every crate down.
-  The × next to the mission cancels it; a direct move order takes one truck off it.
+  Tick squads under **Troops to bring** to take them along: the trucks fetch them from the army base first (each squad
+  rides in one truck, two in the cab and the rest in the back), and their seats come off the crates. They get out at
+  the objective with the crates.
+  Routes are hidden until you press **Logistics** in the top bar (they also show in an objective's Logistics tab). That
+  button lists every mission: **Go to** sends it to another objective (a new route from the warehouse), **Show** frames
+  its route, **Cancel** stops it where it is. The × in the objective's list also cancels it; a direct move order takes
+  one truck off it.
 - Arriving trucks never stop on top of each other: each one parks at least 11 m from the others inside the objective.
 - **The objective card** at the top of the panel lists the supplies requested (what the blueprints need and what is
   on site), the ammunition (rounds carried and crates there) and the troops requested for posts and squad areas.
@@ -213,6 +225,8 @@ Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 | Artillery | M224 60 mm light mortar, carried by its section | £3M | 9 |
 | Air defence | C-RAM | £8M | 2 |
 | Logistics | M1083 supply truck (driver, two cab seats) | £1M | 1 |
+| Support | HMG team (M2 .50 cal gunner + assistant; holds under shellfire) | £1.5M | 2 |
+| Support | Sniper team (M2010 sniper + spotter who sees as far; holds under shellfire) | £1.5M | 2 |
 | Medical | Medic team (3 medics) | £1.5M | 3 |
 | Armour | M1A2 Abrams tank | £20M | 4 |
 
@@ -230,7 +244,7 @@ roads behind them.
   5.9 km, every 4 s. The **120 mm heavy mortar** is towed like the L118: 200 m - 7.2 km, every 8 s, a blast a bit
   bigger than the 105 mm. Smaller rounds leave smaller craters.
 - **Ammunition per weapon:** each weapon only uses its own calibre. A supply run fetches rounds for the weapon nearest
-  where you drop the crate (105 mm: 24 a pallet, 120 mm: 30, 81 mm: 72, 60 mm: 96); the crew keep 10 (105 / 120 mm),
+  where you drop the crate (doubled Dec 16: 105 mm: 48 a pallet, 120 mm: 60, 81 mm: 144, 60 mm: 192); the crew keep 10 (105 / 120 mm),
   24 (81 mm) or 30 (60 mm) of each kind ready, and mortar crews carry 4 bombs a trip.
 - **Medics** (marked "+") without a treatment point go to the nearest wounded man of yours within 40 m (when you haven't just ordered them to
   move and they are not pinned down), and patch him up at 4 hp a second, to 80 hp. Two medics never treat the same man.
