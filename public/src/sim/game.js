@@ -11,7 +11,7 @@ import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js'
 import { attacking, openingDeployment, captured, baseAt, roadPin, supplySites, closest } from './attack.js';
 import { inZone as inObjective } from './zones.js';
 import { idleTruck, runPlans, runRescues, planCommand, dispatch, passengerOrder, tripStep, cancelTrip, behindBags } from './operations.js';
-import { CRAM, SHELL_PRICE, breach, damageBuilding, fieldStep, opening, sendRunner, supplyNearby, takeCover } from './field.js';
+import { CRAM, SHELL_PRICE, SHELTER, breach, damageBuilding, fieldStep, opening, sendRunner, supplyNearby, takeCover } from './field.js';
 
 export const TICK = 1 / 20;          // fixed simulation step (s)
 const SPEED = 1.7;                   // walking speed on open ground (m/s)
@@ -129,9 +129,16 @@ export const ENG = {
   sandbags: { name: 'sandbag walls', crate: 270, coil: 6, rate: 0.6, slow: 0.3, reach: 0.9 },   // Dec 16 (Yusuf: much cheaper): 270 m a crate, was 90
   wire: { name: 'barbed wire', crate: 600, coil: 15, rate: 0.4, slow: 0.12, reach: 1.3 },
   mines: { name: 'anti-tank mines', crate: 20, carry: 2, gap: 6, dig: 20, tank: 60 },
+  // Indirect fire shelter (Yusuf, Dec 16): a sandbagged dugout built from a sandbag crate (bags = metres of sandbags
+  // it uses). Soldiers near a mortar or shell impact run to the nearest free one of their side and sit it out
+  // (cap = men inside). Inside, only a direct hit hurts. Sizes and times are my picks.
+  shelter: { name: 'indirect fire shelters', supply: 'sandbags', carry: 1, ...SHELTER },
   range: 30, maxLine: 500, handle: 4,
 };
 export const isEngLoad = a => a === 'traps' || a === 'sandbags' || a === 'wire' || a === 'mines';
+// The crate a defence is built from (a shelter is built from sandbags) and how much of it one piece needs.
+export const supplyFor = what => (ENG[what] && ENG[what].supply) || what;
+export const pieceNeed = what => (ENG[what] && ENG[what].bags) || 0.05;
 // The far (north) bank of the Lune, from the map's flood-filled mask (run-length packed), as a lookup.
 function farTest(map) {
   const G = map.bankGrid || map.farGrid; if (!G) return null; const a = new Uint8Array(G.w * G.h); let k = 0, f = 0; for (const n of G.runs) { if (f) a.fill(1, k, k + n); k += n; f ^= 1; }
@@ -2198,7 +2205,7 @@ function alongLine(line, step) {
 }
 // Wire and sandbags use segments. Mines and traps use points. Status 0 open, 1 in progress, 2 done, 3 unreachable.
 export function engTasks(what, line) {
-  if (what==='traps') return [{p:[...line[0]],s:0}];
+  if (what==='traps' || what==='shelter') return [{p:[...line[0]],s:0}];
   const pts = alongLine(line, ENG[what].coil || ENG.mines.gap);
   return what !== 'mines' ? pts.slice(1).map((b, i) => ({ a: pts[i], b, s: 0 })) : pts.map(p => ({ p, s: 0 }));
 }
@@ -2244,6 +2251,10 @@ function engineerStep(state, ctx, u, dt) {
   if (W.phase === 'fetch') {
     if (!T_.some(t => t.s === 0)) { done(); return false; }
     if (!crate || crate.n <= 0) { u.work = null; return false; }
+    // Objective plans (Yusuf, Dec 16): while the supplies are inside the objective the engineers build straight from
+    // them, wherever they are in it: no walking back and forth to the crate. The crate still runs down.
+    const site = job.zone != null && state.invasion && state.invasion.objectives[job.zone];
+    if (site && inObjective(site, crate.x, crate.y)) { W.phase = 'take'; W.t = 1; u.order = null; u.path = []; return true; }
     if (Math.hypot(u.x - crate.x, u.y - crate.y) < 2.5) { W.phase = 'take'; W.t = ENG.handle; u.order = null; u.path = []; return true; }
     if (!u.path.length && !walkTo(state, ctx, u, crate.x, crate.y)) u.work = null;
     return false;
@@ -2260,7 +2271,8 @@ function engineerStep(state, ctx, u, dt) {
         if (job.planId && len - take >= 0.05) T_.push({ a: t.b, b: end, s: 0 });
       }
       crate.n = Math.round((crate.n - take) * 10) / 10; t.s = 1; W.tasks.push(i);
-    } else { for (let i = 0; i < T_.length && W.tasks.length < E.carry && crate.n > 0; i++) if (T_[i].s === 0) { T_[i].s = 1; crate.n--; W.tasks.push(i); } }
+    } else { const per = E.bags || 1;
+      for (let i = 0; i < T_.length && W.tasks.length < E.carry && crate.n >= per - 1e-6; i++) if (T_[i].s === 0) { T_[i].s = 1; crate.n = Math.round((crate.n - per) * 10) / 10; W.tasks.push(i); } }
     if (crate.n <= 0.05) { state.crates = state.crates.filter(k => k !== crate); if (T_.some(t => t.s === 0)) state.log.push({ t: state.time, msg: `${g.name}: the crate of ${E.name} is empty` }); }
     if (!W.tasks.length) { done(); return true; }
     W.phase = 'go'; return true;
@@ -2287,7 +2299,7 @@ function engineerStep(state, ctx, u, dt) {
     return true;
   }
   W.t -= dt; if (W.t > 0) return true;
-  const pieces=state[job.what] ||= [];
+  const pieces = job.what === 'shelter' ? (state.shelters ||= []) : (state[job.what] ||= []);
   pieces.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, team: u.team, x: t.p[0], y: t.p[1] });
   if (job.what==='traps') syncTraps(ctx.terrain,state.traps);
   t.s = 2; W.tasks.shift(); W.phase = W.tasks.length ? 'go' : 'fetch'; if (W.phase === 'fetch' && !T_.some(q => q.s === 0)) done();
@@ -2295,7 +2307,7 @@ function engineerStep(state, ctx, u, dt) {
 }
 function finishJob(state, g) {
   const job = g.job; if (!job) return; const laid = job.tasks.filter(t => t.s === 2).length;
-  state.log.push({ t: state.time, msg: job.what === 'traps' ? g.name+' built '+laid+' tank trap'+(laid===1?'':'s') : job.what === 'sandbags' ? g.name + ' finished ' + laid + ' sandbag sections' : job.what === 'wire' ? `${g.name}: barbed wire laid (${laid} of ${job.tasks.length} lengths)` : `${g.name}: ${laid} of ${job.tasks.length} anti-tank mines laid` });
+  state.log.push({ t: state.time, msg: job.what === 'traps' ? g.name+' built '+laid+' tank trap'+(laid===1?'':'s') : job.what === 'shelter' ? g.name+' built '+laid+' indirect fire shelter'+(laid===1?'':'s') : job.what === 'sandbags' ? g.name + ' finished ' + laid + ' sandbag sections' : job.what === 'wire' ? `${g.name}: barbed wire laid (${laid} of ${job.tasks.length} lengths)` : `${g.name}: ${laid} of ${job.tasks.length} anti-tank mines laid` });
   if (job.planId) {
     const plan = state.plans.flatMap(z => z.jobs).find(j => j.id === job.planId);
     if (plan) {
@@ -2316,6 +2328,8 @@ function sweepJobs(state) {
 }
 // Barbed wire: how far along a piece of wire is a point, and is it caught in it?
 export const segDist = (px, py, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / L2)) : 0; return [Math.hypot(px - a[0] - dx * t, py - a[1] - dy * t), t]; };
+export const shelterAt = (state, u) => u.building == null ? (state.shelters || []).find(h => h.team === u.team && Math.hypot(h.x - u.x, h.y - u.y) <= ENG.shelter.r) : null;
+export const inShelter = (state, u) => !!shelterAt(state, u);
 export function inBags(state, x, y) { for (const g of state.sandbags || []) { if (Math.abs(x - g.a[0]) > 20 && Math.abs(x - g.b[0]) > 20) continue; if (segDist(x, y, g.a, g.b)[0] < ENG.sandbags.reach) return true; } return false; }
 export function inWire(state, x, y) { for (const w of state.wire || []) { if (Math.abs(x - w.a[0]) > 20 && Math.abs(x - w.b[0]) > 20) continue; if (segDist(x, y, w.a, w.b)[0] < ENG.wire.reach) return true; } return false; }
 // A vehicle on the move: it flattens any wire under it (a gap the width of the vehicle) and sets off the other side's
@@ -2389,6 +2403,9 @@ export function shellImpact(state, ctx, sh) {
     if (sameHouse) {   // Closed layers protect occupants from direct damage.
       o.sup = Math.min(100, o.sup + 100 * Math.min(1, P)); o.morale -= 15;
       if (exposed === o.floor && dist < B.house) dmg = (60 + 60 * (1 - dist / B.house)) * P;
+    } else if (!o.layer && inShelter(state, o)) {   // in an indirect fire shelter: only a direct hit hurts
+      o.sup = Math.min(100, o.sup + 25 * fall);
+      if (dist < Math.min(B.kill, ENG.shelter.r)) dmg = 80 * P;
     } else if (o.building != null) {   // in another building: the walls stop most of it
       o.sup = Math.min(100, o.sup + 60 * fall); o.morale -= 4 * fall;
       if (dist < B.wound) dmg = 30 * (1 - dist / B.wound) * P;

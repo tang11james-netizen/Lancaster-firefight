@@ -7,6 +7,9 @@ export const COVER_TIME = 60;
 export const HOLE_RADIUS = 3;
 export const CRAM = { radius: 350, chance: 0.6, capacity: 12 };
 export const SHELL_PRICE = { he: 1000, smoke: 1500 };
+// Indirect fire shelter (Yusuf, Dec 16): bags = metres of sandbags it takes, dig = seconds to build, cap = men inside,
+// r = its radius, seek = how far men run to one when shells land. My picks.
+export const SHELTER = { bags: 30, dig: 60, cap: 10, r: 3.5, seek: 200 };
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const onFoot = u => u.hammer && u.alive && !u.mounted;
 const available = u => onFoot(u) && !u.broken && !u.shelter && !u.fetch && !u.work && u.board == null;
@@ -143,17 +146,39 @@ function seekCover(t, u) {
   u.path = path;
 }
 
+// Soldiers holding a fixed position (guard, heavy machine gun, sniper) stay put under shellfire (Yusuf, Dec 16).
+export const FIXED_POSTS = ['guard', 'hmg', 'sniper'];
+export const holdsFixedPost = (s, u) => !!s.plans && s.plans.some(z => z.posts.some(p => p.unit === u.id && FIXED_POSTS.includes(p.slot || 'guard')));
+// The nearest indirect fire shelter of his side with room, within reach (Dec 16).
+function freeShelter(s, t, u) {
+  const list = (s.shelters || []).filter(h => h.team === u.team && distance(h, u) <= SHELTER.seek);
+  list.sort((a, b) => distance(a, u) - distance(b, u));
+  for (const h of list) {
+    const inside = s.units.filter(v => v.alive && v !== u && v.shelter && v.shelter.at === h.id).length;
+    if (inside >= SHELTER.cap) continue;
+    const a = inside * 2.4, r = Math.min(SHELTER.r - 0.8, 0.5 + 0.55 * (inside % 4)), x = h.x + Math.cos(a) * r, y = h.y + Math.sin(a) * r;
+    const path = findPath(t, u.x, u.y, x, y, [u.building], { startLayer: u.layer, goalLayer: 0 }) || findPath(t, u.x, u.y, h.x, h.y, [u.building], { startLayer: u.layer, goalLayer: 0 });
+    if (path) return { h, path, x: path[path.length - 1][0], y: path[path.length - 1][1] };
+  }
+  return null;
+}
 export function takeCover(s, ctx, hit, stopWork) {
   const affected = new Set(s.units.filter(u => onFoot(u) && distance(u, hit) <= 50).map(u => u.squad));
   if (!affected.size) return;
   for (const u of s.units) {
     if (!onFoot(u) || !affected.has(u.squad)) continue;
     if (u.shelter) { u.shelter.until = s.time + COVER_TIME; continue; }
+    if (holdsFixedPost(s, u)) continue;
     const resume = u.runner ? u.runner.resume : u.breach || u.work || u.fetch || u.board != null ? null : objective(u);
     u.shelter = { until: s.time + COVER_TIME, resume };
     stopWork(s, [u]);
     u.runner = null; u.breach = null; u.fetch = null; u.targetId = null;
-    seekCover(ctx.terrain, u);
+    const near = freeShelter(s, ctx.terrain, u);
+    if (near) {   // into the shelter
+      halt(u); u.shelter.at = near.h.id;
+      u.order = { kind: 'cover', x: near.x, y: near.y, building: null, floor: 0, mode: 'hurry' };
+      u.path = near.path;
+    } else seekCover(ctx.terrain, u);
   }
 }
 

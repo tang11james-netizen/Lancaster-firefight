@@ -1,8 +1,8 @@
-import { CRAM, HOLE_RADIUS, SUPPLY_RADIUS } from './sim/field.js';
+import { CRAM, HOLE_RADIUS, SUPPLY_RADIUS, SHELTER } from './sim/field.js';
 import { BASE_RADIUS } from './sim/attack.js';
 import { gridRef } from './grid.js';
 // Top-down canvas renderer. Reads game state, never changes it.
-import { centroid, isPinned, gunSpot, GUN } from './sim/game.js';
+import { centroid, isPinned, gunSpot, GUN, ENG } from './sim/game.js';
 import { contourSegments } from './sim/dem.js';
 import { offsetChain } from './sim/osm.js';
 
@@ -808,6 +808,47 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.fillStyle = '#5b6630'; ctx.strokeStyle = '#1f240f'; ctx.lineWidth = Math.max(0.06, 0.8 * k); ctx.beginPath(); ctx.arc(m.x, m.y, r, 0, 7); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#1f240f'; ctx.beginPath(); ctx.arc(m.x, m.y, r * 0.3, 0, 7); ctx.fill(); }
   }
+  // Defences drawn as what they are (Yusuf, Dec 16): built in their real colours, blueprints the same shape in blue.
+  const BLUEPRINT = '#1f6fd6', BLUE_FILL = 'rgba(70,150,255,.28)';
+  function wireShape(a, b, col) {
+    const [ax, ay] = a, [bx, by] = b, L = Math.hypot(bx - ax, by - ay), k = 1 / cam.zoom; if (L < 0.2) return;
+    ctx.strokeStyle = col; ctx.setLineDash([]);
+    if (cam.zoom < 0.8) { ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); return; }
+    const ux = (bx - ax) / L, uy = (by - ay) / L; ctx.lineWidth = Math.max(0.1, 1.1 * k);
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); for (let d = 0; d < L; d += 0.45) { const cx = ax + ux * d, cy = ay + uy * d; ctx.moveTo(cx + 0.5, cy); ctx.arc(cx, cy, 0.5, 0, 7); } ctx.stroke();
+  }
+  function bagShape(a, b, dark, light) {
+    const k = 1 / cam.zoom; ctx.setLineDash([]); ctx.lineCap = 'butt';
+    ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b);
+    ctx.strokeStyle = dark; ctx.lineWidth = Math.max(4 * k, 1.25); ctx.stroke();
+    ctx.strokeStyle = light; ctx.lineWidth = Math.max(2 * k, 0.95);
+    ctx.setLineDash([0.85, 0.11]); ctx.stroke(); ctx.setLineDash([]);
+  }
+  function mineShape(x, y, body, fuze) {
+    const k = 1 / cam.zoom, r = Math.max(0.45, 3 * k); ctx.setLineDash([]);
+    ctx.fillStyle = body; ctx.strokeStyle = fuze; ctx.lineWidth = Math.max(0.06, 0.8 * k); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = fuze; ctx.beginPath(); ctx.arc(x, y, r * 0.3, 0, 7); ctx.fill();
+  }
+  // An indirect fire shelter: a ring of sandbags round a roofed dugout, the way in on one side.
+  function shelterShape(x, y, blueprint) {
+    const k = 1 / cam.zoom, r = SHELTER.r, half = r * 0.72;
+    ctx.save(); ctx.translate(x, y); ctx.setLineDash([]);
+    ctx.fillStyle = blueprint ? BLUE_FILL : '#4a4237'; ctx.fillRect(-half, -half, 2 * half, 2 * half);   // the roof
+    if (!blueprint) { ctx.strokeStyle = '#6b6152'; ctx.lineWidth = Math.max(0.15, 0.8 * k); for (let q = -half + 0.7; q < half; q += 0.7) { ctx.beginPath(); ctx.moveTo(-half, q); ctx.lineTo(half, q); ctx.stroke(); } }
+    const dark = blueprint || '#493a25', light = blueprint ? 'rgba(200,225,255,.95)' : '#c9a868', gap = 1.1;
+    for (const [a, b] of [[[-r, -r], [r, -r]], [[r, -r], [r, r]], [[-r, r], [-r, -r]], [[-r, r], [-gap, r]], [[gap, r], [r, r]]]) bagShape(a, b, dark, light);
+    if (cam.zoom > 1.2 && !blueprint) { ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = `bold ${Math.max(0.8, 9 * k)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('S', 0, 0); }
+    ctx.restore();
+  }
+  // A blueprint piece, drawn as the thing it will be, in blue (red while the eraser is over it).
+  function blueprintPiece(what, t, col) {
+    const fill = col === BLUEPRINT ? 'rgba(200,225,255,.95)' : 'rgba(255,215,210,.95)';
+    if (what === 'traps') drawTrap(...t.p, col);
+    else if (what === 'shelter') shelterShape(...t.p, col);
+    else if (what === 'mines') mineShape(...(t.p || t.a), fill, col);
+    else if (what === 'wire') wireShape(t.a, t.b, col);
+    else bagShape(t.a, t.b, col, fill);
+  }
   // The engineers' plan (dashed: still to lay; red crosses: can't be reached) and the line being drawn.
   function drawTrap(x,y,blueprint) {
     const k=1/cam.zoom, r=Math.max(5*k,1.45);
@@ -828,12 +869,8 @@ export function makeRenderer(canvas, map, assets = {}) {
     const k = 1/cam.zoom;
     ctx.save();
     for (const {x,y} of state.traps || []) drawTrap(x,y);
-    for (const {a,b} of state.sandbags || []) {
-      ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b);
-      ctx.strokeStyle = '#493a25'; ctx.lineWidth = Math.max(4*k,1.25); ctx.stroke();
-      ctx.strokeStyle = '#c9a868'; ctx.lineWidth = Math.max(2*k,0.95);
-      ctx.setLineDash([0.85,0.11]); ctx.stroke(); ctx.setLineDash([]);
-    }
+    for (const {a,b} of state.sandbags || []) bagShape(a, b, '#493a25', '#c9a868');
+    for (const h of state.shelters || []) shelterShape(h.x, h.y, null);
     if (team !== 'blue' || !state.plans) { ctx.restore(); return; }
     function label(x,y,text,col) {
       ctx.font = 'bold ' + 12*k + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -852,10 +889,8 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (i < state.inv.cur) continue;
       for (const j of z.jobs) for (const t of j.tasks) {
         const erase=plan?.erase?.has(t);
-        if (t.s===2 || (j.squad && !erase)) continue;
-        const col=erase ? '#cd332f' : '#205d68';
-        if (j.what==='traps') drawTrap(...t.p,col);
-        else stroke(t.p ? [t.p,t.p] : [t.a,t.b],col);
+        if (t.s===2) continue;
+        blueprintPiece(j.what, t, erase ? '#cd332f' : t.s===3 ? '#c0392b' : BLUEPRINT);
       }
       if (plan?.zone !== i && cam.zoom < 2) continue;
       for (const [n,p] of z.posts.entries()) {
@@ -892,7 +927,12 @@ export function makeRenderer(canvas, map, assets = {}) {
         const [x,y]=plan.line[plan.line.length-1];
         ctx.beginPath(); ctx.arc(x,y,plan.radius,0,Math.PI*2);
         ctx.lineWidth=2*k; ctx.strokeStyle='#a22929'; ctx.stroke();
-      } else if (plan.line && plan.tool==='traps') drawTrap(...plan.line[0],'#226499');
+      } else if (plan.line && plan.tool==='traps') drawTrap(...plan.line[0],BLUEPRINT);
+      else if (plan.line && plan.tool==='shelter') shelterShape(...plan.line[0],BLUEPRINT);
+      else if (plan.line && plan.tool==='mines') { stroke(plan.line,'rgba(31,111,214,.5)'); let left=0;
+        for (let i=1;i<plan.line.length;i++) { const [ax,ay]=plan.line[i-1],[bx,by]=plan.line[i],d=Math.hypot(bx-ax,by-ay);
+          for (let q=left;q<=d;q+=ENG.mines.gap) mineShape(ax+(bx-ax)*q/d,ay+(by-ay)*q/d,'rgba(200,225,255,.95)',BLUEPRINT); left=(left-d)%ENG.mines.gap; if (left<0) left+=ENG.mines.gap; } }
+      else if (plan.line && (plan.tool==='wire' || plan.tool==='sandbags')) { for (let i=1;i<plan.line.length;i++) blueprintPiece(plan.tool,{a:plan.line[i-1],b:plan.line[i]},BLUEPRINT); }
       else if (plan.line) stroke(plan.line,'#226499');
 
     }
@@ -901,9 +941,7 @@ export function makeRenderer(canvas, map, assets = {}) {
   function drawJobs(jobs, draw) {
     const k = 1 / cam.zoom; ctx.lineCap = 'round';
     for (const j of jobs) for (const t of j.tasks) { if (t.s === 2) continue; const col = t.s === 3 ? 'rgba(210,40,30,.9)' : 'rgba(120,85,20,.95)';
-      if (j.what==='traps') drawTrap(...t.p,col);
-      else if (!t.p) { ctx.setLineDash([7 * k, 5 * k]); ctx.beginPath(); ctx.moveTo(...t.a); ctx.lineTo(...t.b); ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 5 * k; ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]); }
-      else { ctx.strokeStyle = col; ctx.lineWidth = 1.5 * k; ctx.setLineDash([3 * k, 3 * k]); ctx.beginPath(); ctx.arc(t.p[0], t.p[1], Math.max(0.5, 4 * k), 0, 7); ctx.stroke(); ctx.setLineDash([]); } }
+      blueprintPiece(j.what, t, t.s === 3 ? 'rgba(210,40,30,.9)' : BLUEPRINT); }
     if (draw && draw.pts.length) { const col = draw.bad ? '210,40,30' : draw.what === 'wire' ? '70,70,75' : '90,105,40';
       ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 6 * k; ctx.beginPath(); draw.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
       ctx.strokeStyle = `rgba(${col},1)`; ctx.lineWidth = 3 * k; ctx.stroke();
