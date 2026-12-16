@@ -1,4 +1,5 @@
 // The host owns plans, personnel assignments and truck reservations. The UI sends intent only.
+import { changeKit, releaseStation, staffPositions, rescueStep } from './garrison.js';
 import { T, findPath } from './terrain.js';
 import { buildAtStart, refundDefence } from './setup.js';
 import { inZone } from './zones.js';
@@ -94,14 +95,14 @@ function erasePlans(s,z,cmd) {
 export function planCommand(s, ctx, cmd) {
   if (!valid(s, cmd)) return;
   const z = s.plans[cmd.zone], o = s.invasion.objectives[cmd.zone];
+  if (cmd.action === 'kit') return changeKit(s,z,o,cmd);
   if (cmd.action === 'erase') return erasePlans(s,z,cmd);
   if (cmd.action === 'remove') {
     const setup = z.jobs.find(j=>j.id===cmd.id && j.cost);
     if (setup) return refundDefence(s,cmd.team,setup);
     const p = z.posts.find(p => p.id === cmd.id);
     if (p) {
-      const u = unit(s, p.unit);
-      if (u?.order?.post === p.id) { u.order = null; u.path = []; u.stairsLeft = 0; }
+      releaseStation(s,p);
       z.posts = z.posts.filter(q => q !== p);
     }
     z.jobs = z.jobs.filter(j => j.id !== cmd.id || j.squad || !j.tasks.length);
@@ -114,30 +115,35 @@ export function planCommand(s, ctx, cmd) {
     if (i < 0 || [T.WATER,T.RAILFENCE,T.VOID].includes(ctx.terrain.type[i])) return;
     if (floor < 0 || floor >= (ctx.map.buildings[building]?.levels || 1)) return say(s,'Choose an available floor');
     if (z.posts.some(p => p.floor === floor && distance(p, cmd) < 0.7)) return say(s,'Post already marked');
-    z.posts.push({ id: uid(s), x, y, floor, building, face: Number.isFinite(cmd.face) ? cmd.face : null, unit: null });
+    const slot=cmd.slot ?? 'guard';
+    if (!['guard','medic','reserve'].includes(slot) || (slot!=='guard' && building==null)) return;
+    if (cmd.building!=null && cmd.building!==building) return;
+    z.posts.push({ id: uid(s), x, y, floor, building, slot, face: Number.isFinite(cmd.face) ? cmd.face : null, unit: null });
     return;
   }
-  if (!['build','setup'].includes(cmd.action) || !['wire','mines','sandbags'].includes(cmd.what)) return;
+  if (!['build','setup'].includes(cmd.action) || !['wire','mines','sandbags','traps'].includes(cmd.what)) return;
   const line = blueprintLine(cmd.what,cmd.line);
   if (!line || !lineInside(o,line) || !lineOk(ctx.terrain,line)) return say(s,'Draw a clear line inside the objective');
   if (cmd.action === 'setup') {
     if (cmd.zone === 0) buildAtStart(s,cmd.team,cmd.what,openingPieces(cmd.what,line));
     return;
   }
-  const tasks = engTasks(cmd.what, line);
+  const tasks = cmd.what==='traps' ? openingPieces(cmd.what,line).map(t=>({...t,s:0})) : engTasks(cmd.what, line);
   if (tasks.length) z.jobs.push({ id: uid(s), what: cmd.what, tasks, status: 'Waiting' });
 }
 
-function sendToPost(t, u, p) {
-  const path = findPath(t,u.x,u.y,p.x,p.y,[u.building,p.building],{ startLayer:u.layer, goalLayer:0 });
+function sendToPost(t, u, p, indoor=null) {
+  const path = findPath(t,u.x,u.y,p.x,p.y,[u.building,p.building],{ startLayer:u.layer, goalLayer:0, indoor });
   if (!path) return false;
   u.order = { kind:'move', x:p.x, y:p.y, face:p.face, building:p.building, floor:p.floor, mode:'normal', post:p.id };
   u.path = path; u.stairsLeft = 0;
   return true;
 }
 const fit = u => u && u.alive && !u.kind && !u.mounted && !u.broken && !u.board && !u.shelter &&
-  !u.work && !u.breach && !u.runner && !u.vehicle && !u.pickup && !u.medic;
-export const relieved = u => u.hp < 65;
+  !u.work && !u.breach && !u.runner && !u.vehicle && !u.pickup && !u.medic && !u.patientOf;
+export function runRescues(s,t,dt) {
+  for (const m of s.units) if (m.rescue) rescueStep(s,t,m,dt,sendToPost);
+}
 
 // A zone’s indoor cells are static. Keep this cache out of multiplayer snapshots.
 const roomsByZone = new WeakMap();
@@ -155,23 +161,7 @@ function indoorRooms(t, o) {
 }
 
 function assignPosts(s, ctx, o, z, team, soldiers) {
-  const t = ctx.terrain, assigned = new Set();
-  for (const p of z.posts) {
-    const u = unit(s,p.unit);
-    const here = u && distance(u,p) < 0.7 && u.building === p.building && u.floor === p.floor;
-    if (!fit(u) || relieved(u) || u.team !== team || (u.order ? u.order.post !== p.id : !here)) {
-      if (u?.order?.post === p.id) { u.order = null; u.path = []; u.stairsLeft = 0; }
-      p.unit = null;
-    } else assigned.add(u.id);
-  }
-  const reserves = soldiers.filter(u => !u.eng && fit(u) && !relieved(u) && !assigned.has(u.id) && (!u.order || u.order.reserve));
-  for (const p of z.posts) if (!p.unit) {
-    reserves.sort((a,b) => distance(a,p) - distance(b,p));
-    const i = reserves.findIndex(u => sendToPost(t,u,p));
-    if (i !== -1) p.unit = reserves.splice(i,1)[0].id;
-  }
-  // Idle reinforcements wait indoors. A vacant post takes precedence over waiting.
-  z.reserves = reserves.length;
+  const t = ctx.terrain, assigned = staffPositions(s,t,z,team,soldiers,sendToPost);
   const waiting = soldiers.filter(u => !u.eng && fit(u) && !u.order && !assigned.has(u.id) &&
     (u.building == null || z.posts.some(p => p.floor === u.floor && distance(p,u) < 1)));
   if (!waiting.length) return;
@@ -194,6 +184,7 @@ export function runPlans(s, ctx) {
     const o = s.invasion.objectives[index];
     if (index < s.inv.cur) {
       if (!z.closed) {
+        for (const p of z.posts) releaseStation(s,p);
         for (const u of s.units) {
           if (u.order?.post && z.posts.some(p => p.id === u.order.post)) { u.order = null; u.path = []; }
           if (u.work && z.jobs.some(j => j.squad === u.squad)) { u.work = null; u.order = null; u.path = []; }
@@ -265,7 +256,7 @@ export function pickupGroups(s, v, team) {
     for (const g of [q,...(q.teams||[])]) {
       const men = g.unitIds.map(id=>unit(s,id)).filter(u=>u?.alive);
       if (!men.length || men.length>space || men.some(u=>u.team!==team || u.kind || u.vehicle ||
-          u.mounted || u.broken || u.board || u.pickup || u.work || u.shelter || u.runner || u.breach)) continue;
+          u.mounted || u.broken || u.board || u.pickup || u.patientOf || u.rescue || u.work || u.shelter || u.runner || u.breach)) continue;
       const x=men.reduce((sum,u)=>sum+u.x,0)/men.length, y=men.reduce((sum,u)=>sum+u.y,0)/men.length;
       choices.push({key:String(q.id)+(g.key||''), name:q.name+(g.key?' · '+g.name:''), men, x, y});
     }

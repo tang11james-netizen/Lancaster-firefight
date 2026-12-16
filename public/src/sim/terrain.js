@@ -159,7 +159,28 @@ export const MOVE_COST = COST;
 // Vehicles (tanks): fast on roads, slow across grass, through fences and hedges (it flattens them) slower still.
 // Never through buildings, water or woods. VEH_SPEED is m/s on each kind of ground; the path cost follows it.
 export const VEH_SPEED = { car: 12, [T.ROAD]: 5, [T.OPEN]: 4, [T.RAIL]: 3, [T.FENCE]: 3, [T.RAILFENCE]: 3, [T.HEDGE]: 2, [T.TREE]: 2.5 };
-export const vehSpeedAt = (terrain, i) => i < 0 ? 0 : terrain.carRoad[i] ? VEH_SPEED.car : VEH_SPEED[terrain.type[i]] || 0;
+// Keep dynamic barriers separate from the map so infantry and the layer under
+// a bridge retain their normal paths. Never serialize this derived mask.
+export function syncTraps(t,traps) {
+  if (t.trapSource===traps && t.trapCount===(traps?.length||0)) return;
+  t.trapSource=traps; t.trapCount=traps?.length||0;
+  const cells=new Set();
+  for (const {a,b,to} of traps || []) {
+    if (to) continue;
+    const dx=b[0]-a[0], dy=b[1]-a[1], n=Math.max(1,Math.ceil(Math.hypot(dx,dy)*2));
+    for (let j=0;j<=n;j++) {
+      const x=a[0]+dx*j/n, y=a[1]+dy*j/n;
+      const deck=t.deckVeh[t.deckId[t.at(x,y)]];
+      for (const ox of [-1,0,1]) for (const oy of [-1,0,1]) {
+        const i=t.at(x+ox,y+oy);
+        if (i>=0) cells.add(i+(deck?t.w*t.h:0));
+      }
+    }
+  }
+  t.vehicleBlocks=cells.size ? cells : null;
+}
+export const trapCell=(t,i,layer=0)=>!!t.vehicleBlocks?.has(i+(layer?t.w*t.h:0));
+export const vehSpeedAt = (terrain, i) => i < 0 || trapCell(terrain,i) ? 0 : terrain.carRoad[i] ? VEH_SPEED.car : VEH_SPEED[terrain.type[i]] || 0;
 export const vehPassable = (terrain, i) => i >= 0 && vehSpeedAt(terrain, i) > 0;
 
 // The layer a walker is really on. Up on a bridge (1) but standing on walkable ground right beside one of its ramps:
@@ -192,9 +213,12 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   const veh = !!opts.vehicle, carRoad = terrain.carRoad;
   // Cover orders use a multi-goal search on the same graph, including doors and ramps.
   const seeking = !veh && opts.seekCover;
-  const cost = veh ? (i => { const v = carRoad[i] ? VEH_SPEED.car : VEH_SPEED[type[i]]; return v ? VEH_SPEED.car / v : Infinity; })
+  // A rescue on one floor must stay inside the footprint, even when the street
+  // would be a shorter path between two wings of the same building.
+  const cost = opts.indoor!=null ? (i => type[i]===T.BUILDING && building[i]===opts.indoor ? 1 : Infinity)
+    : veh ? (i => { const v = vehSpeedAt(terrain,i); return v ? VEH_SPEED.car / v : Infinity; })
     : (i => type[i] === T.BUILDING ? (seeking || allow.has(building[i]) ? 1.3 : Infinity) : COST[type[i]]);
-  const deckOK = d => !veh || (terrain.deckVeh && terrain.deckVeh[d]);
+  const deckOK = d => opts.indoor==null && (!veh || (terrain.deckVeh && terrain.deckVeh[d] && !trapCell(terrain,deckCells[d],1)));
   // Sent onto a lineside fence (a tap right on it): go to the nearest spot beside it, on the near side.
   if (!veh && type[tcy * w + tcx] === T.RAILFENCE && !(deckId && deckId[tcy * w + tcx] >= 0)) { let best = null, bd = Infinity;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = tcx + dx, ny = tcy + dy; if (!terrain.inside(nx, ny) || COST[type[ny * w + nx]] === Infinity) continue;
@@ -304,7 +328,7 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
     pd = d;
   }
   if (pts.length) pts[pts.length - 1] = [tx, ty, goalLayer]; else pts.push([tx, ty, goalLayer]);
-  return opts.raw ? pts : alongRoads(terrain, pts, veh, allow, sx, sy, startLayer && onDeck(sc) ? 1 : 0);
+  return opts.raw || opts.indoor!=null ? pts : alongRoads(terrain, pts, veh, allow, sx, sy, startLayer && onDeck(sc) ? 1 : 0);
 }
 
 // The nearest point on a road's centre line to (x, y), if (x, y) is on that road: same layer (a bridge deck or the
@@ -325,7 +349,7 @@ export function roadCentre(terrain, x, y, layer = 0, vehicle = false, margin = 1
 function straightOK(terrain, ax, ay, bx, by, layer, veh, allow) {
   const { type, building, deckId, ground } = terrain, d = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(d / (CELL / 3)));
   const ia = terrain.at(ax, ay), ib = terrain.at(bx, by); if (ia < 0 || ib < 0) return false;
-  if (layer) { for (let s = 0; s <= n; s++) { const i = terrain.at(ax + (bx - ax) * s / n, ay + (by - ay) * s / n); if (i < 0 || deckId[i] < 0 || (veh && !terrain.deckVeh[deckId[i]])) return false; } return true; }
+  if (layer) { for (let s = 0; s <= n; s++) { const i = terrain.at(ax + (bx - ax) * s / n, ay + (by - ay) * s / n); if (i < 0 || deckId[i] < 0 || (veh && (!terrain.deckVeh[deckId[i]] || trapCell(terrain,i,1)))) return false; } return true; }
   const cst = i => veh ? (vehSpeedAt(terrain, i) ? VEH_SPEED.car / vehSpeedAt(terrain, i) : Infinity) : type[i] === T.BUILDING ? 1.3 : COST[type[i]];
   const cap = Math.max(cst(ia), cst(ib)), inB = i => type[i] === T.BUILDING ? building[i] : -1, b0 = inB(ia);
   if (!Number.isFinite(cap) || (b0 >= 0 && !allow.has(b0))) return false;
@@ -398,7 +422,7 @@ function roundRoadTurns(terrain, pts, sx, sy, sl) {
     if (!c || a[2] !== layer || c[2] !== layer) { out.push(b); continue; }
     const lane = (x, y) => {
       const j = terrain.at(x, y);
-      return j >= 0 && (layer ? terrain.deckVeh[terrain.deckId[j]] : terrain.carRoad[j]);
+      return j >= 0 && !trapCell(terrain,j,layer) && (layer ? terrain.deckVeh[terrain.deckId[j]] : terrain.carRoad[j]);
     };
     const da = Math.hypot(a[0] - x, a[1] - y), dc = Math.hypot(c[0] - x, c[1] - y);
     const r = Math.min(6, da * .4, dc * .4);

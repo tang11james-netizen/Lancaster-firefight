@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { makeFixture, FIXTURE_BBOX } from '../test/fixture.mjs';
 import { osmToGameMap } from '../public/src/sim/osm.js';
-import { buildTerrain } from '../public/src/sim/terrain.js';
+import { buildTerrain, findPath, trapCell } from '../public/src/sim/terrain.js';
 import { controlRate, invasionStep } from '../public/src/sim/invasion.js';
 import { behindBags, idleTruck } from '../public/src/sim/operations.js';
 import { inZone } from '../public/src/sim/zones.js';
@@ -138,6 +138,106 @@ const buy = (s,item) => {
   assert(occupant(q) && occupant(q)!==b && occupant(q).floor===0);
   assert.equal(a.floor,0,'injured soldier leaves upper post');
   send(s,'plan',{action:'remove',id:p.id}); assert.equal(s.plans[0].posts.length,1);
+}
+{
+  const wing={...map,buildings:[{levels:3,type:'house',poly:[[0,0],[48,0],[48,48],[36,48],[36,12],[12,12],[12,48],[0,48],[0,0]]}]};
+  const t=buildTerrain(wing);
+  const path=findPath(t,5,40,43,40,[0],{indoor:0});
+  assert(path?.length && path.some(p=>p[1]<12),'route follows the connected wings');
+  let [a,b]=[5,40];
+  for (const [x,y] of path) {
+    for (let i=0;i<=40;i++) assert.equal(G.buildingAt(t,a+(x-a)*i/40,b+(y-b)*i/40),0);
+    a=x; b=y;
+  }
+}
+{
+  const s=start(), men=buy(s,'rifle'), medics=buy(s,'medic');
+  for (const [i,u] of [...men,...medics].entries()) Object.assign(u,{x:3+i,y:18,floor:1,building:0,atBase:false});
+  const post=(slot,x,floor=1)=>send(s,'plan',{action:'post',slot,x,y:20,floor,building:0});
+  post('guard',3); post('reserve',13); post('medic',17); post('guard',3,2);
+  post('reserve',-5); post('unknown',14);
+  const z=s.plans[0], [guard,spare,station,upstairs]=z.posts;
+  assert.equal(z.posts.length,4);
+  const byId=id=>s.units.find(u=>u.id===id);
+  send(s,'plan',{action:'kit',post:guard.id,kit:'sniper'});
+  run(s,22);
+  const hurt=byId(guard.unit), next=byId(spare.unit), medic=byId(station.unit);
+  assert(medic?.medic && next && hurt);
+  assert.equal(hurt.weapon,'sniper');
+  assert.equal(byId(upstairs.unit).floor,2);
+  const change=kit=>send(s,'plan',{action:'kit',unit:next.id,kit});
+  send(s,'plan',{action:'kit',unit:next.id,kit:'sniper',team:'red'});
+  assert.notEqual(next.weapon,'sniper');
+  change('antiTank'); assert(next.at);
+  next.at.n=0; change('rifle'); change('antiTank');
+  assert.equal(next.at.n,0,'changing roles cannot refill supplies');
+  hurt.hp=31;
+  run(s,2);
+  assert.equal(guard.unit,next.id,'local reserve takes the post');
+  assert.equal(next.weapon,'sniper');
+  assert.equal(hurt.patientOf,medic.id);
+  let dragged=false;
+  for (let i=0;i<90*20;i++) {
+    G.step(s,ctx);
+    if (medic.rescue?.phase==='drag' && hurt.x>6) {
+      dragged=true;
+      assert(Math.hypot(hurt.x-medic.x,hurt.y-medic.y)<1);
+      assert.equal(hurt.floor,1);
+    }
+  }
+  assert(dragged,'medic physically brings the casualty to the medical post');
+  assert.equal(hurt.hp,G.MEDIC.cap);
+  assert(!hurt.patientOf && !medic.rescue);
+  assert(Math.hypot(hurt.x-station.x,hurt.y-station.y)<1);
+  assert.equal(guard.unit,next.id);
+  next.hp=10; run(s,2); assert(next.patientOf);
+  medic.alive=false; run(s,0.15); assert(!next.patientOf);
+}
+{
+  const s=start(), z=s.plans[0];
+  s.paused=true;
+  const draw={action:'setup',what:'traps',line:[[0,-55],[0,-17]]};
+  send(s,'plan',{...draw,team:'red'});
+  assert(!s.traps.length);
+  send(s,'plan',draw);
+  assert(s.traps.length && trapCell(terrain,terrain.at(0,-35)));
+  assert.equal(G.fundsLeft(s,'blue'),80e6-38000*4);
+  const walk=findPath(terrain,-30,-35,0,-35,[]);
+  assert(walk && !findPath(terrain,-30,-35,0,-35,[],{vehicle:true}),'only pedestrians can cross');
+  const cells=findPath(terrain,-30,-35,35,-35,[],{vehicle:true,cells:true});
+  assert(cells && cells.every(([i,layer])=>!trapCell(terrain,i,layer)));
+  send(s,'plan',{action:'remove',id:z.jobs[0].id});
+  assert(!s.traps.length && !trapCell(terrain,terrain.at(0,-35)));
+  assert.equal(G.fundsLeft(s,'blue'),80e6);
+  assert(G.cleanLine([[1,0],[3.5,0],[4.75,0]]),'keep a short final stroke');
+}
+for (const item of ['truck','tank']) {
+  const s=start(), v=buy(s,item)[0];
+  Object.assign(v,{x:-45,y:-37,facing:0});
+  send(s,'squadMove',{groups:[String(v.squad)],x:40,y:-37});
+  assert(v.path.length);
+  s.paused=true;
+  send(s,'plan',{action:'setup',what:'traps',line:[[0,-56],[0,-18]]});
+  s.paused=false;
+  let detoured=false;
+  for (let i=0;i<20*100 && v.order;i++) {
+    G.step(s,ctx);
+    if (Math.abs(v.x)<1 && (v.y<-56 || v.y>-18)) detoured=true;
+    assert(!trapCell(terrain,terrain.at(v.x,v.y),v.layer),'an old route cannot drive over a new trap');
+  }
+  assert(detoured && v.x>25,JSON.stringify([item,v.x,v.y,s.log.slice(-2)]));
+}
+{
+  const s=start(), eng=buy(s,'engineer');
+  for (const u of eng) Object.assign(u,{x:-12,y:-20,building:null});
+  send(s,'plan',{action:'build',what:'traps',line:[[-20,-20],[-8,-20]]});
+  run(s,2); assert(!s.traps.length);
+  const load=G.makeLoad('traps');
+  assert.equal(load.ammo,'traps');
+  s.crates.push({id:s.nextId++,team:'blue',x:-12,y:-20,...load});
+  run(s,90);
+  assert.equal(s.plans[0].jobs[0].status,'Built');
+  assert(trapCell(terrain,terrain.at(-15,-20)));
 }
 {
   const s=start(), z=s.plans[0];
@@ -307,4 +407,5 @@ const buy = (s,item) => {
   run(s,45);
   assert(!v.run && s.crates.some(k=>k.ammo==='cram'));
 }
+console.log('Floor posts, individual kits, reserves, medic rescues and vehicle barriers OK');
 console.log('120-minute clock, capture, posts, reserves, blueprint erasure, passenger trips, transfers and crew replacement OK');

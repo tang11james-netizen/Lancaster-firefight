@@ -1,12 +1,11 @@
+import { postEditor } from './post-ui.js';
 import { idleTruck, atBase, blueprintLine, openingPieces, eraserHits, inUse } from './sim/operations.js';
 import { firstObjectiveSetup, setupGround, defencePrices, defenceCost } from './sim/setup.js';
-import { buildingAt, lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft } from './sim/game.js';
+import { lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft } from './sim/game.js';
 import { inZone } from './sim/zones.js';
-import { T } from './sim/terrain.js';
 
 const $ = id => document.getElementById(id);
-const store = { wire:'Barbed wire', mines:'Mines', sandbags:'Sandbags' };
-const floorName = f => f ? 'Floor ' + f : 'Ground';
+const store = { traps:'Tank traps', wire:'Barbed wire', mines:'Mines', sandbags:'Sandbags' };
 export function options(el, rows, empty) {
   const key = JSON.stringify(rows);
   if (key === el.dataset.list) return;
@@ -28,7 +27,7 @@ export function supplyOptions() {
 
 export function planner({server,team,map,terrain,R,send,canvas}) {
   const panel = $('planner'), state = () => server.state;
-  let zone = -1, tab = 'build', tool = '', draft = null, line = null;
+  let zone = -1, tab = 'build', tool = '', line = null;
   const current = () => state().invasion.objectives[zone];
   const setup = () => firstObjectiveSetup(state(),team,zone);
   const immediate = () => setup() && $('buildNow').checked;
@@ -36,7 +35,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   const money=n=>'£'+n.toLocaleString('en-GB');
   let spawn=null, wasSetup=false;
   options($('openingItem'),CATALOGUE.map(c=>[c.id,c.name+' · '+money(c.cost*1e6)]));
-  $('openingPrices').textContent='Wire '+money(defencePrices.wire)+'/m · Sandbags '+money(defencePrices.sandbags)+'/m · Mines '+money(defencePrices.mines)+' each';
+  $('openingPrices').textContent='Wire '+money(defencePrices.wire)+'/m · Sandbags '+money(defencePrices.sandbags)+'/m · Mines '+money(defencePrices.mines)+' each · Tank traps '+money(defencePrices.traps)+'/m';
   $('buildNow').onchange=()=>selectTool(tool);
   $('openingItem').onchange=()=>update();
   $('deployHere').onclick=()=>{
@@ -45,15 +44,16 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   };
   const hint = text => { $('planHint').textContent = text; };
   const command = data => send({ type:'plan', zone, ...data });
+  const posts=postEditor({state,map,terrain,R,command,current,zone:()=>zone,hint});
   const selectTool = name => {
-    tool = name; draft = line = null;
+    tool = name; line = null;
     $('postEdit').hidden = true;
     for (const b of panel.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === tool);
     hint(name === 'erase' ? 'Tap or drag across unbuilt sections. Red marks show what will be erased.' +
         (setup() ? ' For paid defences use × to refund.' : ' Built and in-progress pieces stay.')
       : name === 'spawn' ? 'Tap open ground inside the zone to move the deployment marker.'
       : tab === 'deploy' ? 'Deploy at the marker before play starts. Use Posts to assign individual positions.'
-      : name === 'post' ? 'Tap a position or drag to set its facing. Choose a floor before saving.'
+      : name === 'post' ? 'Tap a building to select its floor.'
       : name === 'mines' ? 'Tap for a single mine or drag a line inside the zone.'
       : tab==='build' && immediate() ? (name ? 'Drag inside the zone to build. Remove a defence before play for a refund.'
         : 'Draw defences to build them immediately, or untick Build now to queue blueprints.')
@@ -63,14 +63,17 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       : 'Choose a free truck and a pickup. The truck stays here after delivery.');
   };
   const switchTab = id => {
+    if (tab==='posts') posts.restore();
     tab = id;
     for (const b of panel.querySelectorAll('[data-tab]')) b.classList.toggle('active',b.dataset.tab === id);
     for (const section of panel.querySelectorAll('section')) section.hidden = section.id !== 'plan-' + id;
     selectTool(id === 'posts' ? 'post' : '');
+    if (id==='posts') posts.reset();
     update();
   };
   function close() {
-    zone = -1; tool = ''; line = draft = null; panel.hidden = true;
+    posts.restore();
+    zone = -1; tool = ''; line = null; panel.hidden = true;
     document.body.classList.remove('planning');
   }
   function open(index) {
@@ -125,17 +128,19 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
         summary.push([store[j.what]+' · '+j.status+price+(left ? ' · '+left+' left' : ''),removable ? j.id : null]);
       }
     } else {
-      for (const [i,p] of z.posts.entries()) {
-        const u = s.units.find(u=>u.id === p.unit && u.alive);
-        summary.push(['P' + (i+1) + ' · ' + floorName(p.floor) + ' · ' + (u ? u.name : 'Vacant'),p.id]);
-      }
+      summary.push(...posts.update());
       if (z.posts.length) summary.push([(z.reserves || 0) + ' in reserve']);
     }
     const list = $('planList'), key = JSON.stringify(summary);
     if (list.dataset.key !== key) {
       list.dataset.key = key; list.replaceChildren();
-      for (const [label,id] of summary) {
+      for (const [label,id,position] of summary) {
         const row = document.createElement('div'); row.textContent = label;
+        if (position) {
+          const open=document.createElement('button');
+          open.className='postLink'; open.textContent=label; open.onclick=()=>posts.focus(id);
+          row.replaceChildren(open);
+        }
         if (id) {
           const b = document.createElement('button'); b.textContent = '×'; b.title = 'Remove ' + label;
           b.onclick = () => command({action:'remove',id}); row.append(b);
@@ -149,11 +154,6 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   $('planIn').onclick = () => R.cam.zoom = Math.min(16,R.cam.zoom * 1.45);
   for (const b of panel.querySelectorAll('[data-tab]')) b.onclick = () => switchTab(b.dataset.tab);
   for (const b of panel.querySelectorAll('[data-tool]')) b.onclick = () => selectTool(tool === b.dataset.tool ? '' : b.dataset.tool);
-  $('postSave').onclick = () => {
-    if (!draft) return;
-    command({action:'post', ...draft, floor:+$('postFloor').value});
-    selectTool('post');
-  };
   options($('stockList'),supplyOptions());
   $('tripType').onchange = update;
   $('dispatch').onclick = () => {
@@ -208,15 +208,8 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       if (!setup() || !setupGround(terrain,current(),x,y)) return hint('Choose a road or open ground inside the outline.');
       spawn={x,y}; selectTool(''); return;
     }
-    if (tool === 'post') {
-      const i = terrain.at(x,y), b = map.buildings[buildingAt(terrain,x,y)];
-      if (!inZone(current(),x,y) || i < 0 || [T.WATER,T.RAILFENCE,T.VOID].includes(terrain.type[i])) return hint('Choose a walkable point inside the outline.');
-      const dx=end[0]-x, dy=end[1]-y;
-      draft = {x,y,face:Math.hypot(dx,dy)*R.cam.zoom > 6 ? Math.atan2(dy,dx) : null};
-      options($('postFloor'),Array.from({length:b?.levels || 1},(_,i)=>[i,floorName(i)]));
-      $('postEdit').hidden = false;
-      hint(b ? 'Choose a floor and save this post.' : 'Outdoor post · ground level');
-    } else {
+    if (tool==='post') return posts.tap(x,y,end);
+    {
       const valid = blueprintLine(tool,pts);
       if (!valid || !lineOk(terrain,valid) || valid.some(p=>!inZone(current(),...p))) return hint('Draw at least 3 m on clear ground inside the outline.');
       if (immediate()) {
@@ -230,7 +223,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     }
   });
   return { open, close, update, drawing:()=>!!tool, active:()=>zone>=0,
-    view:()=>zone<0 ? null : {zone, tab, tool, line, draft,
+    view:()=>zone<0 ? null : {zone, tab, tool, line, room:tab==='posts'?posts.view():null,
       radius:eraseRadius(), erase:tool==='erase' && line ? eraserHits(state().plans[zone],line,eraseRadius()) : null,
       spawn:tab==='deploy' ? spawn || current().drop : null} };
 }

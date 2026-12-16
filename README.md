@@ -102,7 +102,7 @@ usual price from the £80M budget. Units arrive with their standard loads. Truck
 are no spare crates. Order extra ammunition from the **Supply warehouse** using **Logistics**.
 
 In **Defences**, leave **Build now from budget** ticked for instant construction at Objective 1.
-Wire costs £1,000 per metre, sandbags £2,000 per metre and mines £5,000 each. Line lengths round up to
+Wire costs £1,000 per metre, sandbags £2,000 per metre, tank traps £4,000 per metre and mines £5,000 each. Line lengths round up to
 the next whole metre. Use **×** to remove a defence for a full refund before starting. Untick **Build now**
 to leave a blueprint. Once play begins, pausing again keeps these opening purchases and refunds closed.
 
@@ -112,15 +112,25 @@ trucks. The **Supply warehouse** is a separate collection point nearby.
 
 Tap any unclaimed objective in the list to plan ahead, even while paused.
 
-- **Defences** lets you draw wire and sandbag walls. Tap to mark a single mine or drag to mark several.
+- **Defences** lets you draw wire, sandbag walls and tank traps. Completed tank traps block vehicles
+  on both sides. Drivers reroute or stop. Soldiers on foot can cross. For planned traps, order a **Tank traps**
+  crate under **Logistics** and bring engineers to the objective. Tap to mark a single mine or drag to mark several.
   Choose **Eraser** to tap one dashed section or planned mine, or drag across several. Red marks show
   what will be removed when you release. Sections already under construction and completed defences stay.
   Tap **Eraser** again to pan. Use **×** in the list to discard an entire waiting blueprint.
   Unbuilt plans wait for an engineer squad and the matching crate inside this zone. If supplies run out, unfinished
   sections wait for the next delivery. Sandbags give nearby soldiers cover across the wall while allowing them to fire.
-- **Posts** lets you tap a point or drag to choose its facing. Pick the floor and press **Save post**.
-  Arriving infantry fill vacancies. Spare soldiers wait inside buildings where space is available.
-  A reserve takes over when a soldier dies or falls below 65 health.
+- **Posts** opens the building planner. Tap a building, choose a floor and tap once per position.
+  Every tap saves immediately. Drag to set facing. Change floors to see just that floor's positions,
+  or tap **Choose building** to return to the objective overview. Use **Outdoors** for open ground.
+  - **Guard** marks a position. **Reserve** marks where a spare soldier should wait. When a guard dies
+    or falls below 65 health, a reserve in the same building on that floor has first priority.
+  - **Medic** marks a treatment point. Place it near the middle of the floor and send a medic team.
+    An assigned medic collects wounded soldiers on that floor, drags them back and treats them up to
+    80 health. Treatment can be interrupted and cannot revive dead soldiers.
+  - Choose **Edit soldier**, tap an individual soldier and choose **Rifle**, **Anti-tank** or **Sniper**.
+    Tap a guard or reserve marker to set the equipment for that post, including future replacements.
+    Changing roles costs no budget and preserves the remaining ammunition fraction.
 - **Logistics** sends an idle general truck to collect a squad at the army base, a crate at the warehouse,
   or a remaining crate at another friendly objective. Pick the destination objective first, choose a pickup and
   truck, then press **Send truck**. The driver unloads and waits at the destination.
@@ -165,10 +175,9 @@ roads behind them.
 - **Ammunition per weapon:** each weapon only uses its own calibre. A supply run fetches rounds for the weapon nearest
   where you drop the crate (105 mm: 24 a pallet, 120 mm: 30, 81 mm: 72, 60 mm: 96); the crew keep 10 (105 / 120 mm),
   24 (81 mm) or 30 (60 mm) of each kind ready, and mortar crews carry 4 bombs a trip.
-- **Medics** (marked "+") go to the nearest wounded man of yours within 40 m (when you haven't just ordered them to
+- **Medics** (marked "+") without a treatment point go to the nearest wounded man of yours within 40 m (when you haven't just ordered them to
   move and they are not pinned down), and patch him up at 4 hp a second, to 80 hp. Two medics never treat the same man.
-- **Combat engineers:** building bridges, barbed wire and tank traps, demolishing the enemy's, and anti-personnel /
-  anti-vehicle mines come in the next step.
+- **Combat engineers** complete defence blueprints once the matching supplies arrive.
 
 You command a 9-man US Army rifle squad, Firefight-style, in two fire teams:
 

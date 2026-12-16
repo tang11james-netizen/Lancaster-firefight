@@ -9,7 +9,7 @@ export function firstObjectiveSetup(s, team, zone) {
     team === roleTeam(s,'defender') && !!s.invasion?.objectives[0]?.drop;
 }
 
-export const defencePrices = { wire:1000, sandbags:2000, mines:5000 };
+export const defencePrices = { wire:1000, sandbags:2000, mines:5000, traps:4000 };
 export function defenceCost(what,tasks) {
   const quantity = what === 'mines' ? tasks.length :
     Math.ceil(tasks.reduce((d,t)=>d+Math.hypot(t.b[0]-t.a[0],t.b[1]-t.a[1]),0)-1e-8);

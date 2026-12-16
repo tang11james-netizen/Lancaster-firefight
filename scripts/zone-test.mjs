@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { openingPins, roadPin } from '../public/src/sim/attack.js';
-import { createGame, DEFAULT_ARMY, step, applyCommand } from '../public/src/sim/game.js';
+import { createGame, DEFAULT_ARMY, step, applyCommand, buildingAt } from '../public/src/sim/game.js';
 import { buildTerrain, findPath } from '../public/src/sim/terrain.js';
 import { setupInvasion, CANDIDATES, inNoEntry } from '../public/src/sim/invasion.js';
 import { inZone } from '../public/src/sim/zones.js';
@@ -19,11 +19,25 @@ const {base, warehouse} = game.sides.blue;
 assert(Math.hypot(warehouse.x-base.x,warehouse.y-base.y) > base.r + warehouse.r);
 for (const o of sites.values()) {
   assert(o.drop && inZone(o,o.drop.x,o.drop.y), o.name);
+  const xs=o.poly.map(p=>p[0]),ys=o.poly.map(p=>p[1]);
+  const [a,b]=t.toCell(Math.min(...xs),Math.min(...ys)),[c,d]=t.toCell(Math.max(...xs),Math.max(...ys));
+  let upstairs;
+  for(let y=b;y<=d && !upstairs;y++) for(let x=a;x<=c;x++) {
+    const [px,py]=t.cellCentre(x,y), id=buildingAt(t,px,py);
+    if (id!=null && map.buildings[id].levels>1 && inZone(o,px,py)) {
+      upstairs={building:id,x:px,y:py}; break;
+    }
+  }
+  assert(upstairs,'Upstairs position at '+o.name);
+  const s=JSON.parse(JSON.stringify(game));
+  s.invasion.objectives[o.n-1]=o;
+  applyCommand(s,ctx,{type:'plan',action:'post',zone:o.n-1,team:'blue',slot:'reserve',floor:1,...upstairs});
+  assert.equal(s.plans[o.n-1].posts[0]?.building,upstairs.building,o.name);
   const path = findPath(t,warehouse.x,warehouse.y,o.drop.x,o.drop.y,[],{vehicle:true});
   assert(path?.length, 'Warehouse route to ' + o.name);
   assert(!path.some(([x,y]) => inNoEntry(game,ctx,x,y)), 'Forbidden route to ' + o.name);
 }
-console.log(total,'sites with accessible warehouse routes and in-zone drop points');
+console.log(total,'sites with upstairs posts, warehouse routes and in-zone drop points');
 
 // Exercise the suggested pins and physical pickup journeys on the bundled map.
 const start = createGame(map,t,{muster:true, redArmy:{}});
