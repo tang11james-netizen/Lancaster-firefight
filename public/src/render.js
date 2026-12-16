@@ -583,6 +583,23 @@ export function makeRenderer(canvas, map, assets = {}) {
     }
     // Smoke clouds: soft grey puffs over everything under them (they hide what is inside).
     for (const k of view.smoke || []) {
+      if (k.dust) {
+        // Tan dust at the edge, with a smaller grey cloud drifting above it.
+        for (let j=0;j<9;j++) {
+          const angle=k.id*2.39+j*2.4+0.09*k.age;
+          const outer=j<6, offset=k.r*(outer ? 0.42 : 0.19);
+          const x=k.x+Math.cos(angle)*offset;
+          const y=k.y+Math.sin(angle)*offset-(outer ? 0 : k.age*0.32);
+          const radius=k.r*(outer ? 0.72 : 0.55);
+          const rgb=outer ? '184,161,129' : '99,98,93';
+          const g=ctx.createRadialGradient(x,y,0,x,y,radius);
+          g.addColorStop(0,`rgba(${rgb},${k.d*0.65})`);
+          g.addColorStop(0.48,`rgba(${rgb},${k.d*0.32})`);
+          g.addColorStop(1,`rgba(${rgb},0)`);
+          ctx.fillStyle=g; ctx.fillRect(x-radius,y-radius,2*radius,2*radius);
+        }
+        continue;
+      }
       const a = 0.72 * Math.min(1, k.d * 1.3);
       for (let j = 0; j < 7; j++) { const ang = j * 1.0472 + k.x * 0.37, off = j ? k.r * 0.5 : 0, px = k.x + Math.cos(ang) * off, py = k.y + Math.sin(ang) * off, pr = k.r * (j ? 0.78 : 0.9);
         const g = ctx.createRadialGradient(px, py, 0, px, py, pr); g.addColorStop(0, `rgba(222,224,222,${a})`); g.addColorStop(0.6, `rgba(205,208,205,${a * 0.75})`); g.addColorStop(1, 'rgba(200,203,200,0)');
@@ -812,6 +829,12 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.beginPath(); ctx.arc(x,y,7*k,0,Math.PI*2);
         ctx.strokeStyle = '#6c471b'; ctx.lineWidth = 2*k; ctx.stroke();
         label(x,y+20*k,'DELIVERY','#6c471b');
+      }
+      if (plan.spawn) {
+        const {x,y}=plan.spawn;
+        ctx.beginPath(); ctx.arc(x,y,9*k,0,Math.PI*2);
+        ctx.strokeStyle='#164969'; ctx.lineWidth=3*k; ctx.stroke();
+        label(x,y+24*k,'DEPLOY HERE','#164969');
       }
       if (plan.line) stroke(plan.line,'#226499');
       if (plan.draft) label(plan.draft.x,plan.draft.y,'+','#206a70');

@@ -27,6 +27,21 @@ const impact = (s, x, y, ammo = 'he') => G.shellImpact(s, ctx, { team: 'red', x,
 const infantry = s => s.units.filter(u => u.team === 'blue' && !u.kind);
 const place = (u, x, y, floor = 0) => Object.assign(u, { x, y, floor, building: G.buildingAt(terrain, x, y) });
 {
+  const s = start();
+  const a = place({layer:0},-20,-40), b = place({layer:0},20,-40);
+  assert(G.canSee(terrain,a,b,s));
+  impact(s,0,-40);
+  const dust=s.smoke.find(c=>c.dust);
+  assert(dust);
+  assert.equal(G.smokeDensity(dust,dust.t0-1),0);
+  ticks(s,1);
+  assert(!G.canSee(terrain,a,b,s), 'dust temporarily obscures sight');
+  assert(!G.smokeBlocks(s,-20,-60,20,-60), 'nearby sight line stays clear');
+  ticks(s,8);
+  assert(G.canSee(terrain,a,b,s));
+  assert(!s.smoke.includes(dust));
+}
+{
   const s = start(), men = infantry(s);
   assert(men.every(u => u.hammer === 1));
   const walls = sharedWalls(ctx, 1);

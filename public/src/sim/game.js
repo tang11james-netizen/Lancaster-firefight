@@ -6,6 +6,7 @@ import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
 import { luneCrossings } from './bridges.js';
 import { T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable, roadCentre } from './terrain.js';
 
+import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js';
 import { attacking, openingDeployment, captured, baseAt, roadPin, supplySites, closest } from './attack.js';
 import { inZone as inObjective } from './zones.js';
 import { idleTruck, runPlans, planCommand, dispatch, tripStep, cancelTrip, behindBags } from './operations.js';
@@ -616,7 +617,10 @@ export const CHEAPEST = Math.min(...CATALOGUE.map(c => c.cost));
 function applyMuster(state, ctx, cmd) {
   const { map, terrain } = ctx, m = musterOf(state, cmd.team); if (!m) return;
   const say = msg => state.log.push({ t: state.time, msg });
-  if (state.invasion && m.team === roleTeam(state, 'defender') && (cmd.type !== 'buy' || cmd.at !== 'base')) return;
+  const setup = cmd.type === 'buy' && cmd.at === 'objective-1';
+  if (setup && !firstObjectiveSetup(state,m.team,0)) return;
+  if (state.invasion && m.team === roleTeam(state,'defender') && !setup &&
+      (cmd.type !== 'buy' || cmd.at !== 'base')) return;
   if (cmd.type === 'armyBase') {
     if (!attacking(state,m.team) || !captured(state,cmd.zone) || state.winner) return;
     if (baseAt(state,cmd.zone)) return say('This objective already has an army base');
@@ -641,6 +645,12 @@ function applyMuster(state, ctx, cmd) {
   // buy one of a catalogue item at a point
   const c = CATALOGUE.find(x => x.id === cmd.item);
   let pt = musterPoints(state, m.team).find(q => q.id === cmd.at);
+  if (setup) {
+    const o = state.invasion.objectives[0];
+    const p = cmd.x == null && cmd.y == null ? o.drop : cmd;
+    if (!setupGround(terrain,o,p.x,p.y)) return say('Choose open ground inside Objective 1');
+    pt={x:p.x,y:p.y,name:o.name};
+  }
   const initial = attacking(state,m.team) && openingDeployment(state) &&
     (cmd.at === 'road' || (pt?.base && inNoEntry(state,ctx,pt.x,pt.y)));
   if (initial && cmd.at === 'road') {
@@ -658,23 +668,25 @@ function applyMuster(state, ctx, cmd) {
   const away = base && fb ? (() => { const d = Math.hypot(base.x - fb.x, base.y - fb.y) || 1; return [pt.x + (base.x - fb.x) / d * 2000, pt.y + (base.y - fb.y) / d * 2000]; })() : [pt.x, pt.y + 2000];
   const rear = pt.base || !base || Math.hypot(base.x - pt.x, base.y - pt.y) < 150 ? away : [base.x, base.y];   // the defenders' rear: back towards their base (at the base: away from the enemy's)
   const protectedRoad = initial ? (x,y) => inNoEntry(state,ctx,x,y) : null;
-  const col = roadChain(terrain, pt.x, pt.y, rear[0], rear[1], 800, protectedRoad);
+  const col = setup ? null : roadChain(terrain, pt.x, pt.y, rear[0], rear[1], 800, protectedRoad);
   const firstSq = state.squads.length, firstUnit = state.units.length;
   const before = { nextId:state.nextId, rng:state.rng, counters:{...state.counters[m.team]} };
   let sid = m.team === 'blue' ? 1 : 201;
   while (state.squads.some(q => q.id === sid || q.id === sid + 1)) sid++;
-  forces(state, map, terrain).spawnForce(m.team, { [c.id]: 1 }, pt.x, pt.y, col.heading(0) + Math.PI, sid);
+  forces(state, map, terrain).spawnForce(m.team, { [c.id]: 1 }, pt.x, pt.y, setup ? Math.PI/2 : col.heading(0) + Math.PI, sid);
   const fresh = state.squads.slice(firstSq); if (!fresh.length) { say(`No room for a ${c.name} at ${pt.name}`); return; }
   const onRoad = initial || forward;
-  if (!layoutColumn(state,terrain,col,fresh,onRoad) ||
+  const placed = setup ? layoutAtObjective(state,terrain,pt,fresh,firstUnit)
+    : layoutColumn(state,terrain,col,fresh,onRoad);
+  if (!placed ||
       (onRoad && state.units.slice(firstUnit).some(u=>
         !terrain.carRoad[terrain.at(u.x,u.y)] || (initial && !protectedRoad(u.x,u.y))))) {
     state.squads.length = firstSq; state.units.length = firstUnit;
     state.nextId = before.nextId; state.rng = before.rng; state.counters[m.team] = before.counters;
-    return say('No room on this road. Move the column or choose another road.');
+    return say(setup ? 'No room here. Try another point in Objective 1.' : 'No room on this road. Move the column or choose another road.');
   }
   // Units keep their personal starting load. No spare crates spawn at a forward base.
-  if (forward) for (const u of state.units.slice(firstUnit)) {
+  if (forward || setup) for (const u of state.units.slice(firstUnit)) {
     if (u.kind === 'gun') u.cargo = 0;
     if (u.kind === 'truck') u.loads = [];
   }
@@ -1424,7 +1436,7 @@ export function step(state, ctx, dt = TICK) {
   if (state.aircraft?.length) state.aircraft = state.aircraft.filter(a => !a.destroyed && terrain.at(a.x, a.y) >= 0);
   for (const e of state.effects) e.ttl -= dt;
   state.effects = state.effects.filter(e => e.ttl > 0);
-  if (state.smoke && state.smoke.length && state.tick % 20 === 0) state.smoke = state.smoke.filter(c => state.time < c.t0 || smokeDensity(c, state.time) > 0);
+  if (state.smoke && state.smoke.length && state.tick % 20 === 0) state.smoke = state.smoke.filter(c => state.time <= c.t0 || smokeDensity(c, state.time) > 0);
   noEntryAfter(state, ctx, ne);
   invasionStep(state, dt); if (state.winner) return;
   // A side is out when nobody of it is left and (where it can buy) it can't afford anything more: money works as tickets.
@@ -1522,7 +1534,7 @@ function fireMain(state, ctx, u, x, y, alive) {
   const bx = x + Math.cos(a) * r, by = y + Math.sin(a) * r, flight = d / 1100, hitB = buildingAt(ctx.terrain, bx, by);
   const mx = u.x + Math.cos(u.turret) * 5, my = u.y + Math.sin(u.turret) * 5;
   state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'cannon', ax: mx, ay: my, bx, by, team: u.team, snd: 'cannon', ttl: 0.3 });
-  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', big: true, ax: bx, ay: by, bx, by, team: u.team, snd: 'shell', ttl: 0.9 + flight, show: 0.9 });
+  blastEffect(state,{ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', big: true, ax: bx, ay: by, bx, by, team: u.team, snd: 'shell', ttl: 0.9 + flight, show: 0.9 });
   for (const o of alive) {
     if (!o.alive || o.kind === 'tank' || o.mounted) continue; const dist = Math.hypot(o.x - bx, o.y - by); if (dist > MAIN.sup) continue;
     const walls = o.building == null ? 1 - coverAt(ctx.terrain, o.x, o.y) * 0.4 : o.building === hitB ? 0.8 : 0.25;
@@ -1546,7 +1558,7 @@ function fireGrenade(state, ctx, u, tgt, d, alive, frag = false) {
   const err = (1 + d * 0.035 * (1 + u.sup / 100)) * (u.path.length ? 1.6 : 1), a = rng(state) * Math.PI * 2, r = err * Math.sqrt(rng(state));
   const bx = tgt.x + Math.cos(a) * r, by = tgt.y + Math.sin(a) * r, flight = d / 76 + 0.3;
   state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'launch', ax: u.x, ay: u.y, bx, by, team: u.team, snd: 'launcher', ttl: Math.min(1.2, flight) });
-  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', ax: bx, ay: by, bx, by, team: u.team, snd: 'blast', ttl: 0.7 + flight, show: 0.7 });
+  blastEffect(state,{ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', ax: bx, ay: by, bx, by, team: u.team, snd: 'blast', ttl: 0.7 + flight, show: 0.7 });
   for (const o of alive) {
     if (!o.alive || o.kind === 'tank' || o.mounted) continue; const dist = Math.hypot(o.x - bx, o.y - by); if (dist > GL.sup) continue;
     const shelter = o.building != null ? 0.5 : 1 - coverAt(ctx.terrain, o.x, o.y) * 0.5;
@@ -1572,7 +1584,7 @@ function fireAT(state, ctx, u, A, tgt, d, alive) {
   const name = A.short, vehicle = isVehicle(tgt);
   state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'launch', ax: u.x, ay: u.y, bx, by, team: u.team, snd: 'launcher', ttl: Math.min(1.5, flight) });
   if (A === AT.javelin && intercept(state, { team: u.team, x: bx, y: by }, 'missile')) return;
-  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', big: true, ax: bx, ay: by, bx, by, team: u.team, snd: 'shell', ttl: 0.8 + flight, show: 0.8 });
+  blastEffect(state,{ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', big: true, ax: bx, ay: by, bx, by, team: u.team, snd: 'shell', ttl: 0.8 + flight, show: 0.8 });
   state.log.push({ t: state.time, msg: `${u.name} fires a ${name} at ${vehicle ? tgt.name : 'the building'} (${Math.round(d)} m)${u.at.n ? '' : ', his last round'}` });
   if (vehicle) {
     if (!hit) return;
@@ -1657,10 +1669,33 @@ function suppressiveFire(state, ctx, u, W, alive, dt) {
 // the cloud is fully grown after about 10 s, the grenade burns for about 60 s (the M18 burns 50-90 s), then the
 // cloud thins and is gone about 20 s later. It drifts slowly downwind. Thick smoke blocks sight both ways.
 export const SMOKE = { range: 35, maxArea: 20, fuse: 1.5, grow: 10, burn: 60, fade: 20, radius: 9, drift: 0.12, block: 4 };
-export function smokeDensity(c, t) { const a = t - c.t0; if (a < 0) return 0; if (a < SMOKE.grow) return a / SMOKE.grow; if (a < SMOKE.burn) return 1; return Math.max(0, 1 - (a - SMOKE.burn) / SMOKE.fade); }
+// A short, thin dust plume shares the visibility calculation with ordinary smoke.
+// Some animations are queued in advance. Start the cloud when the flash actually appears.
+export const DUST = { grow:0.6, fade:7.4, peak:0.48 };
+function blastEffect(state, effect) {
+  state.effects.push(effect);
+  if (effect.water) return;
+  const size=effect.scale || (effect.big ? 2 : 1);
+  (state.smoke ||= []).push({id:effect.id, dust:true, x:effect.bx,y:effect.by,
+    t0:state.time+Math.max(0,effect.ttl-effect.show), wind:state.wind || 0,
+    radius:3.5+1.5*size, team:effect.team});
+}
+export function smokeDensity(c,t) {
+  const a=t-c.t0;
+  if (a<0) return 0;
+  if (c.dust) return DUST.peak*Math.max(0,Math.min(a/DUST.grow,1-(a-DUST.grow)/DUST.fade));
+  if (a<SMOKE.grow) return a/SMOKE.grow;
+  if (a<SMOKE.burn) return 1;
+  return Math.max(0,1-(a-SMOKE.burn)/SMOKE.fade);
+}
 export const SMOKE_SHELL = { size: 1.7 };   // a 105 mm smoke shell's cloud is this much bigger than a hand grenade's
 export function smokeCloud(c, t) {   // centre and radius of the cloud now
-  const a = Math.max(0, t - c.t0), r = SMOKE.radius * (c.size || 1) * (0.3 + 0.7 * Math.min(1, a / SMOKE.grow)) + Math.max(0, a - SMOKE.burn) * 0.1;
+  const a = Math.max(0,t-c.t0);
+  if (c.dust) {
+    const drift=a*0.42, r=c.radius*(0.5+0.5*Math.min(1,a/DUST.grow)+a*0.04);
+    return {id:c.id,dust:true,age:a,x:c.x+Math.cos(c.wind)*drift,y:c.y+Math.sin(c.wind)*drift,r,d:smokeDensity(c,t)};
+  }
+  const r = SMOKE.radius * (c.size || 1) * (0.3 + 0.7 * Math.min(1, a / SMOKE.grow)) + Math.max(0, a - SMOKE.burn) * 0.1;
   return { x: c.x + Math.cos(c.wind) * SMOKE.drift * a, y: c.y + Math.sin(c.wind) * SMOKE.drift * a, r, d: smokeDensity(c, t) };
 }
 // Metres of smoke (weighted by how thick it is) on the straight line from a to b.
@@ -2105,7 +2140,9 @@ function alongLine(line, step) {
   const out = [[...line[0]]]; let carry = 0;
   for (let i = 1; i < line.length; i++) { const [ax, ay] = line[i - 1], [bx, by] = line[i], d = Math.hypot(bx - ax, by - ay); let s = step - carry;
     while (s <= d + 1e-6) { out.push([ax + (bx - ax) * s / d, ay + (by - ay) * s / d]); s += step; } carry = d - (s - step); }
-  const last = line[line.length - 1], q = out[out.length - 1]; if (Math.hypot(last[0] - q[0], last[1] - q[1]) > step * 0.25) out.push([...last]);
+  const last = line[line.length - 1], q = out[out.length - 1];
+  const remainder = Math.hypot(last[0] - q[0], last[1] - q[1]);
+  if (remainder > step * 0.25 || (out.length === 1 && remainder > 0)) out.push([...last]);
   return out.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
 }
 // The jobs: wire = straight pieces a coil long (s: 0 open, 1 being carried / laid, 2 done, 3 can't be reached); mines = points.
@@ -2245,7 +2282,7 @@ function vehicleHazards(state, ctx, v) {
 }
 function mineBlast(state, ctx, m, v) {
   state.mines = state.mines.filter(x => x !== m);
-  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', scale: 3, ax: m.x, ay: m.y, bx: m.x, by: m.y, team: m.team, snd: 'shell', ttl: 1.4, show: 1.4 });
+  blastEffect(state,{ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', scale: 3, ax: m.x, ay: m.y, bx: m.x, by: m.y, team: m.team, snd: 'shell', ttl: 1.4, show: 1.4 });
   const kind = craterKind(ctx, m.x, m.y); if (kind && kind !== 'water' && kind !== 'roof') { if (!state.craters) state.craters = []; state.craters.push({ id: m.id, x: m.x, y: m.y, kind, b: null, a: 0, v: 0, n: 0, s: 0.6 }); }
   if (v.kind === 'tank') { v.hp -= ENG.mines.tank; v.immobile = true; v.path = []; v.order = null; v.speed = 0;
     if (v.hp <= 0) { v.alive = false; v.hp = 0; lostVehicle(state, v); state.log.push({ t: state.time, msg: `${v.name} was destroyed by an anti-tank mine` }); }
@@ -2282,7 +2319,7 @@ export function shellImpact(state, ctx, sh) {
     if (!state.smoke) state.smoke = []; state.smoke.push({ id: sh.id, x, y, t0: state.time - SMOKE.fuse * 0, wind: state.wind || 0, team: sh.team, size: A.smoke });
     return;
   }
-  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', scale: (kind === 'water' ? 2 : 3) * Math.sqrt(A.crater), water: kind === 'water', ax: x, ay: y, bx: x, by: y, team: sh.team, snd: 'shell', ttl: 1.4, show: 1.4 });
+  blastEffect(state,{ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', scale: (kind === 'water' ? 2 : 3) * Math.sqrt(A.crater), water: kind === 'water', ax: x, ay: y, bx: x, by: y, team: sh.team, snd: 'shell', ttl: 1.4, show: 1.4 });
   const exposed = hitB == null ? null : damageBuilding(state, map.buildings[hitB], hitB, x, y);
   if (kind && kind !== 'water') {   // the mark it leaves: stays for the rest of the game
     if (!state.craters) state.craters = [];

@@ -1,6 +1,7 @@
 // Both sides use the same on-map shop with different deployment locations.
 import { attacking, openingDeployment, openingPins, roadPin, captured, baseAt, supplySites } from './sim/attack.js';
 import { inNoEntry } from './sim/invasion.js';
+import { firstObjectiveSetup } from './sim/setup.js';
 import { idleTruck } from './sim/operations.js';
 import { supplyOptions, options } from './planner.js';
 import { CATALOGUE, MAX_EACH, DEFAULT_ARMY, RALLY, musterOf, musterPoints as mPoints, musterLeft as mLeft, musterBought as mBought } from './sim/game.js';
@@ -33,7 +34,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
   // --- the deploy panel ---
   const sections = [...new Set(CATALOGUE.map(c => c.section))];
   el.innerHTML = `<header><b>Deploy</b> <span class="money">Money <b id="mLeft"></b></span><button id="mFold" title="Hide or show">▾</button></header>
-    <div class="body"><div class="row"><button id="mPlace"></button><button id="mQuick">Quick start at the base</button></div>
+    <div class="body"><div class="row"><button id="mPlace"></button><button id="mFirst" hidden>Deploy at Objective 1</button><button id="mQuick">Quick start at the base</button></div>
     <p id="mHint"></p>
     <div id="mForward" hidden>
       <label>Captured objective<select id="mSite"></select></label>
@@ -103,7 +104,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
     if (attack) attackerPanel(st());
     const p = point(); if (at && !p) at = null;
     $('mLeft').textContent = money(left);
-    if (!attack) $('mQuick').hidden = m.spent > 0 || st().units.some(u => u.team === team);
+    if (!attack) $('mQuick').hidden = st().units.some(u => u.team === team);
     if (!st().invasion) {
       $('mPlace').textContent = placing ? 'Done placing posts' : `Place rally posts (${m.posts.length} of ${RALLY.max})`;
       $('mPlace').classList.toggle('on', placing); $('mPlace').disabled = !placing && m.posts.length >= RALLY.max;
@@ -111,9 +112,12 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
         : p ? `Buy for ${p.base ? 'the supply base' : p.name}: each one arrives in a column along the road, its head at the ${p.base ? 'base' : 'post'}.`
         : `${touch() ? 'Tap' : 'Click'} the supply base or a rally post (flags) to buy troops there. Then press ${touch() ? 'Pause / Go' : 'Space'} to start. ${touch() ? 'Tap' : 'Click'} a bridge to see what can cross it.`;
     }
+    $('mFirst').hidden = !firstObjectiveSetup(st(),team,0);
     if (team === 'blue' && st().invasion) {
       $('mPlace').textContent = 'Buy at army base'; $('mPlace').disabled = false;
-      $('mHint').textContent = 'All units arrive at the army base. Trucks collect supplies at the warehouse. Tap an objective to plan or request a delivery.';
+      $('mHint').textContent = $('mFirst').hidden
+        ? 'New units arrive at the army base. Tap an objective to plan or request a delivery.'
+        : 'Before play, deploy at Objective 1 and draw paid defences. Trucks collect ammunition at the warehouse.';
     }
     $('mShop').hidden = !p;
     if (p) { $('mAt').textContent = p.name; $('mRemove').hidden = attack || !!p.base;
@@ -146,6 +150,10 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
   $('mSupply').ontoggle = () => {
     if (!$('mSupply').open) return;
     at=null; cancelPlacement(); focusSite(st().invasion.objectives[site]);
+  };
+  $('mFirst').onclick = () => {
+    at=null; update();
+    document.querySelector('[data-obj="0"]')?.click();
   };
   $('mPlace').onclick = () => {
     if (attack) {
@@ -226,5 +234,6 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
     pickups:attack ? supplySites(st(),team) : [] } : null, bridge: bridge ? bridge.lines : null });
   update();
   if (initial() && suggestions.length) focus(suggestions[0],Math.max(0.75,Math.min(1.15,innerWidth/1320)));
-  return { tap, flagAt, view, update, objective, cancelPlacement, placing: () => placing && on() };
+  const fold = () => { el.classList.add('folded'); $('mFold').textContent='▸'; };
+  return { tap, flagAt, view, update, fold, objective, cancelPlacement, placing: () => placing && on() };
 }

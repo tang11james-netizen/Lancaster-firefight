@@ -27,6 +27,23 @@ console.log(total,'sites with accessible warehouse routes and in-zone drop point
 
 // Exercise the suggested pins and physical pickup journeys on the bundled map.
 const start = createGame(map,t,{muster:true, redArmy:{}});
+const firstSites=[...sites.values()].filter(o=>o.n===1);
+assert.equal(firstSites.length,CANDIDATES[0].length);
+for (const o of firstSites) {
+  const s=JSON.parse(JSON.stringify(start));
+  s.invasion.objectives[0]=o;
+  for (const [item,n] of Object.entries(DEFAULT_ARMY)) for(let i=0;i<n;i++)
+    applyCommand(s,ctx,{type:'buy',team:'blue',at:'objective-1',item});
+  assert.equal(s.squads.length,8,'Opening deployment at '+o.name);
+  assert.equal(s.musters.blue.money,50);
+  assert(s.units.every(u=>inZone(o,u.x,u.y)),o.name);
+  assert(s.units.filter(u=>u.kind==='truck').every(u=>!u.loads.length));
+  for (let i=DEFAULT_ARMY.l118;i<8;i++)
+    applyCommand(s,ctx,{type:'buy',team:'blue',at:'objective-1',item:'l118'});
+  assert.equal(s.units.filter(u=>u.wpn==='l118' && u.kind==='gun').length,8,'Crowded deployment at '+o.name);
+  assert(s.units.every(u=>inZone(o,u.x,u.y)),o.name);
+}
+console.log(firstSites.length,'opening defender deployments OK');
 const pins = openingPins(start,ctx);
 assert(pins.length>1);
 for (const p of pins) {
