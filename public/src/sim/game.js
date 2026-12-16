@@ -1,10 +1,10 @@
 // Authoritative game simulation. No DOM, no rendering: the same module can run in a
 // Node/WebSocket server later. All game state is plain JSON (serialisable snapshot);
 // players change it only by sending commands through applyCommand().
-import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, roleTeam, ATTACKER_BASE } from './invasion.js';
+import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, roleTeam, ATTACKER_BASE, frozen, inPrep } from './invasion.js';
 import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
 import { luneCrossings } from './bridges.js';
-import { syncTraps, trapCell, T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable, roadCentre } from './terrain.js';
+import { syncTraps, syncBarriers, ownWireCell, BAG_COST, trapCell, T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable, roadCentre } from './terrain.js';
 
 import { DEFENDER_LIMIT, deploymentSize, defenderCount, fitsDrop, enforceCapacity } from './capacity.js';
 import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js';
@@ -126,8 +126,8 @@ const TRUCK_PACE = { sneak: 0.45, normal: 1, hurry: 1.3 };
 // to dig one in and arm it, tank = damage to a tank (it also loses its tracks); a truck or towed gun is destroyed.
 export const ENG = {
   traps: { name:'tank traps', crate:10, carry:1, dig:12 },
-  sandbags: { name: 'sandbag walls', crate: 90, coil: 6, rate: 0.6 },
-  wire: { name: 'barbed wire', crate: 300, coil: 15, rate: 0.4, slow: 0.12, reach: 1.3 },
+  sandbags: { name: 'sandbag walls', crate: 270, coil: 6, rate: 0.6, slow: 0.3, reach: 0.9 },   // Dec 16 (Yusuf: much cheaper): 270 m a crate, was 90
+  wire: { name: 'barbed wire', crate: 600, coil: 15, rate: 0.4, slow: 0.12, reach: 1.3 },
   mines: { name: 'anti-tank mines', crate: 20, carry: 2, gap: 6, dig: 20, tank: 60 },
   range: 30, maxLine: 500, handle: 4,
 };
@@ -234,7 +234,7 @@ export const CATALOGUE = [
   { id: 'm252', section: 'Artillery section', name: 'M252 81 mm medium mortar', cost: 5, men: 9, desc: 'Carried on foot by 9 men (incl. forward observer). 80 m - 5.9 km, 1 round / 4 s.' },
   { id: 'm224', section: 'Artillery section', name: 'M224 60 mm light mortar', cost: 3, men: 9, desc: 'Carried on foot by 9 men (incl. forward observer). 70 m - 3.5 km, 1 round / 3 s, small blast.' },
   { id: 'cram', section: 'Air defence', name: 'C-RAM', cost: 8, men: 2, desc: 'Automatic defence against incoming threats. Can miss. Includes its own truck and uses C-RAM crates.' },
-  { id: 'truck', section: 'Logistics section', name: 'M1083 MTV truck', cost: 2, men: 2, desc: 'Driver and soldier in the cab. Three crates or 18 soldiers in the back. Each crate uses six seats. Available for objective deliveries.' },
+  { id: 'truck', section: 'Logistics section', name: 'M1083 MTV truck', cost: 1, men: 2, desc: 'Driver and soldier in the cab. Three crates or 18 soldiers in the back. Each crate uses six seats. Available for objective deliveries.' },
   { id: 'medic', section: 'Medical section', name: 'Medic team', cost: 1.5, men: 3, desc: 'Three medics: each goes to wounded men within 40 m and patches them up (to 80 hp).' },
   { id: 'tank', section: 'Armour', name: 'M1A2 Abrams tank', cost: 20, men: 4, desc: 'Crew of 4. Rifles can\'t hurt it; 120 mm gun and coaxial machine gun.' },
 ];
@@ -547,7 +547,7 @@ function forces(state, map, terrain) {
   return { add, man, spawnForce };
 }
 
-export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null, muster = false, invasion = muster } = {}) {
+export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null, muster = false, invasion = muster, prep = undefined } = {}) {
   const proj = makeProjection(map.bbox);
   const state = { version: 4, breaches: [], damage: {}, shellSpend: { blue: 0, red: 0 }, aircraft: (scenario.aircraft || []).map(a => ({ ...a })), time: 0, tick: 0, paused: false, rng: seed, nextId: 1, units: [], squads: [], effects: [], smoke: [], incoming: [], craters: [], crates: [], wire: [], mines: [], wind: 0.25 * Math.sin(seed * 12.9898), log: [], winner: null };   // wind: the way smoke drifts (Lancaster: mostly westerly, so drifting east)
   const deployed = !muster && isDeployed(army) ? cleanDeploy(army) : null, buy = muster ? {} : deployed ? deployTotal(deployed) : cleanArmy(army || scenario.army || DEFAULT_ARMY, DEFENDER_BUDGET); state.army = buy; if (deployed) state.deploy = deployed;
@@ -586,7 +586,7 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
   { const roles = scenario.sides || { blue: 'defender', red: 'attacker' }; state.sides = {};
     for (const [team, role] of Object.entries(roles)) { const base = placeBase(map, terrain, proj, BASES[role]); state.sides[team] = { role, base, entries: [] }; } }   // (the attackers no longer come in from the south edge: their base is in Morecambe)
   if (invasion) {
-    setupInvasion(state, map, () => rng(state), terrain);
+    setupInvasion(state, map, () => rng(state), terrain, prep);
     const side = state.sides[roleTeam(state, 'defender')], b = side.base;
     if (b) {
       const road = roadChain(terrain, b.x, b.y, b.x, b.y - 400, 340);
@@ -802,7 +802,7 @@ function orderGroup(state, ctx, key, g, mem, x, y, facing, floorCmd, via = []) {
 // --- Commands: the only way a client changes the game. Validated here (server-side later). ---
 export function applyCommand(state, ctx, cmd) {
   const { map, terrain } = ctx;
-  syncTraps(terrain,state.traps);
+  syncTraps(terrain,state.traps); syncBarriers(terrain, state); terrain.walker = cmd.team;
   if (cmd.type === 'plan') {
     planCommand(state,ctx,cmd);
     syncTraps(terrain,state.traps);
@@ -824,7 +824,7 @@ export function applyCommand(state, ctx, cmd) {
   }
   if (cmd.type === 'replaceCrew' || cmd.type === 'replaceTruck') return replaceTeam(state, ctx, cmd);
   if (cmd.type === 'pause') {
-    if (!cmd.paused && openingDeployment(state) && state.musters?.red && !state.units.some(u=>u.team==='red')) {
+    if (!cmd.paused && !state.invasion?.prep && openingDeployment(state) && state.musters?.red && !state.units.some(u=>u.team==='red')) {
       state.log.push({ t:state.time, msg:'Waiting for the attackers to deploy on a protected road' }); return;
     }
     state.paused = !!cmd.paused; return;
@@ -1321,11 +1321,13 @@ function startFlee(state, ctx, u) {
 export function step(state, ctx, dt = TICK) {
   if (state.paused || state.winner) return;
   const { map, terrain } = ctx;
-  syncTraps(terrain,state.traps);
+  syncTraps(terrain,state.traps); syncBarriers(terrain, state);
   state.time += dt; state.tick++;
   const ne = noEntryBefore(state, ctx);   // Invasion: defenders are kept out of the no-entry zone
   for (const u of state.units) {
     if (!u.alive) continue;
+    if (frozen(state, u)) { if (u.speed) u.speed = 0; continue; }   // preparation time: the attackers can't move yet
+    terrain.walker = u.work ? null : u.team;   // paths planned for this man keep off his own side's wire
     if (u.kind === 'tank') { u.sup = 0; u.morale = 100; u.broken = false; tankMove(state, ctx, u, dt); continue; }   // armour: rifle fire does not pin a tank crew
     if (u.kind === 'gun') { gunMove(state, ctx, u, dt); continue; }
     if (u.kind === 'truck') { truckStep(state, ctx, u, dt); continue; }
@@ -1360,7 +1362,14 @@ export function step(state, ctx, dt = TICK) {
         const sl = u.layer ? 0 : slopeAt(terrain, u, dx, dy, d);                                // + uphill, - downhill
         const hill = sl > 0 ? 1 / (1 + 3.5 * sl) : 1 + Math.min(0.25, -sl * 0.6);   // slower up, a little faster down
         const crawl = isPinned(u) && !u.broken && !u.shelter ? 0.35 : 1, wired = !u.layer && !u.work && state.wire && state.wire.length && inWire(state, u.x, u.y) ? ENG.wire.slow : 1;   // getting through barbed wire
-        const s = SPEED / slow * hill * crawl * wired * (o.pace || 1) * MOVE_MODES[o.mode || 'normal'].speed * dt;
+        const bagged = !u.layer && u.building == null && terrain.bagCells && inBags(state, u.x, u.y) ? ENG.sandbags.slow : 1;   // climbing over sandbags
+        // About to step onto his own side's finished wire (it went up after he set off): find a way round, or stop.
+        if (!u.layer && !u.work && terrain.wireCells && d > 0.01) { const st = Math.min(d, 1.5), ni = terrain.at(u.x + dx / d * st, u.y + dy / d * st), ci0 = terrain.at(u.x, u.y);
+          if (ni !== ci0 && ownWireCell(terrain, ni, u.team) && !ownWireCell(terrain, ci0, u.team)) {
+            const end = u.path[u.path.length - 1], p = findPath(terrain, u.x, u.y, end[0], end[1], [u.building, o.building], { startLayer: 0, team: u.team });
+            if (p && p.length && !(p[0][0] === px && p[0][1] === py)) { u.path = p; continue; }
+            u.path = []; if (o.follow == null) u.order = null; continue; } }
+        const s = SPEED / slow * hill * crawl * wired * bagged * (o.pace || 1) * MOVE_MODES[o.mode || 'normal'].speed * dt;
         if (d <= s) { u.x = px; u.y = py; u.path.shift(); u.layer = pl || 0; } else { u.x += dx / d * s; u.y += dy / d * s; }
         if (u.layer && !pl) u.layer = groundLayer(terrain, u.x, u.y, 1);   // stepping off the end of a bridge: on the ground once off the deck
         u.facing = Math.atan2(dy, dx);
@@ -1390,7 +1399,7 @@ export function step(state, ctx, dt = TICK) {
   // Spotting + firing, every unit, LOS through the terrain grid.
   const alive = state.units.filter(u => u.alive);
   for (const u of alive) {
-    if (!u.alive) continue;
+    if (!u.alive || frozen(state, u)) continue;
     u.cooldown -= dt;
     if (u.kind === 'tank') { tankFire(state, ctx, u, alive, dt); continue; }
     if (u.kind === 'gun') { if (u.wpn !== 'cram') gunFire(state, ctx, u, dt); continue; }
@@ -2307,6 +2316,7 @@ function sweepJobs(state) {
 }
 // Barbed wire: how far along a piece of wire is a point, and is it caught in it?
 export const segDist = (px, py, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / L2)) : 0; return [Math.hypot(px - a[0] - dx * t, py - a[1] - dy * t), t]; };
+export function inBags(state, x, y) { for (const g of state.sandbags || []) { if (Math.abs(x - g.a[0]) > 20 && Math.abs(x - g.b[0]) > 20) continue; if (segDist(x, y, g.a, g.b)[0] < ENG.sandbags.reach) return true; } return false; }
 export function inWire(state, x, y) { for (const w of state.wire || []) { if (Math.abs(x - w.a[0]) > 20 && Math.abs(x - w.b[0]) > 20) continue; if (segDist(x, y, w.a, w.b)[0] < ENG.wire.reach) return true; } return false; }
 // A vehicle on the move: it flattens any wire under it (a gap the width of the vehicle) and sets off the other side's
 // anti-tank mines under its tracks or wheels.

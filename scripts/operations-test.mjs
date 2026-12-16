@@ -14,7 +14,7 @@ for (const key of ['hedges','woods','trees','water','rivers','fences','railFence
 const terrain = buildTerrain(map), ctx = {map,terrain};
 const box = x => [[x-65,-65],[x+65,-65],[x+65,65],[x-65,65]];
 const start = () => {
-  const s = G.createGame(map,terrain,{muster:true,redArmy:{rifle:1}});
+  const s = G.createGame(map,terrain,{muster:true, prep:0,redArmy:{rifle:1}});
   s.paused=false;
   s.invasion.noEntry=[];
   for (let i=0;i<2;i++) {
@@ -423,12 +423,12 @@ for (const item of ['truck','tank']) {
   assert(spare.run,'ordinary trucks still supply an immobilised gun');
   const money=G.fundsLeft(s,'blue');
   send(s,'replaceTruck',{gun:g.id}); assert(g.transport!==truck.id && g.transport!==spare.id);
-  assert.equal(G.fundsLeft(s,'blue'),money-2000000);
+  assert.equal(G.fundsLeft(s,'blue'),money-1000000);
   Object.assign(g,{x:0,y:0});
   G.crewOf(s,g).forEach(u=>u.alive=false);
   send(s,'replaceCrew',{gun:g.id}); send(s,'replaceCrew',{gun:g.id});
   assert.equal(G.crewOf(s,g).filter(u=>u.alive).length,6);
-  assert.equal(G.fundsLeft(s,'blue'),money-2375000);
+  assert.equal(G.fundsLeft(s,'blue'),money-1375000);
   assert.equal(s.units.find(u=>u.id===g.transport).trip.crewGun,g.id);
   let rode=false;
   for(let i=0;i<150;i++) {

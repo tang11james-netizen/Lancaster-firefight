@@ -14,7 +14,10 @@ import { makeProjection } from './osm.js';
 // Money (Yusuf, Dec 15: yes to Squad-style money as tickets, defender income, attacker bonus): income = £M a minute the
 // defenders earn while at least one of them is inside the objective being fought for; bonus = £M the attackers get for each
 // objective they take. Both are added to the side's purse (state.musters, see game.js). Numbers are my picks.
-export const INVASION = { minutes: 120, hold: 10, income: 2, bonus: 20 };   // game length, seconds at base capture speed
+// Dec 16 (Yusuf): defender pay comes in at a much smaller rate (was £2M a minute), and the game opens with a 6-minute
+// preparation time (prep, seconds): the defenders can do anything, the attackers can only buy and plan; their force can't
+// move or fire until it ends. The 120-minute game clock starts when the preparation time ends.
+export const INVASION = { minutes: 120, hold: 10, income: 0.5, bonus: 20, prep: 360 };   // game length, seconds at base capture speed
 
 export const CANDIDATES = [
   [   // objective 1
@@ -66,15 +69,20 @@ export function pointInPoly(x, y, P) {
 }
 const centre = P => [P.reduce((a, p) => a + p[0], 0) / P.length, P.reduce((a, p) => a + p[1], 0) / P.length];
 const r1 = v => Math.round(v * 10) / 10;
+// The opening preparation time (Dec 16): true while it runs.
+export const inPrep = state => !!(state.invasion && state.invasion.prep && state.time < state.invasion.prep && !state.winner);
+export const prepLeft = state => inPrep(state) ? state.invasion.prep - state.time : 0;
+// During preparation the attackers' units stay where they are (they can still be bought, given orders and planned).
+export const frozen = (state, u) => inPrep(state) && u.team === roleTeam(state, 'attacker');
 export const roleTeam = (state, role) => { for (const [t, s] of Object.entries(state.sides || {})) if (s.role === role) return t; return role === 'defender' ? 'blue' : 'red'; };
 
 // Picks the five objectives (rand() in [0, 1)) and puts them, and the no-entry zone, in map coordinates on the state.
 // state.invasion never changes after this (sent to the other player once); state.inv is what changes during the game.
-export function setupInvasion(state, map, rand, terrain) {
+export function setupInvasion(state, map, rand, terrain, prep = INVASION.prep) {
   const proj = makeProjection(map.bbox), xy = P => P.map(([la, lo]) => proj.toXY(la, lo).map(r1));
   const objectives = CANDIDATES.map((list, k) => { const pick = Math.min(list.length - 1, Math.floor(rand() * list.length)), c = list[pick], poly = xy(c.poly), [cx, cy] = centre(poly);
     return { n: k + 1, pick, of: list.length, name: c.name, compound: c.compound, poly, x: r1(cx), y: r1(cy) }; });
-  state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), limit: INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
+  state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), prep, limit: prep + INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
   if (terrain) for (const zone of objectives) fitZone(zone, terrain, state.invasion.noEntry);
   state.plans = objectives.map(() => ({ jobs: [], posts: [] }));
   state.sandbags = []; state.traps=[];
@@ -131,11 +139,13 @@ export function controlRate(a, d) {
 export function invasionStep(state, dt) {
   const V = state.invasion, I = state.inv; if (!V || !I || state.winner) return;
   const def = roleTeam(state, 'defender'), att = roleTeam(state, 'attacker'), o = V.objectives[I.cur];
+  if (V.prep && !I.prepDone && state.time >= V.prep) { I.prepDone = true; state.log.push({ t: state.time, msg: 'Preparation time is over: the attackers can move' }); }
   if (o) {
     if (!o.bb) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const [x, y] of o.poly) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } Object.defineProperty(o, 'bb', { value: [a, b, c, d], enumerable: false }); }
     const [a, b, c, d] = o.bb; let nd = 0, na = 0;
     for (const u of state.units) { if (!u.alive || u.mounted || (u.kind && u.kind !== 'crew') || u.x < a || u.x > c || u.y < b || u.y > d || !inZone(o, u.x, u.y)) continue; if (u.team === def) nd++; else if (u.team === att) na++; }
     I.def = nd; I.att = na;
+    if (inPrep(state)) { I.rate = 0; return; }   // preparation time: nothing to fight over yet
     const dm = state.musters && state.musters[def]; if (dm && nd > 0) dm.money += V.income * dt / 60;   // income for holding it
     I.rate = controlRate(na, nd);
     I.hold = Math.max(0, I.hold + I.rate * dt);

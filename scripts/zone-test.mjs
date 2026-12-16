@@ -14,7 +14,7 @@ for (let i = 0; i < Math.max(...CANDIDATES.map(a=>a.length)); i++) {
   for (const o of v.objectives) sites.set(o.name, o);
 }
 assert.equal(sites.size, total);
-const game = createGame(map,t,{muster:true}), ctx = {map,terrain:t};
+const game = createGame(map,t,{muster:true, prep:0}), ctx = {map,terrain:t};
 const {base, warehouse} = game.sides.blue;
 assert(Math.hypot(warehouse.x-base.x,warehouse.y-base.y) > base.r + warehouse.r);
 for (const o of sites.values()) {
@@ -40,7 +40,7 @@ for (const o of sites.values()) {
 console.log(total,'sites with upstairs posts, warehouse routes and in-zone drop points');
 
 // Exercise the suggested pins and physical pickup journeys on the bundled map.
-const start = createGame(map,t,{muster:true, redArmy:{}});
+const start = createGame(map,t,{muster:true, prep:0, redArmy:{}});
 const firstSites=[...sites.values()].filter(o=>o.n===1);
 assert.equal(firstSites.length,CANDIDATES[0].length);
 for (const o of firstSites) {
@@ -49,13 +49,13 @@ for (const o of firstSites) {
   for (const [item,n] of Object.entries(DEFAULT_ARMY)) for(let i=0;i<n;i++)
     applyCommand(s,ctx,{type:'buy',team:'blue',at:'objective-1',item});
   assert.equal(s.squads.length,8,'Opening deployment at '+o.name);
-  assert.equal(s.musters.blue.money,50);
+  assert.equal(s.musters.blue.money,52);
   assert(s.units.every(u=>inZone(o,u.x,u.y)),o.name);
   assert(s.units.filter(u=>u.kind==='truck').every(u=>!u.loads.length));
   for (let i=DEFAULT_ARMY.l118;i<8;i++)
     applyCommand(s,ctx,{type:'buy',team:'blue',at:'objective-1',item:'l118'});
   assert.equal(s.units.filter(u=>u.wpn==='l118' && u.kind==='gun').length,6,'Crowded deployment at '+o.name);
-  assert.equal(s.musters.blue.money,50-(6-DEFAULT_ARMY.l118)*1.5,'Rejected deployments are free');
+  assert.equal(s.musters.blue.money,52-(6-DEFAULT_ARMY.l118)*1.5,'Rejected deployments are free');
   assert(s.units.every(u=>inZone(o,u.x,u.y)),o.name);
 }
 console.log(firstSites.length,'opening defender deployments OK');

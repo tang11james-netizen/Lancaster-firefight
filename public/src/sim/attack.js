@@ -1,11 +1,12 @@
 // Shared by the map and the host. Coordinates are game metres.
 import { CELL, vehPassable } from './terrain.js';
-import { inNoEntry, roleTeam } from './invasion.js';
+import { inNoEntry, roleTeam, inPrep } from './invasion.js';
 import { inZone } from './zones.js';
 
 export const BASE_RADIUS = 100;
 export const attacking = (s, team) => !!s.invasion && team === roleTeam(s, 'attacker');
-export const openingDeployment = s => !!s.inv && !s.tick && !s.inv.cur && !s.winner;
+// Open before the clock starts and all through the preparation time (Dec 16).
+export const openingDeployment = s => !!s.inv && (!s.tick || inPrep(s)) && !s.inv.cur && !s.winner;
 export const captured = (s, zone) => Number.isInteger(zone) && zone >= 0 && zone < s.inv?.cur;
 export const baseAt = (s, zone) => s.musters?.[roleTeam(s,'attacker')]?.posts.find(p => p.zone === zone);
 export const distance = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
