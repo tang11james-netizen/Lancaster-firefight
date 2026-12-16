@@ -33,6 +33,61 @@ const buy = (s,item) => {
   return s.units.slice(n);
 };
 {
+  const s=start(), initial=s.units.length;
+  s.paused=true;
+  const deploy={at:'objective-1',item:'rifle',x:-20,y:-15};
+  send(s,'buy',{...deploy,team:'red'});
+  send(s,'buy',{...deploy,x:90});
+  send(s,'buy',{...deploy,x:12,y:17}); // inside a house
+  assert.equal(s.units.length,initial);
+  assert.equal(G.fundsLeft(s,'blue'),80e6);
+  send(s,'buy',deploy);
+  const squad=s.units.slice(initial);
+  assert.equal(squad.length,9);
+  assert(squad.every(u=>Math.hypot(u.x+20,u.y+15)<20 && u.ammo>0));
+  send(s,'buy',{at:'objective-1',item:'l118'});
+  assert.equal(G.fundsLeft(s,'blue'),75.5e6);
+  assert.equal(s.units.find(u=>u.kind==='gun').cargo,0);
+  assert.deepEqual(s.units.find(u=>u.kind==='truck').loads,[]);
+  const line=[[-20,-15],[-8,-15]], plan={action:'setup',what:'wire',line};
+  send(s,'plan',{...plan,zone:1,line:[[130,-15],[142,-15]]});
+  send(s,'plan',{...plan,team:'red'});
+  send(s,'plan',{...plan,line:[[50,-15],[75,-15]]});
+  assert.equal(s.wire.length,0);
+  send(s,'plan',plan);
+  send(s,'plan',{...plan,what:'sandbags'});
+  send(s,'plan',{...plan,what:'mines',line:[[-9,-8]]});
+  assert.deepEqual(s.plans[0].jobs.map(j=>j.cost),[12000,24000,5000]);
+  assert(s.wire.length && s.sandbags.length && s.mines.length===1);
+  assert.equal(G.fundsLeft(s,'blue'),75500000-41000);
+  const remove={action:'remove',id:s.plans[0].jobs[0].id};
+  send(s,'plan',remove); send(s,'plan',remove);
+  assert.equal(s.wire.length,0);
+  assert.equal(G.fundsLeft(s,'blue'),75500000-29000);
+  send(s,'plan',{...plan,line:[[-20,-15],[-4,-15],[-4,-11]]});
+  assert.equal(G.fundsLeft(s,'blue'),75500000-49000);
+  assert.deepEqual(s.wire[s.wire.length-1].b,[-4,-11]);
+  send(s,'plan',{...remove,id:s.plans[0].jobs[2].id});
+  const n=s.units.length;
+  s.paused=false; run(s,0.1); s.paused=true;
+  const funds=G.fundsLeft(s,'blue'); // Includes the first income tick.
+  send(s,'buy',deploy); send(s,'plan',plan);
+  send(s,'plan',{...remove,id:s.plans[0].jobs[0].id});
+  assert.equal(s.units.length,n);
+  assert.equal(s.wire.length,0);
+  assert(s.sandbags.length);
+  assert.equal(G.fundsLeft(s,'blue'),funds);
+  send(s,'plan',{...plan,action:'build'});
+  assert.equal(s.plans[0].jobs[2].status,'Waiting');
+}
+{
+  const s=start(); s.paused=true; s.musters.blue.money=0.001;
+  send(s,'plan',{action:'setup',what:'wire',line:[[-20,-15],[-8,-15]]});
+  assert.equal(s.wire.length,0);
+  assert.equal(s.plans[0].jobs.length,0);
+  assert.equal(G.fundsLeft(s,'blue'),1000);
+}
+{
   const s=start(), red=s.units.slice(), blue=buy(s,'rifle'), truck=buy(s,'truck')[0];
   const enter = u => Object.assign(u,{x:10,y:0,building:null});
   enter(truck); enter(red[0]); enter(blue[0]); enter(blue[1]); blue[1].mounted=true;

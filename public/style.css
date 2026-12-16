@@ -213,3 +213,22 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
   .attacking #muster { width:42vw; max-height:calc(100dvh - 148px); }
   .attacking #invasion { left:calc(42vw + 20px); right:6px; max-width:none; }
 }
+
+#missionBar { position:sticky; top:0; padding:3px 0 5px; background:#faf9f2; }
+#panel #missionBar button, #panel #artyCtl button { min-height:34px; margin:2px; border:1px solid #939485; border-radius:5px; cursor:pointer; }
+#panel #missionBar button:not(#cancelMission), #panel #artyCtl button.on,
+#planner #deployHere:not(:disabled), #muster #mFirst { background:#234f59; color:white; border-color:#234f59; }
+#artyState { display:block; max-height:75px; overflow:auto; }
+#focusHint { z-index:23; box-shadow:0 2px 6px #16292538; pointer-events:none; }
+#focusHint.mission { position:static; transform:none; margin:0 0 6px; padding:6px 8px; background:#234f59; font-size:13px; box-shadow:none; }
+#planner nav button { padding:6px 4px; font-size:13px; }
+#openingWorks { margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid #d2d2c7; }
+#openingWorks label { font-weight:600; display:block; padding:5px 0; cursor:pointer; }
+#openingWorks input { width:18px; height:18px; vertical-align:middle; }
+#openingPrices, #openingStock { font-size:12px; line-height:1.6; }
+#openingStock { margin:4px 0 8px; font-weight:600; color:#34513c; }
+#planner #deployHere { min-width:104px; }
+#plan-deploy p { margin-bottom:3px; }
+@media (pointer:coarse) {
+  #panel #missionBar button, #panel #artyCtl button { min-height:39px; }
+}

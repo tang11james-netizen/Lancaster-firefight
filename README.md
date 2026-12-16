@@ -96,14 +96,24 @@ captured objective and return to the starting point. Before the first capture th
 
 ### Buying your force (defender)
 
-All defender purchases start at the **Army base** at Lancaster University. Tap the base to buy units.
+Before the first **Go**, tap **Deploy at Objective 1** or open the first objective and choose **Deploy**.
+Choose any unit and use **Choose spot** to move the marker within the zone. Tap **Deploy** to spend its
+usual price from the £80M budget. Units arrive with their standard loads. Trucks arrive empty and there
+are no spare crates. Order extra ammunition from the **Supply warehouse** using **Logistics**.
+
+In **Defences**, leave **Build now from budget** ticked for instant construction at Objective 1.
+Wire costs £1,000 per metre, sandbags £2,000 per metre and mines £5,000 each. Line lengths round up to
+the next whole metre. Use **×** to remove a defence for a full refund before starting. Untick **Build now**
+to leave a blueprint. Once play begins, pausing again keeps these opening purchases and refunds closed.
+
+The **Army base** at Lancaster University sells units throughout the game. Tap the base to buy units.
 **Quick start at the base** buys a rifle squad, a tank, two L118s with their own trucks and two general logistics
 trucks. The **Supply warehouse** is a separate collection point nearby.
 
 Tap any unclaimed objective in the list to plan ahead, even while paused.
 
 - **Defences** lets you draw wire and sandbag walls. Tap to mark a single mine or drag to mark several.
-  Plans wait for an engineer squad and the matching crate inside this zone. If supplies run out, unfinished
+  Unbuilt plans wait for an engineer squad and the matching crate inside this zone. If supplies run out, unfinished
   sections wait for the next delivery. Sandbags give nearby soldiers cover across the wall while allowing them to fire.
 - **Posts** lets you tap a point or drag to choose its facing. Pick the floor and press **Save post**.
   Arriving infantry fill vacancies. Spare soldiers wait inside buildings where space is available.
@@ -240,6 +250,10 @@ number inside a building).
     The L118 varies between six and eight rounds per game minute during continuous fire. Crew or ammunition shortages can interrupt a mission. With sound enabled, zoom in to hear the grid
     when ordering a mission. Stay near the crew to hear the loading sound and “Fire!” before each shot.
     The game uses local, synthesized voice clips generated with Flite and a synthesized metallic sound.
+  - **All guns** (**Shift+R**) selects your crewed guns and opens area selection. **Guns + mortars**
+    includes mortar sections. Choose the number of rounds per unit and tap or drag an area. Use **Cancel**
+    to leave area selection. Ground explosions throw up a small cloud of smoke and dust that briefly reduces
+    visibility and fades away in eight seconds of game time.
   - **Fire mission:** **R** (or **Fire mission** in the panel), pick **3, 6 or 12 rounds**, then click / tap the target
     area and drag out to widen it (a 10-100 m radius). It must be at least **200 m** from the gun (a dashed ring
     shows that; closer turns the marker red, "TOO CLOSE"). The whole map is within range (11.5 km). If your own men are

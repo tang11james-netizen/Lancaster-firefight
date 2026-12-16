@@ -1,8 +1,9 @@
 // The host owns plans, personnel assignments and truck reservations. The UI sends intent only.
 import { T, findPath } from './terrain.js';
+import { buildAtStart, refundDefence } from './setup.js';
 import { inZone } from './zones.js';
 import { roleTeam } from './invasion.js';
-import { buildingAt, cleanLine, lineOk, engTasks, makeLoad, seatsTaken, rearSeats, TRUCK,
+import { ENG, buildingAt, cleanLine, lineOk, engTasks, makeLoad, seatsTaken, rearSeats, TRUCK,
   driveTo, dropCrate, unloadTruck, supplyBase, loadText } from './game.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -21,6 +22,23 @@ export function blueprintLine(what, points) {
   return [[p[0],p[1]], [p[0],p[1]]];
 }
 
+// Keep every bend and both endpoints when charging by the metre. Split long spans
+// so the existing collision checks still deal with at most one coil at a time.
+export function openingPieces(what,line) {
+  if (what==='mines') return engTasks(what,line);
+  const pieces=[];
+  for (let i=1;i<line.length;i++) {
+    let a=line[i-1];
+    const [x,y]=a, dx=line[i][0]-x, dy=line[i][1]-y;
+    const n=Math.ceil(Math.hypot(dx,dy)/ENG[what].coil);
+    for (let j=1;j<=n;j++) {
+      const b=[x+dx*j/n,y+dy*j/n];
+      pieces.push({a,b}); a=b;
+    }
+  }
+  return pieces;
+}
+
 function lineInside(zone, line) {
   for (let i = 1; i < line.length; i++) {
     const [x,y] = line[i-1], [a,b] = line[i], n = Math.max(1, Math.ceil(Math.hypot(a-x,b-y)));
@@ -33,6 +51,8 @@ export function planCommand(s, ctx, cmd) {
   if (!valid(s, cmd)) return;
   const z = s.plans[cmd.zone], o = s.invasion.objectives[cmd.zone];
   if (cmd.action === 'remove') {
+    const setup = z.jobs.find(j=>j.id===cmd.id && j.cost);
+    if (setup) return refundDefence(s,cmd.team,setup);
     const p = z.posts.find(p => p.id === cmd.id);
     if (p) {
       const u = unit(s, p.unit);
@@ -52,9 +72,13 @@ export function planCommand(s, ctx, cmd) {
     z.posts.push({ id: uid(s), x, y, floor, building, face: Number.isFinite(cmd.face) ? cmd.face : null, unit: null });
     return;
   }
-  if (cmd.action !== 'build' || !['wire','mines','sandbags'].includes(cmd.what)) return;
+  if (!['build','setup'].includes(cmd.action) || !['wire','mines','sandbags'].includes(cmd.what)) return;
   const line = blueprintLine(cmd.what,cmd.line);
   if (!line || !lineInside(o,line) || !lineOk(ctx.terrain,line)) return say(s,'Draw a clear line inside the objective');
+  if (cmd.action === 'setup') {
+    if (cmd.zone === 0) buildAtStart(s,cmd.team,cmd.what,openingPieces(cmd.what,line));
+    return;
+  }
   const tasks = engTasks(cmd.what, line);
   if (tasks.length) z.jobs.push({ id: uid(s), line, what: cmd.what, tasks, status: 'Waiting', total: tasks.length });
 }
