@@ -44,7 +44,7 @@
   <div id="focusCtl" hidden>Focus:
     <button id="watchBtn">Watch area (T)</button><button id="supBtn">Suppress area (F)</button><button id="smokeBtn">Throw smoke (K)</button> <small id="smokeLeft"></small><button id="clearFocusBtn" hidden>Clear</button> <small id="focusState"></small>
   </div>
-  <div id="transportCtl" hidden><div id="assigned"></div><button id="teamSupply"></button><button id="newCrew"></button><button id="newTruck">Buy replacement truck · £2M</button></div>
+  <div id="transportCtl" hidden><div id="assigned"></div><button id="teamSupply"></button><button id="newCrew"></button><button id="newTruck">Buy replacement truck · £1M</button></div>
   <div id="artyCtl" hidden>Artillery:
     <button id="fireBtn">Fire mission (R)</button> Shells: <button data-ammo="he" class="on">HE £1,000</button><button data-ammo="smoke">Smoke £1,500</button> Rounds: <button data-rounds="3">3</button><button data-rounds="6" class="on">6</button><button data-rounds="12">12</button>
     <button id="ceaseBtn" hidden>Cease fire</button> <small id="artyState"></small>
@@ -85,8 +85,8 @@
   <b>Controls</b><br>
   <b>Squads</b> · Nearby impacts interrupt the whole squad for 60 seconds after the last shell. Stop cancels the return order. In a building with a shared wall, select the squad and use <i>Break wall</i> to enter next door on the same floor.<br>
   <b>Resupply</b> · Infantry crates refill soldiers within 100 m once each. For a distant crate, select the squad and choose <i>Send runner</i>. Both sides can use dropped ammunition. C-RAM uses its own crates and comes with its own truck.<br>
-  <b>Defender posts</b> · Open an objective and choose Posts. Tap a building, select the floor, then tap once per guard, reserve or medic position. Place the medic point near the centre for treatment. Tap a marker to equip that post, or choose Edit soldier to change one soldier. Each objective can hold up to 50 defenders on foot. Under Defences, tap once per tank trap. Traps block vehicles on both sides. Infantry can cross.<br>
-  <b>Invasion</b> · Attackers have 120 minutes to capture all five objectives. Attackers need more troops on foot than defenders in the active zone. A larger lead captures it faster. Ties pause progress and a defending majority reverses it. Attackers can tap <i>Deploy here</i> on protected roads before play starts. Tap a captured objective to place one army base within 100 m and send trucks to its supply marker. Before play starts, defenders can tap Objective 1 to deploy units and plan defences. All construction needs engineers and supplies delivered to the objective. After play starts, buy units at the army base. Collect extra ammunition at the supply warehouse. Tap objectives to plan defences or request deliveries. Select Eraser to remove unbuilt sections. With a defender logistics truck selected, choose a squad and tap Pick up soldiers. Tap Drop off soldiers and choose a destination on the map. Click any bridge to see what it is and what can cross it (the cycle bridges and the Lune Aqueduct take infantry only). Each rifle squad is Alpha team (squad leader, team leader, automatic rifleman with the M249, grenadier with the M320, marksman) and Bravo team (team leader, automatic rifleman, grenadier, rifleman). Left-click a soldier to select the squad; click him again for just his fire team (Tab or the panel buttons switch). Shift adds.<br>
+  <b>Defender posts</b> · Open an objective and choose Posts. Pick a squad and tap <i>Whole objective</i>, or tap a building and choose <i>Whole building</i> or <i>Defend this floor</i>: the squad spreads along the outside walls facing out. Any direct order to the squad ends it. For fixed positions, tap a building (or Outdoors), select the floor, then tap once per guard, HMG, sniper, reserve or medic position. Guards, HMG and sniper positions hold their spot, even under shellfire. Place the medic point near the centre for treatment. Tap a marker to equip that post, or choose Edit soldier to change one soldier. Each objective can hold up to 50 defenders on foot. Under Defences, tap once per tank trap. Traps block vehicles on both sides. Infantry can cross. Tap once per <i>Shelter</i> (indirect fire shelter, 30 m of sandbags, 10 men): soldiers near mortar or artillery impacts run into the nearest one. Engineers build straight from crates inside the objective. Your own soldiers never cross your own barbed wire and climb sandbags slowly. Blueprints show in blue.<br>
+  <b>Invasion</b> · The game opens with 6 minutes of preparation: defenders can do anything, attackers can buy their force and give orders but cannot move or fire until it ends. Then attackers have 120 minutes to capture all five objectives. Attackers need more troops on foot than defenders in the active zone. A larger lead captures it faster. Ties pause progress and a defending majority reverses it. Attackers can tap <i>Deploy here</i> on protected roads until the preparation time ends. Tap a captured objective to place one army base within 100 m and send trucks to its supply marker. Before play starts, defenders can tap Objective 1 to deploy units and plan defences. All construction needs engineers and supplies delivered to the objective. After play starts, buy units at the army base. Collect extra ammunition at the supply warehouse. Tap objectives to plan defences or request deliveries. Select Eraser to remove unbuilt sections. With a defender logistics truck selected, choose a squad and tap Pick up soldiers. Tap Drop off soldiers and choose a destination on the map. Click any bridge to see what it is and what can cross it (the cycle bridges and the Lune Aqueduct take infantry only). Each rifle squad is Alpha team (squad leader, team leader, automatic rifleman with the M249, grenadier with the M320, marksman) and Bravo team (team leader, automatic rifleman, grenadier, rifleman). Left-click a soldier to select the squad; click him again for just his fire team (Tab or the panel buttons switch). Shift adds.<br>
   Formation: 1 line, 2 column, 3 double column, 4 arrowhead.<br>
   Right-click and drag: place the formation where you press, drag to face it; release to go. A plain right-click moves them facing the way they walk.
   The placed band stays on the map while the group is selected: drag its middle to move it, its arrow to turn it, either end to stretch or shorten it (and swing it round). On the way they go in two files along the sides of a road (one file where it is narrow or on a bridge) and only use your formation in open fields and woods, then they take their places.
@@ -128,7 +128,7 @@
     <p>Standard loads only. Extra ammunition comes from the warehouse.</p>
   </section>
   <section id="plan-build">
-    <button data-tool="wire">Barbed wire</button><button data-tool="mines">Mines</button><button data-tool="sandbags">Sandbags</button><button data-tool="traps">Tank traps</button>
+    <button data-tool="wire">Barbed wire</button><button data-tool="mines">Mines</button><button data-tool="sandbags">Sandbags</button><button data-tool="traps">Tank traps</button><button data-tool="shelter" title="Indirect fire shelter, built from a sandbag crate">Shelter</button>
     <button data-tool="erase" title="Remove unbuilt sections">Eraser</button>
   </section>
   <section id="plan-posts" hidden>
@@ -139,8 +139,12 @@
     <div id="postRoom" hidden>
       <label id="floorLabel">Floor<select aria-label="Post floor" id="postFloor"></select></label>
       <div class="postTools">
-        <button data-slot="guard">Guard</button><button data-slot="reserve">Reserve</button><button data-slot="medic">Medic</button>
+        <button data-slot="guard">Guard</button><button data-slot="hmg">HMG</button><button data-slot="sniper">Sniper</button><button data-slot="reserve">Reserve</button><button data-slot="medic">Medic</button>
       </div>
+    </div>
+    <div id="areaTools">
+      <label>Squad<select aria-label="Squad to defend an area" id="areaSquad"></select></label>
+      <div class="postTools"><button id="areaFloor" title="The squad spreads over this floor">Defend this floor</button><button id="areaBuilding" title="The squad shares out the floors of this building">Whole building</button><button id="areaObjective" title="The squad spreads over the objective as best it can">Whole objective</button></div>
     </div>
     <div id="postEdit" hidden>
       <strong id="postPerson"></strong>
@@ -154,7 +158,7 @@
     <label id="transferPicker" hidden>Pickup<select id="crateList"></select></label>
     <label>Idle truck<select id="truckList"></select></label>
     <button id="dispatch">Send truck</button>
-    <details><summary>Buy at army base</summary><button data-recruit="truck">Truck £2M</button><button data-recruit="rifle">Rifle squad £3M</button><button data-recruit="engineer">Engineers £5M</button></details>
+    <details><summary>Buy at army base</summary><button data-recruit="truck">Truck £1M</button><button data-recruit="rifle">Rifle squad £3M</button><button data-recruit="engineer">Engineers £5M</button></details>
   </section>
   <div id="planList"></div>
   <footer>Map zoom <button id="planOut" aria-label="Zoom out">−</button><button id="planIn" aria-label="Zoom in">+</button></footer>

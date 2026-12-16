@@ -1,0 +1,133 @@
+// Dec 16 (Yusuf): preparation time, own wire / sandbags, indirect fire shelters, building straight from supplies in the
+// objective, squad defence areas and fixed HMG / sniper positions.
+import assert from 'node:assert/strict';
+import { makeFixture, FIXTURE_BBOX } from '../test/fixture.mjs';
+import { osmToGameMap } from '../public/src/sim/osm.js';
+import { buildTerrain, findPath, syncBarriers } from '../public/src/sim/terrain.js';
+import { INVASION, inPrep } from '../public/src/sim/invasion.js';
+import { SHELTER } from '../public/src/sim/field.js';
+import * as G from '../public/src/sim/game.js';
+
+const map = osmToGameMap(makeFixture(), FIXTURE_BBOX);
+map.buildings = [{ type: 'house', levels: 3, poly: [[0, 12], [28, 12], [28, 32], [0, 32], [0, 12]] }];
+for (const key of ['hedges', 'woods', 'trees', 'water', 'rivers', 'fences', 'railFences']) map[key] = [];
+const terrain = buildTerrain(map), ctx = { map, terrain };
+const box = x => [[x - 65, -65], [x + 65, -65], [x + 65, 65], [x - 65, 65]];
+const start = (prep = 0) => {
+  const s = G.createGame(map, terrain, { muster: true, prep, redArmy: { rifle: 1 } });
+  s.paused = false; s.invasion.noEntry = [];
+  for (let i = 0; i < 2; i++) { const x = i * 150; Object.assign(s.invasion.objectives[i], { x, y: 0, poly: box(x), holes: [], drop: { x, y: 0 } }); }
+  for (const u of s.units) Object.assign(u, { x: 375, y: -300, ammo: 0, frags: 0, grenades: 0, building: null });
+  Object.assign(s.sides.blue.base, { x: -135, y: 0 });
+  Object.assign(s.sides.blue.warehouse, { x: -80, y: -90 });
+  return s;
+};
+const run = (s, sec) => { for (let i = 0; i < 20 * sec; i++) G.step(s, ctx); };
+const send = (s, type, fields = {}) => G.applyCommand(s, ctx, { team: 'blue', type, zone: 0, ...fields });
+const buy = (s, item) => { const n = s.units.length; send(s, 'buy', { at: 'base', item }); return s.units.slice(n); };
+const sq = units => String(units[0].squad);
+
+// Prices and supplies.
+assert.equal(G.ENG.wire.crate, 600, 'twice the wire in a crate');
+assert.equal(G.CATALOGUE.find(c => c.id === 'truck').cost, 1, 'logistics truck £1M');
+assert(G.ENG.sandbags.crate >= 270, 'sandbags much cheaper per metre');
+assert(INVASION.income < 2 && INVASION.prep === 360);
+
+// Preparation time: attackers can't move, defenders can; the clock starts after it.
+{
+  const s = start(INVASION.prep), red = s.units.filter(u => u.team === 'red'), blue = buy(s, 'rifle');
+  assert(inPrep(s) && s.invasion.limit === INVASION.prep + INVASION.minutes * 60);
+  for (const u of red) Object.assign(u, { x: 200, y: -200 });
+  const r0 = red.map(u => [u.x, u.y]), b0 = blue.map(u => [u.x, u.y]);
+  G.applyCommand(s, ctx, { team: 'red', type: 'squadMove', groups: [String(red[0].squad)], x: 260, y: -200 });
+  send(s, 'squadMove', { groups: [sq(blue)], x: -60, y: -40 });
+  run(s, 20);
+  assert(red.every((u, i) => u.x === r0[i][0] && u.y === r0[i][1]), 'attackers frozen during preparation');
+  assert(blue.some((u, i) => Math.hypot(u.x - b0[i][0], u.y - b0[i][1]) > 5), 'defenders move during preparation');
+  s.time = INVASION.prep - 0.01; run(s, 10);
+  assert(!inPrep(s) && s.log.some(l => /Preparation time is over/.test(l.msg)));
+  assert(red.some((u, i) => Math.hypot(u.x - r0[i][0], u.y - r0[i][1]) > 3), 'attackers move once it ends');
+  console.log('preparation time: attackers held for %d s, then moved', INVASION.prep);
+}
+
+// Own wire: a wall for your own men (they go round), not for the enemy. Sandbags slow everyone.
+{
+  const s = start();
+  s.wire = [{ id: 1, team: 'blue', a: [-40, -50], b: [-40, 0] }];
+  syncBarriers(terrain, s);
+  const own = findPath(terrain, -55, -25, -25, -25, [], { team: 'blue' }), foe = findPath(terrain, -55, -25, -25, -25, [], { team: 'red' });
+  assert(own && foe);
+  const crosses = p => { let prev = -55; for (const [x, y] of p) { if ((prev < -40) !== (x < -40) && y > -50 && y < 0) return true; prev = x; } return false; };
+  assert(!crosses(own) && crosses(foe), 'own troops route round their wire, the enemy goes through');
+  const men = buy(s, 'rifle'); for (const u of men) Object.assign(u, { x: -55, y: -25, building: null, order: null, path: [] });
+  send(s, 'squadMove', { groups: [sq(men)], x: -25, y: -25 });
+  let caught = 0; for (let i = 0; i < 20 * 90; i++) { G.step(s, ctx); for (const u of men) if (Math.abs(u.x + 40) < 1 && u.y > -50 && u.y < 0) caught++; }
+  assert.equal(caught, 0, 'never stepped onto own wire');
+  assert(men.filter(u => u.x > -40).length >= 7, 'got round it: ' + men.map(u => Math.round(u.x)).join(','));
+  s.sandbags = [{ a: [-10, -60], b: [-10, -45] }]; syncBarriers(terrain, s);
+  assert(G.inBags(s, -10, -50) && !G.inBags(s, -5, -50));
+  console.log('own wire: men walked round it, enemies path through; sandbags slow (x%s)', G.ENG.sandbags.slow);
+}
+
+// Shelter: planned, built straight from a sandbag crate inside the objective (no trips to the crate), men run into it.
+{
+  const s = start(), eng = buy(s, 'engineer'), z = s.plans[0];
+  for (const u of eng) Object.assign(u, { x: -50, y: -45, building: null });
+  send(s, 'plan', { action: 'build', what: 'shelter', line: [[-30, -40]] });
+  send(s, 'plan', { action: 'build', what: 'shelter', line: [[-28, -40]] });   // too close to the first
+  send(s, 'plan', { action: 'build', what: 'sandbags', line: [[-50, -10], [-20, -10]] });
+  assert.deepEqual(z.jobs.map(j => j.what), ['shelter', 'sandbags']);
+  const crate = { id: s.nextId++, team: 'blue', x: 40, y: 40, ...G.makeLoad('sandbags') };   // far side of the objective
+  s.crates.push(crate);
+  let nearCrate = 0; for (let i = 0; i < 20 * 240; i++) { G.step(s, ctx); for (const u of eng) if (u.alive && Math.hypot(u.x - crate.x, u.y - crate.y) < 15) nearCrate++; }
+  assert.equal(s.shelters.length, 1, JSON.stringify(s.log.slice(-5)));
+  assert.equal(nearCrate, 0, 'nobody walked to the crate');
+  assert(s.sandbags.length >= 4, 'sandbag wall built');
+  const left = s.crates.find(c => c.id === crate.id);
+  assert(left && Math.abs(left.n - (G.ENG.sandbags.crate - SHELTER.bags - 30)) < 0.6, 'crate ran down: ' + (left && left.n));
+  // shellfire: a rifle squad nearby runs to the shelter; inside only a direct hit hurts
+  const men = buy(s, 'rifle'); for (const [i, u] of men.entries()) Object.assign(u, { x: -45 + i, y: 10, building: null, order: null, path: [] });
+  G.shellImpact(s, ctx, { id: 991, x: -45, y: 50, team: 'red', by: 'test', wpn: 'm224' });
+  run(s, 40);
+  const h = s.shelters[0], inside = men.filter(u => Math.hypot(u.x - h.x, u.y - h.y) <= SHELTER.r);
+  assert(inside.length === 9 && G.inShelter(s, inside[0]), 'squad took shelter: ' + inside.length + ' ' + JSON.stringify(men.map(u => [Math.round(u.x), Math.round(u.y), u.shelter, u.order && u.order.kind, u.building])) + JSON.stringify(h));
+  const hp = inside.map(u => u.hp);
+  G.shellImpact(s, ctx, { id: 992, x: h.x + 9, y: h.y, team: 'red', by: 'test', wpn: 'm252' });
+  assert.deepEqual(inside.map(u => u.hp), hp, 'a near miss does nothing to men in the shelter');
+  console.log('shelter: built from the crate where the engineers stood; %d men sheltered and unhurt by a 9 m near miss', inside.length);
+}
+
+// Squad defence areas and fixed positions.
+{
+  const s = start(), z = s.plans[0], a = buy(s, 'rifle'), b = buy(s, 'rifle'), g = buy(s, 'rifle');
+  for (const u of [...a, ...b, ...g]) Object.assign(u, { x: -40, y: -30, building: null, order: null, path: [] });
+  send(s, 'plan', { action: 'area', squad: a[0].squad, scope: 'floor', building: 0, floor: 1 });
+  send(s, 'plan', { action: 'area', squad: b[0].squad, scope: 'building', building: 0 });
+  send(s, 'plan', { action: 'area', squad: g[0].squad, scope: 'objective' });
+  send(s, 'plan', { action: 'area', squad: a[0].squad, scope: 'floor', building: 0, floor: 9 });   // no such floor: ignored
+  G.applyCommand(s, ctx, { team: 'red', type: 'plan', zone: 0, action: 'area', squad: a[0].squad, scope: 'objective' });
+  assert.equal(z.areas.length, 3);
+  run(s, 90);
+  assert(a.every(u => u.building === 0 && u.floor === 1), 'whole squad on floor 1: ' + a.map(u => u.floor).join(','));
+  const spread = list => Math.min(...list.flatMap((u, i) => list.slice(i + 1).filter(v => v.floor === u.floor).map(v => Math.hypot(u.x - v.x, u.y - v.y))));
+  assert(spread(a) >= 3, 'spread along the walls');
+  assert.deepEqual([...new Set(b.map(u => u.floor))].sort(), [0, 1, 2], 'floors shared out');
+  assert(g.every(u => u.building === 0), 'the objective squad found the building');
+  // a direct order ends the area
+  send(s, 'squadMove', { groups: [sq(a)], x: -40, y: -40 });
+  assert.equal(z.areas.length, 2); assert(a.every(u => !u.area));
+  // fixed HMG and sniper positions arm whoever holds them, and they stay put under shellfire
+  const f = buy(s, 'rifle'); for (const u of f) Object.assign(u, { x: -45, y: -45, building: null, order: null, path: [] });
+  send(s, 'plan', { action: 'post', slot: 'hmg', x: -30, y: -50, floor: 0, face: 0 });
+  send(s, 'plan', { action: 'post', slot: 'sniper', x: -26, y: -50, floor: 0 });
+  run(s, 40);
+  const hmg = s.units.find(u => u.id === z.posts[0].unit), sn = s.units.find(u => u.id === z.posts[1].unit);
+  assert(hmg && hmg.weapon === 'hmg' && sn && sn.weapon === 'sniper', JSON.stringify(z.posts));
+  const at = [hmg.x, hmg.y];
+  G.shellImpact(s, ctx, { id: 993, x: -30, y: -20, team: 'red', by: 'test', wpn: 'm224' });
+  run(s, 5);
+  assert(!hmg.shelter && Math.hypot(hmg.x - at[0], hmg.y - at[1]) < 0.1, 'the HMG holds its position');
+  JSON.parse(JSON.stringify(s));
+  console.log('squad areas: floor, building (floors %s) and objective; HMG and sniper positions hold', [...new Set(b.map(u => u.floor))].join('/'));
+}
+console.log('Preparation, wire, sandbags, shelters, direct building and squad areas OK');

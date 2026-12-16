@@ -4,9 +4,11 @@ import { DEFENDER_LIMIT, defenderCount, deploymentSize } from './sim/capacity.js
 import { firstObjectiveSetup, setupGround } from './sim/setup.js';
 import { lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft } from './sim/game.js';
 import { inZone } from './sim/zones.js';
+import { areaSquad, areaLabel } from './sim/areas.js';
 
 const $ = id => document.getElementById(id);
 const store = { traps:'Tank traps', wire:'Barbed wire', mines:'Mines', sandbags:'Sandbags' };
+const built = { ...store, shelter:'Indirect fire shelter' };
 export function options(el, rows, empty) {
   const key = JSON.stringify(rows);
   if (key === el.dataset.list) return;
@@ -49,11 +51,12 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     for (const b of panel.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === tool);
     hint(name === 'erase' ? 'Tap or drag over waiting blueprints to erase them.'
       : name === 'traps' ? 'Tap once per tank trap. Deliver a tank trap crate and send engineers to build them.'
+      : name === 'shelter' ? 'Tap once per indirect fire shelter. Each uses 30 m of sandbags and holds 10 soldiers during mortar or artillery fire.'
       : name === 'spawn' ? 'Tap open ground inside the zone to move the deployment marker.'
       : tab === 'deploy' ? 'Deploy at the marker before play starts. Use Posts to assign individual positions.'
       : name === 'post' ? 'Tap a building to select its floor.'
       : name === 'mines' ? 'Tap for a single mine or drag a line inside the zone.'
-      : name ? 'Drag a line inside the zone. Engineers start when a matching crate arrives.'
+      : name ? 'Drag a line inside the zone. Engineers build straight from a matching crate once it is inside the objective.'
       : tab === 'build' ? 'Mark the defences you want. Use Logistics to send engineers and matching supplies.'
       : tab === 'posts' ? 'Arriving infantry fill posts. Reserves wait indoors and relieve casualties.'
       : 'Choose a free truck and a pickup. The truck stays here after delivery.');
@@ -126,11 +129,22 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       for (const j of z.jobs) {
         const left = j.tasks.filter(t=>t.s!==2).length;
         const removable = !j.squad && left>0;
-        summary.push([store[j.what]+' · '+j.status+(left>1 ? ' · '+left+' left' : ''),removable ? j.id : null]);
+        summary.push([built[j.what]+' · '+j.status+(left>1 ? ' · '+left+' left' : ''),removable ? j.id : null]);
       }
     } else {
       summary.push(...posts.update());
       if (z.posts.length) summary.push([(z.reserves || 0) + ' in reserve']);
+      // Squad defence areas: a squad takes a floor, a building or the whole objective and spreads itself over it.
+      const room=posts.view(), squads=s.squads.filter(q=>areaSquad(s,q,team));
+      const where=q=>{ for (const [k,p] of s.plans.entries()) { const a=p.areas?.find(a=>a.squad===q.id); if (a) return ' · Obj '+(k+1)+' '+areaLabel(a); } return ''; };
+      options($('areaSquad'),squads.map(q=>[q.id,q.name+where(q)]),'No rifle squads yet');
+      const pick=!!$('areaSquad').value;
+      $('areaFloor').disabled=!pick || room.building==null; $('areaBuilding').disabled=!pick || room.building==null; $('areaObjective').disabled=!pick;
+      $('areaFloor').textContent=room.building==null ? 'Defend a floor' : 'Defend '+(room.floor ? 'floor '+room.floor : 'ground floor');
+      for (const a of z.areas || []) {
+        const q=s.squads.find(g=>g.id===a.squad);
+        if (q) summary.push([q.name+' · '+areaLabel(a), a.id]);
+      }
     }
     const list = $('planList'), key = JSON.stringify(summary);
     if (list.dataset.key !== key) {
@@ -162,6 +176,14 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     send({ type:'dispatch', zone, truck:+$('truckList').value, cargo:$('tripType').value,
       cal, ammo, source, crate, squad:+$('squadList').value });
   };
+  const assign=scope=>{
+    const room=posts.view(), squad=+$('areaSquad').value;
+    if (!squad || (scope!=='objective' && room.building==null)) return hint('Choose a building first, or use Whole objective.');
+    command({action:'area',squad,scope,building:room.building,floor:room.floor});
+    hint('Squad assigned. Arriving men spread out and face outwards. Any direct order to the squad ends it.');
+  };
+  $('areaFloor').onclick=()=>assign('floor'); $('areaBuilding').onclick=()=>assign('building'); $('areaObjective').onclick=()=>assign('objective');
+  $('areaSquad').onchange=()=>update();
   for (const b of panel.querySelectorAll('[data-recruit]')) b.onclick = () => send({ type:'buy',at:'base',item:b.dataset.recruit });
 
   // Capture drawing gestures before the normal formation controls. Two fingers still pan and zoom.
@@ -179,7 +201,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   });
   canvas.addEventListener('pointermove', e => {
     if (!line || !e.isPrimary) return;
-    if (tool==='traps') return;
+    if (tool==='traps' || tool==='shelter') return;
     if (tool==='erase') return eraseTo(world(e));
     const p = world(e), prev = line[line.length-1];
     if (tool === 'post' || tool === 'spawn') line[1] = p;
@@ -200,10 +222,10 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     }
     const end = world(e), pts = [...line,end]; line = null;
     const [x,y] = pts[0];
-    if (tool==='traps') {
-      if (Math.hypot(end[0]-x,end[1]-y)*R.cam.zoom>12) return hint('Tap once per tank trap.');
+    if (tool==='traps' || tool==='shelter') {
+      if (Math.hypot(end[0]-x,end[1]-y)*R.cam.zoom>12) return hint(tool==='traps' ? 'Tap once per tank trap.' : 'Tap once per shelter.');
       if (!inZone(current(),x,y) || !lineOk(terrain,[[x,y],[x,y]])) return hint('Tap clear ground inside the objective.');
-      command({action:'build',what:'traps',line:[[x,y]]});
+      command({action:'build',what:tool,line:[[x,y]]});
       return;
     }
     if (tool==='spawn') {

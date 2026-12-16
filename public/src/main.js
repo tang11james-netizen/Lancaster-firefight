@@ -2,7 +2,7 @@ import { DEFENDER_LIMIT, defenderCount } from './sim/capacity.js';
 import { firstObjectiveSetup } from './sim/setup.js';
 import { planner, options } from './planner.js';
 import { passengerTruck, pickupGroups, canDropSoldiers } from './sim/operations.js';
-import { inNoEntry } from './sim/invasion.js';
+import { inNoEntry, inPrep, prepLeft } from './sim/invasion.js';
 import { sharedWalls, opening, structureLimits, CRAM, SHELL_PRICE } from './sim/field.js';
 import { groupOwner, crewPrice, crewOf, crewWork, fundsLeft, freeDrop, supplyName } from './sim/game.js';
 import { gridRef } from './grid.js';
@@ -744,16 +744,16 @@ async function start() {
   let invKey = '';
   function updateInvasion(st) {
     const V = st.invasion, I = st.inv, el = $('invasion'); if (!V || !I) { el.hidden = true; return; }
-    const left = Math.max(0, Math.ceil(V.limit - st.time)), mm = Math.floor(left / 60), ss = Math.floor(left % 60), o = V.objectives[I.cur], att = TEAM !== 'blue';
+    const prep = inPrep(st), left = Math.max(0, Math.ceil(prep ? prepLeft(st) : V.limit - st.time)), mm = Math.floor(left / 60), ss = Math.floor(left % 60), o = V.objectives[I.cur], att = TEAM !== 'blue';
     const progress = Math.floor(I.hold / V.hold * 100);
     const pace = I.rate > 0 ? 'Capturing · ' + Math.ceil((V.hold-I.hold)/I.rate) + ' s'
       : I.rate < 0 && I.hold > 0 ? 'Recovering' : I.att === I.def && I.att ? 'Tied' : I.def ? 'Held' : 'Open';
     const defending=o && !att ? defenderCount(st,o)+'/'+DEFENDER_LIMIT : I.def;
-    const line = o ? '<b>' + esc(o.name) + '</b> · ' + I.att + ' attackers / ' + defending + ' defenders · ' + pace + ' · ' + progress + '%' +
+    const line = prep ? '<b>Preparation time</b> · ' + (att ? 'Buy your force and give orders. Your units move when it ends.' : 'Build defences and deploy. The attackers cannot move yet.') : o ? '<b>' + esc(o.name) + '</b> · ' + I.att + ' attackers / ' + defending + ' defenders · ' + pace + ' · ' + progress + '%' +
       (I.def && !att ? ' · +£' + V.income + 'M/min' : '') : 'All objectives taken';
-    const key = `${I.cur}|${mm}:${ss}|${line}`; if (key === invKey && !el.hidden) return; invKey = key; el.hidden = false;
-    $('invasionClock').textContent = `${mm}:${String(ss).padStart(2, '0')}`;
-    $('invasionClock').classList.toggle('low', left < 300);
+    const key = `${prep}|${I.cur}|${mm}:${ss}|${line}`; if (key === invKey && !el.hidden) return; invKey = key; el.hidden = false;
+    $('invasionClock').textContent = (prep ? 'Prep ' : '') + `${mm}:${String(ss).padStart(2, '0')}`;
+    $('invasionClock').classList.toggle('low', !prep && left < 300);
     details.innerHTML = `<div>${line}</div>
       <div class="objs">${V.objectives.map((q, k) => `<button data-obj="${k}" class="${k < I.cur ? 'taken' : k === I.cur ? 'now' : ''}" title="${esc(q.compound)}">${q.n} ${esc(q.name)}</button>`).join('')}</div>`;
     el.querySelectorAll('[data-obj]').forEach(b => b.onclick = e => { e.stopPropagation(); const q = V.objectives[+b.dataset.obj];

@@ -1,11 +1,12 @@
 // Shared by the map and the host. Coordinates are game metres.
 import { CELL, vehPassable } from './terrain.js';
-import { inNoEntry, roleTeam } from './invasion.js';
+import { inNoEntry, roleTeam, inPrep } from './invasion.js';
 import { inZone } from './zones.js';
 
 export const BASE_RADIUS = 100;
 export const attacking = (s, team) => !!s.invasion && team === roleTeam(s, 'attacker');
-export const openingDeployment = s => !!s.inv && !s.tick && !s.inv.cur && !s.winner;
+// Open before the clock starts and all through the preparation time (Dec 16).
+export const openingDeployment = s => !!s.inv && (!s.tick || inPrep(s)) && !s.inv.cur && !s.winner;
 export const captured = (s, zone) => Number.isInteger(zone) && zone >= 0 && zone < s.inv?.cur;
 export const baseAt = (s, zone) => s.musters?.[roleTeam(s,'attacker')]?.posts.find(p => p.zone === zone);
 export const distance = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
@@ -50,8 +51,9 @@ export function openingPins(s,ctx) {
   const home = s.sides[roleTeam(s,'attacker')].base, pins=[];
   const roads = ctx.map.roads.filter(r=>!r.foot && !r.area && !r.bridge && r.width>=5)
     .sort((a,b)=>b.width-a.width);
+  const B = ctx.map.bounds, edge = (x,y) => B && Math.min(x-B.minX, B.maxX-x, y-B.minY, B.maxY-y) < 250;   // room for a column
   for (const road of roads) for (const [x,y] of road.line) {
-    if (!inNoEntry(s,ctx,x,y) || distance({x,y},home)<220 || pins.some(p=>distance(p,{x,y})<440)) continue;
+    if (!inNoEntry(s,ctx,x,y) || edge(x,y) || distance({x,y},home)<220 || pins.some(p=>distance(p,{x,y})<440)) continue;
     const p = roadPin(s,ctx,x,y);
     if (p) pins.push(p);
   }

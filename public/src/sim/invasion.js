@@ -8,20 +8,23 @@
 // defender who reaches its edge stops there.
 // Candidate outlines, the no-entry line and the Morecambe base were traced from Yusuf's screenshots (Dec 15), as
 // lat/lon so they stay put if the map area changes. Names are the real places there on OpenStreetMap.
+// Dec 16: Sainsbury's Morecambe (1) and Lancaster Retail Park (2) dropped: the smaller map no longer reaches them.
 import { fitZone, inZone } from './zones.js';
 import { makeProjection } from './osm.js';
 
 // Money (Yusuf, Dec 15: yes to Squad-style money as tickets, defender income, attacker bonus): income = £M a minute the
 // defenders earn while at least one of them is inside the objective being fought for; bonus = £M the attackers get for each
 // objective they take. Both are added to the side's purse (state.musters, see game.js). Numbers are my picks.
-export const INVASION = { minutes: 120, hold: 10, income: 2, bonus: 20 };   // game length, seconds at base capture speed
+// Dec 16 (Yusuf): defender pay comes in at a much smaller rate (was £2M a minute), and the game opens with a 6-minute
+// preparation time (prep, seconds): the defenders can do anything, the attackers can only buy and plan; their force can't
+// move or fire until it ends. The 120-minute game clock starts when the preparation time ends.
+export const INVASION = { minutes: 120, hold: 10, income: 0.5, bonus: 20, prep: 360 };   // game length, seconds at base capture speed
 
 export const CANDIDATES = [
   [   // objective 1
     { name: "Beaumont Gate Farm", compound: "farmyard by the A6 and Bay Gateway", poly: [[54.07352,-2.80185],[54.0739,-2.80179],[54.07418,-2.80179],[54.07441,-2.8012],[54.07445,-2.80034],[54.07452,-2.79969],[54.07445,-2.79916],[54.07414,-2.79883],[54.07371,-2.79883],[54.07328,-2.79883],[54.07289,-2.7987],[54.07262,-2.7987],[54.07243,-2.79936],[54.07243,-2.80001],[54.07243,-2.8008],[54.07247,-2.80146],[54.0727,-2.80185],[54.07313,-2.80185]] },
     { name: "Hammerton Hall Farm", compound: "farm buildings off Hammerton Hall Lane", poly: [[54.06867,-2.80829],[54.06909,-2.80848],[54.06952,-2.80829],[54.06956,-2.80776],[54.06964,-2.80704],[54.06967,-2.80612],[54.06964,-2.80566],[54.06921,-2.8054],[54.06878,-2.8054],[54.06839,-2.8054],[54.06804,-2.8054],[54.06766,-2.80553],[54.06723,-2.80586],[54.06723,-2.80645],[54.06731,-2.80717],[54.06754,-2.80776],[54.06789,-2.80809],[54.06835,-2.80815]] },
     { name: "Lancaster Business Park", compound: "offices on Mannin Way, Caton Road", poly: [[54.06859,-2.78065],[54.0689,-2.78052],[54.06917,-2.77973],[54.06936,-2.77881],[54.06944,-2.77829],[54.06948,-2.77743],[54.06956,-2.77658],[54.06929,-2.77618],[54.06867,-2.77599],[54.06812,-2.77586],[54.06773,-2.77573],[54.06746,-2.77638],[54.06738,-2.77724],[54.06723,-2.77809],[54.06715,-2.77881],[54.06715,-2.7798],[54.06738,-2.78012],[54.06793,-2.78019]] },
-    { name: "Sainsbury's, Morecambe", compound: "supermarket and car park, Christie Avenue", poly: [[54.06785,-2.84918],[54.06835,-2.84958],[54.06886,-2.8499],[54.06898,-2.84885],[54.06851,-2.84787],[54.06835,-2.84741],[54.0682,-2.84701],[54.06808,-2.84662],[54.06793,-2.8459],[54.0675,-2.84524],[54.06719,-2.84518],[54.06692,-2.8461],[54.06669,-2.84688],[54.06653,-2.84761],[54.06665,-2.848],[54.06696,-2.84839],[54.06727,-2.84872],[54.06754,-2.84892]] },
     { name: "Beaumont College", compound: "college campus, Hammerton Hall Lane", poly: [[54.06773,-2.80415],[54.068,-2.80415],[54.06843,-2.80402],[54.06878,-2.80362],[54.06894,-2.8029],[54.0689,-2.80211],[54.06878,-2.80172],[54.0682,-2.80172],[54.06785,-2.80172],[54.06754,-2.80159],[54.06723,-2.80159],[54.06676,-2.80159],[54.06653,-2.80192],[54.06645,-2.80257],[54.06645,-2.80356],[54.06653,-2.80402],[54.06696,-2.80428],[54.06738,-2.80422]] },
     { name: "Skerton Allotments", compound: "allotments and houses, Stratford Close", poly: [[54.06478,-2.80822],[54.06502,-2.80796],[54.06525,-2.80776],[54.06552,-2.80737],[54.06548,-2.80704],[54.06537,-2.80658],[54.06529,-2.80618],[54.06517,-2.80579],[54.06494,-2.80533],[54.06475,-2.80546],[54.06447,-2.80572],[54.06432,-2.80599],[54.06412,-2.80632],[54.06405,-2.80671],[54.06409,-2.8071],[54.0642,-2.80763],[54.0644,-2.80796],[54.06459,-2.80829]] },
     { name: "Watery Lane estate", compound: "new-build houses, Meadow View, Skerton", poly: [[54.06339,-2.81702],[54.06362,-2.81688],[54.06385,-2.81675],[54.0642,-2.81649],[54.06463,-2.81597],[54.06463,-2.81544],[54.06432,-2.81485],[54.06389,-2.81459],[54.06354,-2.81465],[54.06327,-2.81472],[54.063,-2.81492],[54.06273,-2.81505],[54.06238,-2.81531],[54.06195,-2.81583],[54.06199,-2.81629],[54.06226,-2.81695],[54.06261,-2.81728],[54.06304,-2.81715]] },
@@ -35,7 +38,6 @@ export const CANDIDATES = [
     { name: "HMP Lancaster Farms", compound: "prison compound, Moor Lane", poly: [[54.05477,-2.77316],[54.05543,-2.77303],[54.05621,-2.7729],[54.05679,-2.77257],[54.05664,-2.77126],[54.05648,-2.76969],[54.05632,-2.76844],[54.0559,-2.76824],[54.05516,-2.76837],[54.05446,-2.76851],[54.05396,-2.76851],[54.05318,-2.76857],[54.05272,-2.7689],[54.05264,-2.77015],[54.05256,-2.77166],[54.05303,-2.77238],[54.05361,-2.77297],[54.05419,-2.77316]] },
     { name: "Our Lady's Catholic College", compound: "school buildings, Skerton", poly: [[54.05493,-2.80349],[54.05516,-2.80336],[54.05532,-2.80264],[54.05535,-2.80205],[54.05539,-2.80166],[54.05539,-2.80113],[54.05539,-2.80067],[54.05528,-2.80008],[54.05497,-2.79975],[54.05458,-2.79949],[54.05438,-2.79982],[54.05419,-2.80041],[54.05411,-2.801],[54.05403,-2.80146],[54.05403,-2.80192],[54.05403,-2.80238],[54.05427,-2.80277],[54.0545,-2.80316]] },
     { name: "Lancaster High School", compound: "school site, Crag Road", poly: [[54.05438,-2.78485],[54.05493,-2.78498],[54.05512,-2.78465],[54.05508,-2.78367],[54.05512,-2.78314],[54.0552,-2.78229],[54.05524,-2.78163],[54.05497,-2.78124],[54.05446,-2.78111],[54.05403,-2.78098],[54.05353,-2.78085],[54.0533,-2.78111],[54.05326,-2.78196],[54.05326,-2.78262],[54.05334,-2.78341],[54.05338,-2.78393],[54.05357,-2.78465],[54.05388,-2.78478]] },
-    { name: "Lancaster Retail Park", compound: "Wickes, Dunelm and Matalan, Mellishaw Lane", poly: [[54.05419,-2.84623],[54.05481,-2.84577],[54.05504,-2.84531],[54.05508,-2.84446],[54.05477,-2.84373],[54.05469,-2.84327],[54.05469,-2.84288],[54.05473,-2.84196],[54.0545,-2.84071],[54.05415,-2.84084],[54.05365,-2.84124],[54.05341,-2.84209],[54.05341,-2.84288],[54.05349,-2.8434],[54.05349,-2.84393],[54.05349,-2.84452],[54.05357,-2.84531],[54.05384,-2.84629]] },
     { name: "Far Moor hospital", compound: "hospital block, Far Moor Lane", poly: [[54.05345,-2.77645],[54.05376,-2.77645],[54.05427,-2.77651],[54.05442,-2.77618],[54.05442,-2.77546],[54.05438,-2.77454],[54.05423,-2.77422],[54.05392,-2.77395],[54.05357,-2.77395],[54.05322,-2.77395],[54.05291,-2.77389],[54.05244,-2.77389],[54.05217,-2.77422],[54.05225,-2.77487],[54.05233,-2.77553],[54.05248,-2.77612],[54.05272,-2.77645],[54.0531,-2.77645]] },
   ],
   [   // objective 3
@@ -56,8 +58,10 @@ export const CANDIDATES = [
     { name: "Summerhouse Farm", compound: "farm and the Ashton Meadows building site", poly: [[54.03188,-2.80782],[54.03221,-2.80788],[54.03266,-2.80788],[54.03276,-2.80749],[54.03286,-2.80683],[54.03286,-2.80607],[54.03276,-2.80557],[54.03234,-2.80535],[54.03201,-2.8053],[54.03166,-2.8053],[54.03133,-2.80519],[54.03088,-2.80519],[54.03072,-2.80552],[54.03072,-2.80623],[54.03068,-2.80716],[54.03078,-2.80755],[54.03124,-2.80771],[54.03153,-2.80777]] },
   ],
 ];
-export const ATTACKER_BASE = { lat: 54.07454, lon: -2.84941, area: [[54.07696,-2.85235],[54.07696,-2.84879],[54.07568,-2.84646],[54.0727,-2.84646],[54.07193,-2.85111],[54.07193,-2.85235]] };
-export const NO_ENTRY = [[[54.07165,-2.8753],[54.07165,-2.85204],[54.07229,-2.84933],[54.07316,-2.84491],[54.07394,-2.83911],[54.07499,-2.83423],[54.07614,-2.82981],[54.07738,-2.82632],[54.07705,-2.82168],[54.07989,-2.82168],[54.08008,-2.81471],[54.07999,-2.80231],[54.0798,-2.78992],[54.07989,-2.77907],[54.07999,-2.77365],[54.07953,-2.77055],[54.07857,-2.76784],[54.07857,-2.72231],[54.11607,-2.72231],[54.11607,-2.8753]]];
+// Dec 16 (Yusuf): the map lost its west 1 km, so the base moved inland to Torrisholme (Low Lane), about 1 km from the
+// Morecambe Bay shore; the no-entry line dips south round it. Before: Morecambe, 54.07454,-2.84941.
+export const ATTACKER_BASE = { lat: 54.07192, lon: -2.83147, area: [[54.0737,-2.8345],[54.0737,-2.8285],[54.0701,-2.8285],[54.0701,-2.8345]] };
+export const NO_ENTRY = [[[54.07165,-2.8753],[54.07165,-2.85204],[54.07229,-2.84933],[54.07316,-2.84491],[54.0729,-2.84],[54.069,-2.84],[54.069,-2.825],[54.07738,-2.82632],[54.07705,-2.82168],[54.07989,-2.82168],[54.08008,-2.81471],[54.07999,-2.80231],[54.0798,-2.78992],[54.07989,-2.77907],[54.07999,-2.77365],[54.07953,-2.77055],[54.07857,-2.76784],[54.07857,-2.72231],[54.11607,-2.72231],[54.11607,-2.8753]]];
 
 export function pointInPoly(x, y, P) {
   let c = false;
@@ -66,18 +70,23 @@ export function pointInPoly(x, y, P) {
 }
 const centre = P => [P.reduce((a, p) => a + p[0], 0) / P.length, P.reduce((a, p) => a + p[1], 0) / P.length];
 const r1 = v => Math.round(v * 10) / 10;
+// The opening preparation time (Dec 16): true while it runs.
+export const inPrep = state => !!(state.invasion && state.invasion.prep && state.time < state.invasion.prep && !state.winner);
+export const prepLeft = state => inPrep(state) ? state.invasion.prep - state.time : 0;
+// During preparation the attackers' units stay where they are (they can still be bought, given orders and planned).
+export const frozen = (state, u) => inPrep(state) && u.team === roleTeam(state, 'attacker');
 export const roleTeam = (state, role) => { for (const [t, s] of Object.entries(state.sides || {})) if (s.role === role) return t; return role === 'defender' ? 'blue' : 'red'; };
 
 // Picks the five objectives (rand() in [0, 1)) and puts them, and the no-entry zone, in map coordinates on the state.
 // state.invasion never changes after this (sent to the other player once); state.inv is what changes during the game.
-export function setupInvasion(state, map, rand, terrain) {
+export function setupInvasion(state, map, rand, terrain, prep = INVASION.prep) {
   const proj = makeProjection(map.bbox), xy = P => P.map(([la, lo]) => proj.toXY(la, lo).map(r1));
   const objectives = CANDIDATES.map((list, k) => { const pick = Math.min(list.length - 1, Math.floor(rand() * list.length)), c = list[pick], poly = xy(c.poly), [cx, cy] = centre(poly);
     return { n: k + 1, pick, of: list.length, name: c.name, compound: c.compound, poly, x: r1(cx), y: r1(cy) }; });
-  state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), limit: INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
+  state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), prep, limit: prep + INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
   if (terrain) for (const zone of objectives) fitZone(zone, terrain, state.invasion.noEntry);
-  state.plans = objectives.map(() => ({ jobs: [], posts: [] }));
-  state.sandbags = []; state.traps=[];
+  state.plans = objectives.map(() => ({ jobs: [], posts: [], areas: [] }));
+  state.sandbags = []; state.traps=[]; state.shelters = [];
   state.inv = { cur: 0, rate: 0, hold: 0, def: 0, att: 0, taken: [] };
   return state.invasion;
 }
@@ -131,11 +140,13 @@ export function controlRate(a, d) {
 export function invasionStep(state, dt) {
   const V = state.invasion, I = state.inv; if (!V || !I || state.winner) return;
   const def = roleTeam(state, 'defender'), att = roleTeam(state, 'attacker'), o = V.objectives[I.cur];
+  if (V.prep && !I.prepDone && state.time >= V.prep) { I.prepDone = true; state.log.push({ t: state.time, msg: 'Preparation time is over: the attackers can move' }); }
   if (o) {
     if (!o.bb) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const [x, y] of o.poly) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } Object.defineProperty(o, 'bb', { value: [a, b, c, d], enumerable: false }); }
     const [a, b, c, d] = o.bb; let nd = 0, na = 0;
     for (const u of state.units) { if (!u.alive || u.mounted || (u.kind && u.kind !== 'crew') || u.x < a || u.x > c || u.y < b || u.y > d || !inZone(o, u.x, u.y)) continue; if (u.team === def) nd++; else if (u.team === att) na++; }
     I.def = nd; I.att = na;
+    if (inPrep(state)) { I.rate = 0; return; }   // preparation time: nothing to fight over yet
     const dm = state.musters && state.musters[def]; if (dm && nd > 0) dm.money += V.income * dt / 60;   // income for holding it
     I.rate = controlRate(na, nd);
     I.hold = Math.max(0, I.hold + I.rate * dt);

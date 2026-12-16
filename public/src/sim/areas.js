@@ -1,0 +1,132 @@
+// Squad defence areas (Yusuf, Dec 16): instead of marking every post, the defender can hand a whole rifle squad one
+// floor of a building, a whole building, or the whole objective, and the squad spreads itself over it as well as it
+// can: men along the outside walls (where the windows are) facing out, spread apart, floors shared out in turn.
+// The host owns the assignments. A squad holds one area at a time; any direct order to the squad ends it.
+import { T } from './terrain.js';
+import { inZone } from './zones.js';
+
+export const AREA_SCOPES = ['floor', 'building', 'objective'];
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const byId = (s, id) => s.units.find(u => u.id === id);
+export const areaSquad = (s, q, team) => !!q && q.team === team && !q.kind && typeof q.type === 'string' && q.type.startsWith('rifle');
+const men = (s, q) => q.unitIds.map(id => byId(s, id)).filter(u => u && u.alive && !u.kind && !u.mounted);
+
+// Where a squad's area is, in words: "Floor 1, building", "Whole building", "Whole objective".
+export function areaLabel(a) {
+  return a.scope === 'objective' ? 'Whole objective' : a.scope === 'building' ? 'Whole building' : (a.floor ? 'Floor ' + a.floor : 'Ground floor');
+}
+
+export function areaCommand(s, ctx, z, o, cmd) {
+  z.areas ||= [];
+  const q = s.squads.find(g => g.id === cmd.squad);
+  if (cmd.action === 'unarea') { dropArea(s, cmd.squad); return; }
+  if (!areaSquad(s, q, cmd.team) || !AREA_SCOPES.includes(cmd.scope)) return;
+  const area = { id: s.nextId++, squad: q.id, scope: cmd.scope, building: null, floor: 0 };
+  if (cmd.scope !== 'objective') {
+    const b = ctx.map.buildings[cmd.building];
+    if (!b || !buildingCells(ctx.terrain, o, cmd.building).length) return s.log.push({ t: s.time, msg: 'Choose a building inside the objective' });
+    area.building = cmd.building;
+    if (cmd.scope === 'floor') {
+      if (!Number.isInteger(cmd.floor) || cmd.floor < 0 || cmd.floor >= (b.levels || 1)) return;
+      area.floor = cmd.floor;
+    }
+  }
+  dropArea(s, q.id);
+  z.areas.push(area);
+  s.log.push({ t: s.time, msg: q.name + ' defends: ' + areaLabel(area) + (o ? ' · ' + o.name : '') });
+}
+
+// Take a squad off its area (a new order, or reassigned). Men already on their spots just stay where they are.
+export function dropArea(s, squad) {
+  for (const z of s.plans || []) if (z.areas) z.areas = z.areas.filter(a => a.squad !== squad);
+  for (const u of s.units) if (u.squad === squad && u.area) {
+    if (u.order && u.order.area) { u.order = null; u.path = []; }
+    u.area = null;
+  }
+}
+
+// The cells of a building inside the objective, and which of them lie on its outside wall.
+const cellsCache = new WeakMap();
+function buildingCells(t, o, id) {
+  let byZone = cellsCache.get(o); if (!byZone) cellsCache.set(o, byZone = new Map());
+  if (byZone.has(id)) return byZone.get(id);
+  const out = [], xs = o.poly.map(p => p[0]), ys = o.poly.map(p => p[1]);
+  const [a, b] = t.toCell(Math.min(...xs), Math.min(...ys)), [c, d] = t.toCell(Math.max(...xs), Math.max(...ys));
+  for (let j = b; j <= d; j++) for (let i = a; i <= c; i++) {
+    if (!t.inside(i, j)) continue;
+    const k = j * t.w + i; if (t.type[k] !== T.BUILDING || t.building[k] !== id) continue;
+    const [x, y] = t.cellCentre(i, j); if (!inZone(o, x, y)) continue;
+    let edge = false;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = (j + dj) * t.w + i + di; if (!t.inside(i + di, j + dj) || t.type[n] !== T.BUILDING || t.building[n] !== id) edge = true; }
+    out.push({ x, y, edge });
+  }
+  byZone.set(id, out);
+  return out;
+}
+const zoneBuildings = (t, o) => {
+  const ids = new Set(), xs = o.poly.map(p => p[0]), ys = o.poly.map(p => p[1]);
+  const [a, b] = t.toCell(Math.min(...xs), Math.min(...ys)), [c, d] = t.toCell(Math.max(...xs), Math.max(...ys));
+  for (let j = b; j <= d; j++) for (let i = a; i <= c; i++) if (t.inside(i, j)) { const k = j * t.w + i; if (t.type[k] === T.BUILDING && inZone(o, ...t.cellCentre(i, j))) ids.add(t.building[k]); }
+  return [...ids];
+};
+
+// n points from a list, spread as far apart as possible (farthest-point sampling from the first).
+function spread(list, n) {
+  if (!list.length || n <= 0) return [];
+  const out = [list[0]], best = list.map(p => distance(p, list[0]));
+  while (out.length < Math.min(n, list.length)) {
+    let k = 0; for (let i = 1; i < list.length; i++) if (best[i] > best[k]) k = i;
+    out.push(list[k]); for (let i = 0; i < list.length; i++) best[i] = Math.min(best[i], distance(list[i], list[k]));
+  }
+  return out;
+}
+const centre = poly => ({ x: poly.reduce((a, p) => a + p[0], 0) / poly.length, y: poly.reduce((a, p) => a + p[1], 0) / poly.length });
+function onFloor(ctx, o, id, floor, n) {
+  const cells = buildingCells(ctx.terrain, o, id), edge = cells.filter(c => c.edge), c = centre(ctx.map.buildings[id].poly);
+  return spread(edge.length ? edge : cells, n).map(p => ({ x: p.x, y: p.y, building: id, floor, face: Math.atan2(p.y - c.y, p.x - c.x) }));
+}
+function inBuilding(ctx, o, id, n) {
+  const levels = Math.max(1, ctx.map.buildings[id].levels || 1), per = Array(levels).fill(0);
+  for (let k = 0; k < n; k++) per[k % levels]++;   // ground floor first, then up, round again
+  return per.flatMap((m, f) => onFloor(ctx, o, id, f, m));
+}
+// The whole objective: the biggest buildings first, a share of the men each, every building that can hold some.
+function inObjective(ctx, o, n) {
+  const t = ctx.terrain, ids = zoneBuildings(t, o).map(id => ({ id, cells: buildingCells(t, o, id).length })).filter(b => b.cells >= 2).sort((a, b) => b.cells - a.cells);
+  if (!ids.length) {   // open ground: round the inside of the outline, facing out
+    const c = centre(o.poly), ring = o.poly.map(([x, y]) => { const d = Math.hypot(x - c.x, y - c.y) || 1, k = Math.max(0, d - 6) / d; return { x: c.x + (x - c.x) * k, y: c.y + (y - c.y) * k }; })
+      .filter(p => { const i = t.at(p.x, p.y); return i >= 0 && t.type[i] !== T.WATER && t.type[i] !== T.VOID && t.type[i] !== T.RAILFENCE; });
+    return spread(ring, n).map(p => ({ x: p.x, y: p.y, building: null, floor: 0, face: Math.atan2(p.y - c.y, p.x - c.x) }));
+  }
+  const use = ids.slice(0, Math.max(1, Math.min(ids.length, Math.ceil(n / 2)))), share = Array(use.length).fill(0);
+  for (let k = 0; k < n; k++) share[k % use.length]++;
+  return use.flatMap((b, i) => inBuilding(ctx, o, b.id, share[i]));
+}
+export function areaSpots(ctx, o, a, n) {
+  if (a.scope === 'objective') return inObjective(ctx, o, n);
+  if (a.scope === 'building') return inBuilding(ctx, o, a.building, n);
+  return onFloor(ctx, o, a.building, a.floor, n);
+}
+
+const free = u => u.alive && !u.kind && !u.mounted && !u.broken && !u.board && !u.ride && !u.shelter && !u.work &&
+  !u.breach && !u.runner && !u.pickup && !u.patientOf && !u.rescue;
+// Every second on the host: each squad with an area gets its spots, and an idle man who is not on his goes to it.
+export function runAreas(s, ctx, index, o, z, walk) {
+  if (!z.areas || !z.areas.length) return;
+  for (const a of z.areas) {
+    const q = s.squads.find(g => g.id === a.squad);
+    const list = q ? men(s, q) : [];
+    if (!list.length) continue;
+    list.sort((x, y) => x.id - y.id);
+    if (!a.spots || a.n !== list.length) { a.spots = areaSpots(ctx, o, a, list.length).map(p => ({ ...p, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, face: Math.round(p.face * 100) / 100 })); a.n = list.length; }
+    list.forEach((u, i) => {
+      const p = a.spots[i % Math.max(1, a.spots.length)]; if (!p) return;
+      u.area = { zone: index, id: a.id };
+      if (!free(u) || (u.order && !u.order.area)) return;
+      const here = u.building === p.building && (u.floor || 0) === p.floor && distance(u, p) < 1.2;
+      if (here) { if (!u.order && Number.isFinite(p.face) && !u.targetId) u.facing = p.face; return; }
+      if (u.order && u.order.area && Math.hypot(u.order.x - p.x, u.order.y - p.y) < 0.5) return;   // on his way
+      if (walk(ctx.terrain, u, p)) { u.order.area = true; delete u.order.post; }
+    });
+  }
+}

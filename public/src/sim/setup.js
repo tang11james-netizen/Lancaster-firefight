@@ -1,11 +1,11 @@
 // Opening purchases at the first objective. All validation and accounting run on the host.
 import { openingDeployment } from './attack.js';
-import { roleTeam } from './invasion.js';
+import { roleTeam, inPrep } from './invasion.js';
 import { inZone } from './zones.js';
 import { T, CELL, vehPassable } from './terrain.js';
 
 export function firstObjectiveSetup(s, team, zone) {
-  return zone === 0 && s.paused && openingDeployment(s) && !!s.musters?.[team] &&
+  return zone === 0 && (s.paused || inPrep(s)) && openingDeployment(s) && !!s.musters?.[team] &&
     team === roleTeam(s,'defender') && !!s.invasion?.objectives[0]?.drop;
 }
 

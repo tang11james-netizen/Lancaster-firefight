@@ -175,6 +175,26 @@ export function syncTraps(t,traps) {
   t.vehicleBlocks=cells.size ? cells : null;
 }
 export const trapCell=(t,i,layer=0)=>!!t.vehicleBlocks?.has(i+(layer?t.w*t.h:0));
+// Built barbed wire and sandbag walls (Yusuf, Dec 16): a side's own soldiers never go over their own wire (they walk
+// round it; enemies still struggle through it), and anyone climbs over sandbags slowly. A derived mask on the
+// terrain, rebuilt when the built pieces change; never serialized. Engineers at work are exempt (they lay it).
+export const TEAM_BIT = { blue: 1, red: 2 };
+export const BAG_COST = 4;
+export function syncBarriers(t, state) {
+  const wire = state.wire || [], bags = state.sandbags || [];
+  let sig = bags.length * 7919;
+  for (const w of wire) if (!w.to) sig += 1 + (w.id || 0) % 9973;
+  if (t.barrierSig === sig && t.barrierN === wire.length) return;
+  t.barrierSig = sig; t.barrierN = wire.length;
+  const cells = new Map(), bagSet = new Set();
+  const trace = (a, b, f) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 0.75));
+    for (let k = 0; k <= n; k++) { const i = t.at(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n); if (i >= 0) f(i); } };
+  for (const w of wire) if (!w.to && TEAM_BIT[w.team]) trace(w.a, w.b, i => cells.set(i, (cells.get(i) || 0) | TEAM_BIT[w.team]));
+  for (const g of bags) trace(g.a, g.b, i => bagSet.add(i));
+  t.wireCells = cells.size ? cells : null; t.bagCells = bagSet.size ? bagSet : null;
+}
+export const ownWireCell = (t, i, team) => !!(t.wireCells && TEAM_BIT[team] && (t.wireCells.get(i) & TEAM_BIT[team]));
+let walkBit = 0;   // the walker's own-wire bit while a path is being smoothed
 export const vehSpeedAt = (terrain, i) => i < 0 || trapCell(terrain,i) ? 0 : terrain.carRoad[i] ? VEH_SPEED.car : VEH_SPEED[terrain.type[i]] || 0;
 export const vehPassable = (terrain, i) => i >= 0 && vehSpeedAt(terrain, i) > 0;
 
@@ -210,9 +230,17 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   const seeking = !veh && opts.seekCover;
   // A rescue on one floor must stay inside the footprint, even when the street
   // would be a shorter path between two wings of the same building.
-  const cost = opts.indoor!=null ? (i => type[i]===T.BUILDING && building[i]===opts.indoor ? 1 : Infinity)
+  let cost = opts.indoor!=null ? (i => type[i]===T.BUILDING && building[i]===opts.indoor ? 1 : Infinity)
     : veh ? (i => { const v = vehSpeedAt(terrain,i); return v ? VEH_SPEED.car / v : Infinity; })
     : (i => type[i] === T.BUILDING ? (seeking || allow.has(building[i]) ? 1.3 : Infinity) : COST[type[i]]);
+  // Own wire is a wall and sandbags are slow going for soldiers on foot. A man standing in his own wire can still step
+  // out of it (the start cell is never tested).
+  const team = opts.team !== undefined ? opts.team : terrain.walker, bit = !veh && opts.indoor == null && TEAM_BIT[team] && terrain.wireCells ? TEAM_BIT[team] : 0;
+  const bags = !veh && opts.indoor == null ? terrain.bagCells : null;
+  if (bit || bags) { const base = cost;
+    cost = i => { const c = base(i); if (c === Infinity) return c;
+      if (bit && (terrain.wireCells.get(i) & bit)) return Infinity;
+      return bags && bags.has(i) ? c * BAG_COST : c; }; }
   const deckOK = d => opts.indoor==null && (!veh || (terrain.deckVeh && terrain.deckVeh[d] && !trapCell(terrain,deckCells[d],1)));
   // Sent onto a lineside fence (a tap right on it): go to the nearest spot beside it, on the near side.
   if (!veh && type[tcy * w + tcx] === T.RAILFENCE && !(deckId && deckId[tcy * w + tcx] >= 0)) { let best = null, bd = Infinity;
@@ -323,7 +351,8 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
     pd = d;
   }
   if (pts.length) pts[pts.length - 1] = [tx, ty, goalLayer]; else pts.push([tx, ty, goalLayer]);
-  return opts.raw || opts.indoor!=null ? pts : alongRoads(terrain, pts, veh, allow, sx, sy, startLayer && onDeck(sc) ? 1 : 0);
+  if (opts.raw || opts.indoor!=null) return pts;
+  walkBit = bit; try { return alongRoads(terrain, pts, veh, allow, sx, sy, startLayer && onDeck(sc) ? 1 : 0); } finally { walkBit = 0; }
 }
 
 // The nearest point on a road's centre line to (x, y), if (x, y) is on that road: same layer (a bridge deck or the
@@ -349,6 +378,10 @@ function straightOK(terrain, ax, ay, bx, by, layer, veh, allow) {
   const cap = Math.max(cst(ia), cst(ib)), inB = i => type[i] === T.BUILDING ? building[i] : -1, b0 = inB(ia);
   if (!Number.isFinite(cap) || (b0 >= 0 && !allow.has(b0))) return false;
   if (!veh && crossesRailFence(terrain, ax, ay, bx, by)) return false;
+  if (!veh && (walkBit || terrain.bagCells)) {   // never a short cut over own wire or across sandbags
+    for (let s = 1; s <= n; s++) { const i = terrain.at(ax + (bx - ax) * s / n, ay + (by - ay) * s / n); if (i < 0 || i === ia) continue;
+      if (terrain.bagCells && terrain.bagCells.has(i) && !terrain.bagCells.has(ia)) return false;
+      if (walkBit && (terrain.wireCells.get(i) & walkBit)) return false; } }
   const roadLeg = veh && terrain.carRoad[ia] && terrain.carRoad[ib];
   let prev = ia;
   for (let s = 1; s <= n; s++) { const i = terrain.at(ax + (bx - ax) * s / n, ay + (by - ay) * s / n); if (i < 0) return false;

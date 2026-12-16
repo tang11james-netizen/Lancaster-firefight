@@ -17,7 +17,9 @@ export const FAR_BAND = 1500;
 // Slyne, Halton) is generated in full detail too, like the rest of the map.
 // Grid numbers keep the full rectangle's south-west corner as their origin, so a place keeps the same grid reference.
 // Set to null to generate everything.
-export const CROP = { west: 500, north: Infinity, east: 7000 };   // metres from the full rectangle's west edge / south edge (Dec 15: 7 km east of grid 0)
+// Dec 16 (Yusuf): 1 km off the west edge, 0.5 km off the east and 0.5 km off the north (north = metres up from the
+// south edge; the full rectangle is 9564.6 m tall).
+export const CROP = { west: 1500, north: 9064.6, east: 6500 };   // metres from the full rectangle's west edge / south edge (Dec 15: 7 km east of grid 0)
 
 const TILE = (b, nx, ny) => { const out = []; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) out.push({ south: b.south + (b.north - b.south) * j / ny, north: b.south + (b.north - b.south) * (j + 1) / ny, west: b.west + (b.east - b.west) * i / nx, east: b.west + (b.east - b.west) * (i + 1) / nx }); return out; };
 const BB = b => `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;
