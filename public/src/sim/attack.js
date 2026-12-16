@@ -51,7 +51,7 @@ export function openingPins(s,ctx) {
   const home = s.sides[roleTeam(s,'attacker')].base, pins=[];
   const roads = ctx.map.roads.filter(r=>!r.foot && !r.area && !r.bridge && r.width>=5)
     .sort((a,b)=>b.width-a.width);
-  const B = ctx.map.bounds, edge = (x,y) => B && Math.min(x-B.minX, B.maxX-x, y-B.minY, B.maxY-y) < 250;   // room for a column
+  const B = ctx.map.bounds, edge = (x,y) => B && Math.min(x-B.minX, B.maxX-x, y-B.minY, B.maxY-y) < 400;   // room for a column
   for (const road of roads) for (const [x,y] of road.line) {
     if (!inNoEntry(s,ctx,x,y) || edge(x,y) || distance({x,y},home)<220 || pins.some(p=>distance(p,{x,y})<440)) continue;
     const p = roadPin(s,ctx,x,y);
