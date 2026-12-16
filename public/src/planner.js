@@ -1,6 +1,7 @@
 import { postEditor } from './post-ui.js';
-import { idleTruck, atBase, blueprintLine, openingPieces, eraserHits, inUse } from './sim/operations.js';
-import { firstObjectiveSetup, setupGround, defencePrices, defenceCost } from './sim/setup.js';
+import { idleTruck, atBase, blueprintLine, eraserHits, inUse } from './sim/operations.js';
+import { DEFENDER_LIMIT, defenderCount, deploymentSize } from './sim/capacity.js';
+import { firstObjectiveSetup, setupGround } from './sim/setup.js';
 import { lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft } from './sim/game.js';
 import { inZone } from './sim/zones.js';
 
@@ -30,13 +31,10 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   let zone = -1, tab = 'build', tool = '', line = null;
   const current = () => state().invasion.objectives[zone];
   const setup = () => firstObjectiveSetup(state(),team,zone);
-  const immediate = () => setup() && $('buildNow').checked;
   const eraseRadius=()=>Math.max(1,Math.min(10,14/R.cam.zoom));
   const money=n=>'£'+n.toLocaleString('en-GB');
   let spawn=null, wasSetup=false;
   options($('openingItem'),CATALOGUE.map(c=>[c.id,c.name+' · '+money(c.cost*1e6)]));
-  $('openingPrices').textContent='Wire '+money(defencePrices.wire)+'/m · Sandbags '+money(defencePrices.sandbags)+'/m · Mines '+money(defencePrices.mines)+' each · Tank traps '+money(defencePrices.traps)+'/m';
-  $('buildNow').onchange=()=>selectTool(tool);
   $('openingItem').onchange=()=>update();
   $('deployHere').onclick=()=>{
     if (!setup()) return;
@@ -49,16 +47,14 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     tool = name; line = null;
     $('postEdit').hidden = true;
     for (const b of panel.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === tool);
-    hint(name === 'erase' ? 'Tap or drag across unbuilt sections. Red marks show what will be erased.' +
-        (setup() ? ' For paid defences use × to refund.' : ' Built and in-progress pieces stay.')
+    hint(name === 'erase' ? 'Tap or drag over waiting blueprints to erase them.'
+      : name === 'traps' ? 'Tap once per tank trap. Deliver a tank trap crate and send engineers to build them.'
       : name === 'spawn' ? 'Tap open ground inside the zone to move the deployment marker.'
       : tab === 'deploy' ? 'Deploy at the marker before play starts. Use Posts to assign individual positions.'
       : name === 'post' ? 'Tap a building to select its floor.'
       : name === 'mines' ? 'Tap for a single mine or drag a line inside the zone.'
-      : tab==='build' && immediate() ? (name ? 'Drag inside the zone to build. Remove a defence before play for a refund.'
-        : 'Draw defences to build them immediately, or untick Build now to queue blueprints.')
       : name ? 'Drag a line inside the zone. Engineers start when a matching crate arrives.'
-      : tab === 'build' ? 'Choose a blueprint. Request its supplies and an engineer squad under Logistics.'
+      : tab === 'build' ? 'Mark the defences you want. Use Logistics to send engineers and matching supplies.'
       : tab === 'posts' ? 'Arriving infantry fill posts. Reserves wait indoors and relieve casualties.'
       : 'Choose a free truck and a pickup. The truck stays here after delivery.');
   };
@@ -90,7 +86,10 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     const s = state(), z = s.plans[zone];
     if (zone < s.inv.cur || s.winner) return close();
     const initial=setup();
-    $('openingWorks').hidden=!initial;
+    const n=defenderCount(s,current()), free=DEFENDER_LIMIT-n;
+    $('zoneCount').textContent='Defenders '+n+' / '+DEFENDER_LIMIT+(free<=0 ? ' · Full' : '')+
+      (tab==='posts' ? ' · Positions '+z.posts.length+' / '+DEFENDER_LIMIT : '');
+    $('zoneCount').classList.toggle('full',free<=0);
     panel.querySelector('[data-tab="deploy"]').hidden=!initial;
     if (wasSetup && !initial) {
       wasSetup=false; spawn=null;
@@ -100,8 +99,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     if (tab==='deploy') {
       const c=CATALOGUE.find(item=>item.id===$('openingItem').value);
       const count=musterBought(s,c.id,team), remaining=fundsLeft(s,team);
-      $('deployHere').disabled=count>=MAX_EACH || c.cost*1e6>remaining;
-      $('openingStock').textContent=money(remaining)+' left · '+count+' of '+MAX_EACH+' fielded';
+      const tooMany=deploymentSize(c)>free;
+      $('deployHere').disabled=tooMany || count>=MAX_EACH || c.cost*1e6>remaining;
+      $('openingStock').textContent=money(remaining)+' left · '+(tooMany ? 'Needs '+deploymentSize(c)+' free places' : count+' of '+MAX_EACH+' fielded');
       for (const q of s.squads) if (q.team===team && q.startZone===0 && q.item)
         summary.push([q.name+' · '+money(CATALOGUE.find(c=>c.id===q.item).cost*1e6)]);
     } else if (tab === 'logistics') {
@@ -110,7 +110,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       $('squadPicker').hidden = mode !== 'troops';
       $('transferPicker').hidden = mode !== 'transfer';
       options($('truckList'),s.units.filter(t=>idleTruck(s,t,team)).map(t => [t.id,t.name + ' · ' + (3-t.loads.length) + ' free slots']), 'No idle logistics truck');
-      options($('squadList'),atBase(s,team).map(g=>[g.id,g.name]),'No squad waiting at base');
+      options($('squadList'),atBase(s,team).filter(g=>
+        g.unitIds.filter(id=>s.units.some(u=>u.id===id && u.alive)).length<=free
+      ).map(g=>[g.id,g.name]),'No waiting squad fits');
       const sources = [];
       for (const [j,o] of s.invasion.objectives.entries()) if (j !== zone && j >= s.inv.cur) {
         for (const k of s.crates) if (!inUse(s,k) && k.n > 0 && k.team === team && inZone(o,k.x,k.y))
@@ -122,10 +124,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       for (const k of s.crates) if (k.team === team && inZone(current(),k.x,k.y)) summary.push(['On site · ' + loadText(k)]);
     } else if (tab === 'build') {
       for (const j of z.jobs) {
-        const price = j.cost ? ' · '+money(j.cost) : '';
         const left = j.tasks.filter(t=>t.s!==2).length;
-        const removable = j.cost ? initial : !j.squad && left>0;
-        summary.push([store[j.what]+' · '+j.status+price+(left ? ' · '+left+' left' : ''),removable ? j.id : null]);
+        const removable = !j.squad && left>0;
+        summary.push([store[j.what]+' · '+j.status+(left>1 ? ' · '+left+' left' : ''),removable ? j.id : null]);
       }
     } else {
       summary.push(...posts.update());
@@ -178,16 +179,11 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   });
   canvas.addEventListener('pointermove', e => {
     if (!line || !e.isPrimary) return;
+    if (tool==='traps') return;
     if (tool==='erase') return eraseTo(world(e));
     const p = world(e), prev = line[line.length-1];
     if (tool === 'post' || tool === 'spawn') line[1] = p;
     else if (line.length < 399 && Math.hypot(p[0]-prev[0],p[1]-prev[1]) > 2) line.push(p);
-    if (tab==='build' && immediate()) {
-      const draftLine=blueprintLine(tool,[...line,p]);
-      if (!draftLine) return;
-      const cost=defenceCost(tool,openingPieces(tool,draftLine));
-      hint(store[tool]+' · '+money(cost)+(cost>fundsLeft(state(),team) ? ' · Not enough funds' : ' · Release to build'));
-    }
   });
   canvas.addEventListener('pointercancel', () => { if (line) selectTool(tool); });
   canvas.addEventListener('pointerup', e => {
@@ -204,6 +200,12 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     }
     const end = world(e), pts = [...line,end]; line = null;
     const [x,y] = pts[0];
+    if (tool==='traps') {
+      if (Math.hypot(end[0]-x,end[1]-y)*R.cam.zoom>12) return hint('Tap once per tank trap.');
+      if (!inZone(current(),x,y) || !lineOk(terrain,[[x,y],[x,y]])) return hint('Tap clear ground inside the objective.');
+      command({action:'build',what:'traps',line:[[x,y]]});
+      return;
+    }
     if (tool==='spawn') {
       if (!setup() || !setupGround(terrain,current(),x,y)) return hint('Choose a road or open ground inside the outline.');
       spawn={x,y}; selectTool(''); return;
@@ -212,12 +214,6 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     {
       const valid = blueprintLine(tool,pts);
       if (!valid || !lineOk(terrain,valid) || valid.some(p=>!inZone(current(),...p))) return hint('Draw at least 3 m on clear ground inside the outline.');
-      if (immediate()) {
-        const cost=defenceCost(tool,openingPieces(tool,valid));
-        if (cost>fundsLeft(state(),team)) return hint('Not enough funds for '+money(cost)+' of defences.');
-        command({action:'setup',what:tool,line:valid});
-        return hint(store[tool]+' · '+money(cost)+' · Use × for a refund before play starts.');
-      }
       command({action:'build',what:tool,line:valid});
       hint(tool === 'mines' ? 'Plan submitted. Tap or drag to add more.' : 'Plan submitted. Draw another line or tap the selected tool to pan.');
     }

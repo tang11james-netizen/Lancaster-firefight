@@ -5,6 +5,7 @@ import { buildTerrain, findPath, trapCell } from '../public/src/sim/terrain.js';
 import { controlRate, invasionStep } from '../public/src/sim/invasion.js';
 import { behindBags, idleTruck } from '../public/src/sim/operations.js';
 import { inZone } from '../public/src/sim/zones.js';
+import { defenderCount } from '../public/src/sim/capacity.js';
 import * as G from '../public/src/sim/game.js';
 
 const map = osmToGameMap(makeFixture(),FIXTURE_BBOX);
@@ -49,43 +50,96 @@ const buy = (s,item) => {
   assert.equal(G.fundsLeft(s,'blue'),75.5e6);
   assert.equal(s.units.find(u=>u.kind==='gun').cargo,0);
   assert.deepEqual(s.units.find(u=>u.kind==='truck').loads,[]);
-  const line=[[-20,-15],[-8,-15]], plan={action:'setup',what:'wire',line};
-  send(s,'plan',{...plan,zone:1,line:[[130,-15],[142,-15]]});
+  const line=[[-20,-15],[-8,-15]], plan={action:'build',what:'wire',line};
   send(s,'plan',{...plan,team:'red'});
   send(s,'plan',{...plan,line:[[50,-15],[75,-15]]});
-  assert.equal(s.wire.length,0);
-  send(s,'plan',plan);
-  send(s,'plan',{...plan,what:'sandbags'});
-  send(s,'plan',{...plan,what:'mines',line:[[-9,-8]]});
-  assert.deepEqual(s.plans[0].jobs.map(j=>j.cost),[12000,24000,5000]);
-  assert(s.wire.length && s.sandbags.length && s.mines.length===1);
-  assert.equal(G.fundsLeft(s,'blue'),75500000-41000);
-  const remove={action:'remove',id:s.plans[0].jobs[0].id};
-  send(s,'plan',remove); send(s,'plan',remove);
-  assert.equal(s.wire.length,0);
-  assert.equal(G.fundsLeft(s,'blue'),75500000-29000);
-  send(s,'plan',{...plan,line:[[-20,-15],[-4,-15],[-4,-11]]});
-  assert.equal(G.fundsLeft(s,'blue'),75500000-49000);
-  assert.deepEqual(s.wire[s.wire.length-1].b,[-4,-11]);
-  send(s,'plan',{...remove,id:s.plans[0].jobs[2].id});
+  send(s,'plan',{...plan,action:'setup'}); // obsolete instant construction command
+  assert.equal(s.plans[0].jobs.length,0);
+  for (const what of ['wire','sandbags','mines','traps']) {
+    send(s,'plan',{...plan,what,line:['mines','traps'].includes(what)?[[-9,-8]]:line});
+    assert.equal(s[what].length,0);
+  }
+  assert.equal(s.plans[0].jobs.length,4);
+  assert(s.plans[0].jobs.every(j=>j.status==='Waiting'));
+  assert.equal(G.fundsLeft(s,'blue'),75.5e6);
   const n=s.units.length;
-  s.paused=false; run(s,0.1); s.paused=true;
-  const funds=G.fundsLeft(s,'blue'); // Includes the first income tick.
-  send(s,'buy',deploy); send(s,'plan',plan);
-  send(s,'plan',{...remove,id:s.plans[0].jobs[0].id});
+  s.paused=false; run(s,2); s.paused=true;
+  const funds=G.fundsLeft(s,'blue');
+  send(s,'buy',deploy);
+  send(s,'plan',{action:'remove',id:s.plans[0].jobs[0].id});
   assert.equal(s.units.length,n);
-  assert.equal(s.wire.length,0);
-  assert(s.sandbags.length);
+  assert.equal(s.plans[0].jobs.length,3);
   assert.equal(G.fundsLeft(s,'blue'),funds);
-  send(s,'plan',{...plan,action:'build'});
-  assert.equal(s.plans[0].jobs[2].status,'Waiting');
+  for (const what of ['wire','sandbags','mines','traps']) assert.equal(s[what].length,0);
 }
 {
-  const s=start(); s.paused=true; s.musters.blue.money=0.001;
-  send(s,'plan',{action:'setup',what:'wire',line:[[-20,-15],[-8,-15]]});
-  assert.equal(s.wire.length,0);
-  assert.equal(s.plans[0].jobs.length,0);
-  assert.equal(G.fundsLeft(s,'blue'),1000);
+  const s=start(), o=s.invasion.objectives[0];
+  s.paused=true;
+  const deploy=item=>send(s,'buy',{at:'objective-1',item});
+  for (let i=0;i<5;i++) deploy('rifle');
+  assert.equal(defenderCount(s,o),45);
+  const budget=G.fundsLeft(s,'blue');
+  deploy('rifle');
+  assert.equal(G.fundsLeft(s,'blue'),budget);
+  deploy('medic'); deploy('cram'); deploy('truck');
+  assert.equal(defenderCount(s,o),50,'Opening dismounts count, cab passengers do not');
+  assert(s.units.some(u=>u.kind==='truck' && !u.fixedGun));
+  for (let i=0;i<51;i++) send(s,'plan',{action:'post',x:-40+i%10*4,y:-40+Math.floor(i/10)*4,floor:0});
+  assert.equal(s.plans[0].posts.length,50);
+  send(s,'plan',{action:'post',zone:1,x:160,y:0,floor:0});
+  assert.equal(s.plans[1].posts.length,1);
+}
+{
+  const s=start(), [o,second]=s.invasion.objectives;
+  s.invasion.objectives.length=s.plans.length=2;
+  const troops=Array.from({length:6},()=>buy(s,'rifle')).flat(), v=buy(s,'truck')[0];
+  for (const u of troops.slice(0,50)) Object.assign(u,{x:1,y:-30,building:null,atBase:false});
+  const [walker,...riders]=troops.slice(50);
+  Object.assign(walker,{x:-65.02,y:-30,building:null,order:{kind:'move',x:-45,y:-30,floor:0,building:null,mode:'normal'},path:[[-45,-30,0]]});
+  Object.assign(v,{x:0,y:-30});
+  for (const u of riders) Object.assign(u,{ride:v.id,mounted:true,x:v.x,y:v.y});
+  run(s,0.5);
+  assert.equal(defenderCount(s,o),50);
+  assert(walker.x<-65 && walker.order,'A full objective holds walkers at the boundary');
+  Object.assign(troops[0],{x:150,y:-30});
+  run(s,0.5);
+  assert.equal(defenderCount(s,second),1);
+  assert(walker.x>-65,'Pending move resumes when a place opens');
+  assert.equal(defenderCount(s,o),50);
+  const unload=()=>send(s,'unload',{groups:[String(v.squad)]});
+  troops[1].alive=false;
+  unload();
+  assert(riders.every(u=>u.mounted),'No partial delivery');
+  troops[2].alive=false; troops[3].alive=false;
+  unload();
+  assert(riders.every(u=>!u.mounted));
+  assert.equal(defenderCount(s,o),50);
+}
+{
+  const s=start(), o=s.invasion.objectives[0];
+  s.invasion.objectives.length=s.plans.length=2;
+  const v=buy(s,'truck')[0], incoming=buy(s,'rifle');
+  const here=Array.from({length:5},()=>buy(s,'rifle')).flat();
+  for (const u of here) Object.assign(u,{x:-10,y:-30,building:null,atBase:false});
+  const dispatch=()=>send(s,'dispatch',{truck:v.id,cargo:'troops',squad:incoming[0].squad});
+  dispatch();
+  assert(!v.trip,'Cannot dispatch a squad of nine to five spaces');
+  send(s,'pickupSoldiers',{truck:v.id,group:String(incoming[0].squad)});
+  assert(v.trip);
+  send(s,'dropSoldiers',{truck:v.id,x:10,y:-25});
+  assert(!v.trip.drop,'Check capacity even before boarding');
+  send(s,'stop',{groups:[String(v.squad)]});
+  for (const u of here.slice(0,4)) u.x=-80;
+  dispatch();
+  for (let i=0;i<2000 && v.trip?.phase!=='Delivering';i++) G.step(s,ctx);
+  assert.equal(v.trip.phase,'Delivering');
+  here[0].x=10; // Only eight places remain by the time the truck arrives.
+  for (let i=0;i<3000 && v.trip;i++) G.step(s,ctx);
+  assert(!v.trip && G.ridersOf(s,v).length===9);
+  assert.equal(defenderCount(s,o),42);
+  here[0].x=-80;
+  send(s,'unload',{groups:[String(v.squad)]});
+  assert.equal(defenderCount(s,o),50);
 }
 {
   const s=start();
@@ -194,21 +248,36 @@ const buy = (s,item) => {
   medic.alive=false; run(s,0.15); assert(!next.patientOf);
 }
 {
-  const s=start(), z=s.plans[0];
+  const s=start(), eng=buy(s,'engineer'), v=buy(s,'truck')[0], z=s.plans[0];
+  for (const u of eng) Object.assign(u,{x:-12,y:-20,building:null});
+  const draw={action:'build',what:'traps',line:[[-20,-20]]};
   s.paused=true;
-  const draw={action:'setup',what:'traps',line:[[0,-55],[0,-17]]};
   send(s,'plan',{...draw,team:'red'});
-  assert(!s.traps.length);
+  send(s,'plan',{...draw,line:[[90,-20]]});
+  send(s,'plan',{...draw,line:[[-30,-20],[20,-20]]}); // drags cannot place traps
+  assert.equal(z.jobs.length,0);
   send(s,'plan',draw);
-  assert(s.traps.length && trapCell(terrain,terrain.at(0,-35)));
-  assert.equal(G.fundsLeft(s,'blue'),80e6-38000*4);
-  const walk=findPath(terrain,-30,-35,0,-35,[]);
-  assert(walk && !findPath(terrain,-30,-35,0,-35,[],{vehicle:true}),'only pedestrians can cross');
-  const cells=findPath(terrain,-30,-35,35,-35,[],{vehicle:true,cells:true});
+  send(s,'plan',draw);
+  send(s,'plan',{...draw,line:[[-8,-20]]});
+  assert.deepEqual(z.jobs.map(j=>j.tasks.map(t=>t.p)),[[[-20,-20]],[[-8,-20]]]);
+  send(s,'plan',{action:'erase',line:[[-8,-20]],radius:2});
+  assert.equal(z.jobs.length,1);
+  send(s,'plan',{...draw,line:[[-8,-20]]});
+  s.paused=false;
+  s.crates.push({id:s.nextId++,team:'blue',x:-12,y:-20,...G.makeLoad('wire')});
+  run(s,3);
+  assert(!s.traps.length && !trapCell(terrain,terrain.at(-20,-20)));
+  send(s,'dispatch',{truck:v.id,cargo:'supplies',ammo:'traps'});
+  run(s,220);
+  assert.equal(s.traps.length,2,JSON.stringify([z.jobs,s.log.slice(-4)]));
+  assert.equal(s.crates.find(c=>c.ammo==='traps').n,8);
+  assert(z.jobs.every(j=>j.status==='Built'));
+  send(s,'plan',{action:'erase',line:[[-8,-20]],radius:2});
+  assert.equal(s.traps.length,2);
+  assert(trapCell(terrain,terrain.at(-20,-20)));
+  assert(findPath(terrain,-30,-20,-20,-20,[]) && !findPath(terrain,-30,-20,-20,-20,[],{vehicle:true}));
+  const cells=findPath(terrain,-30,-20,35,-20,[],{vehicle:true,cells:true});
   assert(cells && cells.every(([i,layer])=>!trapCell(terrain,i,layer)));
-  send(s,'plan',{action:'remove',id:z.jobs[0].id});
-  assert(!s.traps.length && !trapCell(terrain,terrain.at(0,-35)));
-  assert.equal(G.fundsLeft(s,'blue'),80e6);
   assert(G.cleanLine([[1,0],[3.5,0],[4.75,0]]),'keep a short final stroke');
 }
 for (const item of ['truck','tank']) {
@@ -216,28 +285,12 @@ for (const item of ['truck','tank']) {
   Object.assign(v,{x:-45,y:-37,facing:0});
   send(s,'squadMove',{groups:[String(v.squad)],x:40,y:-37});
   assert(v.path.length);
-  s.paused=true;
-  send(s,'plan',{action:'setup',what:'traps',line:[[0,-56],[0,-18]]});
-  s.paused=false;
-  let detoured=false;
+  s.traps.push({id:s.nextId++,team:'blue',x:0,y:-37});
   for (let i=0;i<20*100 && v.order;i++) {
     G.step(s,ctx);
-    if (Math.abs(v.x)<1 && (v.y<-56 || v.y>-18)) detoured=true;
     assert(!trapCell(terrain,terrain.at(v.x,v.y),v.layer),'an old route cannot drive over a new trap');
   }
-  assert(detoured && v.x>25,JSON.stringify([item,v.x,v.y,s.log.slice(-2)]));
-}
-{
-  const s=start(), eng=buy(s,'engineer');
-  for (const u of eng) Object.assign(u,{x:-12,y:-20,building:null});
-  send(s,'plan',{action:'build',what:'traps',line:[[-20,-20],[-8,-20]]});
-  run(s,2); assert(!s.traps.length);
-  const load=G.makeLoad('traps');
-  assert.equal(load.ammo,'traps');
-  s.crates.push({id:s.nextId++,team:'blue',x:-12,y:-20,...load});
-  run(s,90);
-  assert.equal(s.plans[0].jobs[0].status,'Built');
-  assert(trapCell(terrain,terrain.at(-15,-20)));
+  assert(v.x>25,JSON.stringify([item,v.x,v.y,s.log.slice(-2)]));
 }
 {
   const s=start(), z=s.plans[0];
@@ -252,13 +305,8 @@ for (const item of ['truck','tank']) {
   assert.deepEqual(z.jobs[0].tasks.map(t=>t.a[0]),[-30,0]);
   erase([[-25,-10],[-22,-30],[-14,-30]]);
   assert.equal(z.jobs.length,1);
-  s.paused=true;
-  send(s,'plan',{action:'setup',what:'sandbags',line:[[-24,-30],[-12,-30]]});
-  const funds=G.fundsLeft(s,'blue');
   erase([[-20,-30],[-29,-20],[2,-20]]);
-  assert.equal(z.jobs.length,1);
-  assert.equal(z.jobs[0].status,'Built');
-  assert(s.sandbags.length && G.fundsLeft(s,'blue')===funds);
+  assert.equal(z.jobs.length,0);
 }
 {
   const s=start(), eng=buy(s,'engineer');
@@ -407,5 +455,6 @@ for (const item of ['truck','tank']) {
   run(s,45);
   assert(!v.run && s.crates.some(k=>k.ammo==='cram'));
 }
+console.log('50-defender limit, reinforcements and point traps with physical crate delivery OK');
 console.log('Floor posts, individual kits, reserves, medic rescues and vehicle barriers OK');
 console.log('120-minute clock, capture, posts, reserves, blueprint erasure, passenger trips, transfers and crew replacement OK');

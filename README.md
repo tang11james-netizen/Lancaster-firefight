@@ -101,10 +101,15 @@ Choose any unit and use **Choose spot** to move the marker within the zone. Tap 
 usual price from the £80M budget. Units arrive with their standard loads. Trucks arrive empty and there
 are no spare crates. Order extra ammunition from the **Supply warehouse** using **Logistics**.
 
-In **Defences**, leave **Build now from budget** ticked for instant construction at Objective 1.
-Wire costs £1,000 per metre, sandbags £2,000 per metre, tank traps £4,000 per metre and mines £5,000 each. Line lengths round up to
-the next whole metre. Use **×** to remove a defence for a full refund before starting. Untick **Build now**
-to leave a blueprint. Once play begins, pausing again keeps these opening purchases and refunds closed.
+Each defended objective has **50 places** for living soldiers on foot, including guards, reserves,
+medics, engineers and dismounted crew. Vehicles and passengers aboard them do not use places.
+The objective panel shows the count. You can mark up to 50 positions on the **Posts** tab.
+A squad needs enough free places to deploy or unload together. Extra soldiers on foot wait at
+the boundary and resume moving when space opens up.
+
+At every objective, including Objective 1, you can plan defences before play starts. Each blueprint
+waits for engineers and a matching supply crate delivered inside the objective. Use **Logistics** to
+request the crate from the warehouse or transfer one from another objective.
 
 The **Army base** at Lancaster University sells units throughout the game. Tap the base to buy units.
 **Quick start at the base** buys a rifle squad, a tank, two L118s with their own trucks and two general logistics
@@ -112,14 +117,14 @@ trucks. The **Supply warehouse** is a separate collection point nearby.
 
 Tap any unclaimed objective in the list to plan ahead, even while paused.
 
-- **Defences** lets you draw wire, sandbag walls and tank traps. Completed tank traps block vehicles
-  on both sides. Drivers reroute or stop. Soldiers on foot can cross. For planned traps, order a **Tank traps**
-  crate under **Logistics** and bring engineers to the objective. Tap to mark a single mine or drag to mark several.
-  Choose **Eraser** to tap one dashed section or planned mine, or drag across several. Red marks show
+- In **Defences**, tap **Tank traps** and tap once for each trap. One crate supplies ten traps.
+  A dashed ring marks each blueprint. Once built, the trap blocks vehicles on both sides.
+  Drivers reroute or stop. Soldiers on foot can cross. Drag to draw wire or sandbags.
+  Tap to mark a single mine or drag to mark several.
+  Choose **Eraser** to tap one waiting marker or drag across several. Red marks show
   what will be removed when you release. Sections already under construction and completed defences stay.
   Tap **Eraser** again to pan. Use **×** in the list to discard an entire waiting blueprint.
-  Unbuilt plans wait for an engineer squad and the matching crate inside this zone. If supplies run out, unfinished
-  sections wait for the next delivery. Sandbags give nearby soldiers cover across the wall while allowing them to fire.
+  If supplies run out, unfinished sections wait for the next delivery. Sandbags give nearby soldiers cover across the wall while allowing them to fire.
 - **Posts** opens the building planner. Tap a building, choose a floor and tap once per position.
   Every tap saves immediately. Drag to set facing. Change floors to see just that floor's positions,
   or tap **Choose building** to return to the objective overview. Use **Outdoors** for open ground.

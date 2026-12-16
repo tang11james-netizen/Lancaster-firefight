@@ -105,13 +105,14 @@ export const inNoEntry = (state, ctx, x, y) => { const t = noEntryTest(state, ct
 
 // Before the units move: where every defender stands. After: anyone who stepped into the no-entry zone goes back and stops.
 export function noEntryBefore(state, ctx) {
-  if (!state.invasion || !noEntryTest(state, ctx)) return null;
+  if (!state.invasion) return null;
   const def = roleTeam(state, 'defender'), out = new Map();
-  for (const u of state.units) if (u.alive && u.team === def && !u.mounted) out.set(u.id, [u.x, u.y]);
+  for (const u of state.units) if (u.alive && u.team === def && !u.mounted) out.set(u.id, [u.x,u.y,u.layer,u.floor,u.building,u.path?.[0]]);
   return out;
 }
 export function noEntryAfter(state, ctx, before) {
   if (!before) return; const test = noEntryTest(state, ctx), I = state.inv;
+  if (!test) return;
   for (const u of state.units) { const p = before.get(u.id); if (!p || !u.alive || u.mounted) continue;
     if ((u.x !== p[0] || u.y !== p[1]) && test(u.x, u.y) && !test(p[0], p[1])) {
       u.x = p[0]; u.y = p[1]; u.path = []; u.order = null; if (u.speed) u.speed = 0;

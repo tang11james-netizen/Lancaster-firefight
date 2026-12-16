@@ -54,7 +54,8 @@ for (const o of firstSites) {
   assert(s.units.filter(u=>u.kind==='truck').every(u=>!u.loads.length));
   for (let i=DEFAULT_ARMY.l118;i<8;i++)
     applyCommand(s,ctx,{type:'buy',team:'blue',at:'objective-1',item:'l118'});
-  assert.equal(s.units.filter(u=>u.wpn==='l118' && u.kind==='gun').length,8,'Crowded deployment at '+o.name);
+  assert.equal(s.units.filter(u=>u.wpn==='l118' && u.kind==='gun').length,6,'Crowded deployment at '+o.name);
+  assert.equal(s.musters.blue.money,50-(6-DEFAULT_ARMY.l118)*1.5,'Rejected deployments are free');
   assert(s.units.every(u=>inZone(o,u.x,u.y)),o.name);
 }
 console.log(firstSites.length,'opening defender deployments OK');
