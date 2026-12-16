@@ -410,8 +410,9 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
     }
     drawInvasion(state, team); drawBases(state, team); drawCrates(state.crates || []); drawBridgeSel(view.bridge); drawRally(view.rally);
+    drawJobs(view.jobs || [], view.drawLine);
     drawPlans(state,view.planning,team);
-    drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team)); drawJobs(view.jobs || [], view.drawLine);
+    drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team));
     if (view.grid) drawGrid();
     // Shots.
     for (const e of state.effects) {
@@ -453,7 +454,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (f.c) { ctx.lineWidth = 1.2 * k; ctx.beginPath(); ctx.moveTo(f.c[0], f.c[1]); ctx.lineTo(f.x, f.y); ctx.stroke(); }
       ctx.setLineDash([]);
       ctx.fillStyle = `rgba(${col},1)`; ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(f.mode === 'supply' ? (f.bad ? (['infantry', 'cram', 'wire', 'mines', 'sandbags'].includes(f.ammo) ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ sandbags: 'SANDBAGS', infantry: 'INFANTRY', cram: 'C-RAM', smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
+      ctx.fillText(f.mode === 'passengers' ? 'DROP OFF' : f.mode === 'supply' ? (f.bad ? (['infantry', 'cram', 'wire', 'mines', 'sandbags'].includes(f.ammo) ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ sandbags: 'SANDBAGS', infantry: 'INFANTRY', cram: 'C-RAM', smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
       if (f.mode === 'fire' && !f.bad) { ctx.font = `bold ${10 * k}px system-ui`; ctx.fillText(!f.spotter ? 'NO SPOTTER' : f.corrected ? `OBSERVED: ${f.spotter}` : 'WATCHED · awaiting first impact', f.x, f.y - 14 * k);
         if (f.danger) ctx.fillText('DANGER CLOSE: own troops near', f.x, f.y + 14 * k); } }
     // The tank's route: a line of dots (drag one to bend the route), bigger dots for the player's own route points; red if impossible.
@@ -809,7 +810,11 @@ export function makeRenderer(canvas, map, assets = {}) {
     }
     for (const [i,z] of state.plans.entries()) {
       if (i < state.inv.cur) continue;
-      for (const j of z.jobs) if (!j.squad && j.tasks.length) stroke(j.line,'#205d68');
+      for (const j of z.jobs) for (const t of j.tasks) {
+        const erase=plan?.erase?.has(t);
+        if (t.s===2 || (j.squad && !erase)) continue;
+        stroke(t.p ? [t.p,t.p] : [t.a,t.b],erase ? '#cd332f' : '#205d68');
+      }
       if (plan?.zone !== i && cam.zoom < 2) continue;
       for (const [n,p] of z.posts.entries()) {
         ctx.fillStyle = p.unit ? '#27643e' : '#244e74';
@@ -836,7 +841,11 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.strokeStyle='#164969'; ctx.lineWidth=3*k; ctx.stroke();
         label(x,y+24*k,'DEPLOY HERE','#164969');
       }
-      if (plan.line) stroke(plan.line,'#226499');
+      if (plan.line && plan.tool==='erase') {
+        const [x,y]=plan.line[plan.line.length-1];
+        ctx.beginPath(); ctx.arc(x,y,plan.radius,0,Math.PI*2);
+        ctx.lineWidth=2*k; ctx.strokeStyle='#a22929'; ctx.stroke();
+      } else if (plan.line) stroke(plan.line,'#226499');
       if (plan.draft) label(plan.draft.x,plan.draft.y,'+','#206a70');
     }
     ctx.restore();

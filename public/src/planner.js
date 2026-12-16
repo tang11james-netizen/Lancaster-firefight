@@ -1,4 +1,4 @@
-import { idleTruck, atBase, blueprintLine, openingPieces, inUse } from './sim/operations.js';
+import { idleTruck, atBase, blueprintLine, openingPieces, eraserHits, inUse } from './sim/operations.js';
 import { firstObjectiveSetup, setupGround, defencePrices, defenceCost } from './sim/setup.js';
 import { buildingAt, lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft } from './sim/game.js';
 import { inZone } from './sim/zones.js';
@@ -32,6 +32,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   const current = () => state().invasion.objectives[zone];
   const setup = () => firstObjectiveSetup(state(),team,zone);
   const immediate = () => setup() && $('buildNow').checked;
+  const eraseRadius=()=>Math.max(1,Math.min(10,14/R.cam.zoom));
   const money=n=>'£'+n.toLocaleString('en-GB');
   let spawn=null, wasSetup=false;
   options($('openingItem'),CATALOGUE.map(c=>[c.id,c.name+' · '+money(c.cost*1e6)]));
@@ -48,7 +49,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     tool = name; draft = line = null;
     $('postEdit').hidden = true;
     for (const b of panel.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === tool);
-    hint(name === 'spawn' ? 'Tap open ground inside the zone to move the deployment marker.'
+    hint(name === 'erase' ? 'Tap or drag across unbuilt sections. Red marks show what will be erased.' +
+        (setup() ? ' For paid defences use × to refund.' : ' Built and in-progress pieces stay.')
+      : name === 'spawn' ? 'Tap open ground inside the zone to move the deployment marker.'
       : tab === 'deploy' ? 'Deploy at the marker before play starts. Use Posts to assign individual positions.'
       : name === 'post' ? 'Tap a position or drag to set its facing. Choose a floor before saving.'
       : name === 'mines' ? 'Tap for a single mine or drag a line inside the zone.'
@@ -117,7 +120,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     } else if (tab === 'build') {
       for (const j of z.jobs) {
         const price = j.cost ? ' · '+money(j.cost) : '';
-        summary.push([store[j.what]+' · '+j.status+price, j.squad || (j.cost && !initial) ? null : j.id]);
+        const left = j.tasks.filter(t=>t.s!==2).length;
+        const removable = j.cost ? initial : !j.squad && left>0;
+        summary.push([store[j.what]+' · '+j.status+price+(left ? ' · '+left+' left' : ''),removable ? j.id : null]);
       }
     } else {
       for (const [i,p] of z.posts.entries()) {
@@ -160,6 +165,11 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
 
   // Capture drawing gestures before the normal formation controls. Two fingers still pan and zoom.
   const world = e => R.screenToWorld(e.clientX,e.clientY);
+  function eraseTo([x,y]) {
+    const [ax,ay]=line[line.length-1], dx=x-ax, dy=y-ay;
+    const steps=Math.min(400-line.length, Math.ceil(Math.hypot(dx,dy)/eraseRadius()));
+    for (let i=1;i<=steps;i++) line.push([ax+dx*i/steps,ay+dy*i/steps]);
+  }
   canvas.addEventListener('pointerdown', e => {
     if (!tool || e.button !== 0) return;
     if (!e.isPrimary) { line = null; return; }
@@ -168,6 +178,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   });
   canvas.addEventListener('pointermove', e => {
     if (!line || !e.isPrimary) return;
+    if (tool==='erase') return eraseTo(world(e));
     const p = world(e), prev = line[line.length-1];
     if (tool === 'post' || tool === 'spawn') line[1] = p;
     else if (line.length < 399 && Math.hypot(p[0]-prev[0],p[1]-prev[1]) > 2) line.push(p);
@@ -181,6 +192,16 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   canvas.addEventListener('pointercancel', () => { if (line) selectTool(tool); });
   canvas.addEventListener('pointerup', e => {
     if (!line || !e.isPrimary) return;
+    if (tool==='erase') {
+      eraseTo(world(e));
+      const points=line; line=null;
+      const hits=eraserHits(state().plans[zone],points,eraseRadius());
+      if (hits.size) {
+        command({action:'erase',line:points,radius:eraseRadius()});
+        hint('Tap or drag to erase more. Tap Eraser again to pan.');
+      } else hint('No waiting section here. Only unbuilt blueprints can be erased.');
+      return;
+    }
     const end = world(e), pts = [...line,end]; line = null;
     const [x,y] = pts[0];
     if (tool==='spawn') {
@@ -209,5 +230,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     }
   });
   return { open, close, update, drawing:()=>!!tool, active:()=>zone>=0,
-    view:()=>zone<0 ? null : {zone, tab, tool, line, draft, spawn:tab==='deploy' ? spawn || current().drop : null} };
+    view:()=>zone<0 ? null : {zone, tab, tool, line, draft,
+      radius:eraseRadius(), erase:tool==='erase' && line ? eraserHits(state().plans[zone],line,eraseRadius()) : null,
+      spawn:tab==='deploy' ? spawn || current().drop : null} };
 }

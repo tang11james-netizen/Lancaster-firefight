@@ -2,9 +2,9 @@
 import { T, findPath } from './terrain.js';
 import { buildAtStart, refundDefence } from './setup.js';
 import { inZone } from './zones.js';
-import { roleTeam } from './invasion.js';
-import { ENG, buildingAt, cleanLine, lineOk, engTasks, makeLoad, seatsTaken, rearSeats, TRUCK,
-  driveTo, dropCrate, unloadTruck, supplyBase, loadText } from './game.js';
+import { roleTeam, inNoEntry } from './invasion.js';
+import { ENG, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, seatsTaken, rearSeats, TRUCK,
+  driveTo, driveDestination, dropCrate, unloadTruck, ridersOf, supplyBase, loadText } from './game.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const inside = (o, p) => inZone(o, p.x, p.y);
@@ -47,9 +47,54 @@ function lineInside(zone, line) {
   return true;
 }
 
+// Take the nearest waiting piece at each point of an eraser stroke. The client
+// previews these hits and the host repeats the test against the current plans.
+export function eraserHits(z, points, radius) {
+  const hits = new Set();
+  if (!Array.isArray(points) || !Number.isFinite(radius) || radius<=0) return hits;
+  const available=z.jobs.flatMap(j=>j.tasks.filter(t=>t.s===0 || t.s===3));
+  for (const p of points.slice(0,400)) {
+    if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
+    let near=null, best=Math.min(radius,10);
+    for (const t of available) {
+      const d=t.p ? Math.hypot(t.p[0]-p[0],t.p[1]-p[1]) : segDist(p[0],p[1],t.a,t.b)[0];
+      if (d<best) { near=t; best=d; }
+    }
+    if (near) hits.add(near);
+  }
+  return hits;
+}
+
+function erasePlans(s,z,cmd) {
+  const hits=eraserHits(z,cmd.line,cmd.radius);
+  if (!hits.size) return;
+  for (const job of z.jobs) {
+    if (!job.tasks.some(t=>hits.has(t))) continue;
+    const keep=[], index=[];
+    for (const t of job.tasks) {
+      index.push(keep.length);
+      if (!hits.has(t)) keep.push(t);
+    }
+    job.tasks=keep;
+    // Workers refer to claimed pieces by array index. Keep those assignments
+    // valid when earlier waiting pieces are removed during construction.
+    const g=job.squad && s.squads.find(q=>q.id===job.squad && q.job?.planId===job.id);
+    if (!g) continue;
+    g.job.tasks=keep;
+    for (const u of s.units) if (u.work?.key===String(g.id)) {
+      if (u.work.tasks) u.work.tasks=u.work.tasks.map(i=>index[i]);
+      if (!keep.length) { u.work=null; u.order=null; u.path=[]; }
+    }
+    if (!keep.length) g.job=null;
+  }
+  z.jobs=z.jobs.filter(j=>j.tasks.length || j.status==='Built');
+  say(s,hits.size===1 ? 'Blueprint section erased' : hits.size+' blueprint sections erased');
+}
+
 export function planCommand(s, ctx, cmd) {
   if (!valid(s, cmd)) return;
   const z = s.plans[cmd.zone], o = s.invasion.objectives[cmd.zone];
+  if (cmd.action === 'erase') return erasePlans(s,z,cmd);
   if (cmd.action === 'remove') {
     const setup = z.jobs.find(j=>j.id===cmd.id && j.cost);
     if (setup) return refundDefence(s,cmd.team,setup);
@@ -59,7 +104,7 @@ export function planCommand(s, ctx, cmd) {
       if (u?.order?.post === p.id) { u.order = null; u.path = []; u.stairsLeft = 0; }
       z.posts = z.posts.filter(q => q !== p);
     }
-    z.jobs = z.jobs.filter(j => j.id !== cmd.id || j.squad);
+    z.jobs = z.jobs.filter(j => j.id !== cmd.id || j.squad || !j.tasks.length);
     return;
   }
   if (cmd.action === 'post') {
@@ -80,7 +125,7 @@ export function planCommand(s, ctx, cmd) {
     return;
   }
   const tasks = engTasks(cmd.what, line);
-  if (tasks.length) z.jobs.push({ id: uid(s), line, what: cmd.what, tasks, status: 'Waiting', total: tasks.length });
+  if (tasks.length) z.jobs.push({ id: uid(s), what: cmd.what, tasks, status: 'Waiting' });
 }
 
 function sendToPost(t, u, p) {
@@ -203,6 +248,68 @@ export function atBase(s,team) {
   });
 }
 
+// Direct passenger orders use the same seat reservations, boarding and unload steps
+// as objective deliveries. Only ordinary defender logistics trucks can take them.
+export function passengerTruck(s, v, team) {
+  return !!s.invasion && team === roleTeam(s,'defender') && !s.winner && v?.alive &&
+    v.team === team && v.kind === 'truck' && !v.fixedGun && !v.towGun && !v.immobile && !v.run;
+}
+
+export function pickupGroups(s, v, team) {
+  const choices = [];
+  if (!passengerTruck(s,v,team) || v.trip || v.order) return choices;
+  const space = rearSeats(v) - seatsTaken(s,v);
+  if (space <= 0 || s.units.some(u=>u.alive && u.board===v.id)) return choices;
+  for (const q of s.squads) {
+    if (q.team!==team || q.kind) continue;
+    for (const g of [q,...(q.teams||[])]) {
+      const men = g.unitIds.map(id=>unit(s,id)).filter(u=>u?.alive);
+      if (!men.length || men.length>space || men.some(u=>u.team!==team || u.kind || u.vehicle ||
+          u.mounted || u.broken || u.board || u.pickup || u.work || u.shelter || u.runner || u.breach)) continue;
+      const x=men.reduce((sum,u)=>sum+u.x,0)/men.length, y=men.reduce((sum,u)=>sum+u.y,0)/men.length;
+      choices.push({key:String(q.id)+(g.key||''), name:q.name+(g.key?' · '+g.name:''), men, x, y});
+    }
+  }
+  return choices;
+}
+
+export function canDropSoldiers(s,v,team) {
+  if (!passengerTruck(s,v,team)) return false;
+  if (v.trip) return v.trip.type==='passengers' && ['Collecting','Boarding'].includes(v.trip.phase);
+  return ridersOf(s,v).length>0 && !s.units.some(u=>u.alive && u.board===v.id);
+}
+
+export function passengerOrder(s,ctx,cmd) {
+  const v=unit(s,cmd.truck);
+  if (!passengerTruck(s,v,cmd.team)) return;
+  if (cmd.type==='pickupSoldiers') {
+    const g=pickupGroups(s,v,cmd.team).find(g=>g.key===cmd.group);
+    if (!g) return say(s,'Choose an available squad or team that fits in this truck');
+    const spot=driveDestination(ctx.terrain,g.x,g.y);
+    if (!spot || inNoEntry(s,ctx,...spot) || !driveTo(s,ctx,v,...spot)) return say(s,'Cannot reach this group');
+    v.trip={type:'passengers',phase:'Collecting',from:{x:spot[0],y:spot[1]},
+      men:g.men.map(u=>u.id),label:g.name,name:'Awaiting drop-off'};
+    for (const u of g.men) {
+      u.pickup=v.id; u.order=null; u.path=[]; u.stairsLeft=0; u.focus=null;
+    }
+    return say(s,v.name+' collecting '+g.name);
+  }
+  if (!canDropSoldiers(s,v,cmd.team)) return say(s,'No passengers available for drop-off');
+  const {x,y}=cmd;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || ctx.terrain.at(x,y)<0) return;
+  const spot=driveDestination(ctx.terrain,x,y);
+  if (!spot || inNoEntry(s,ctx,x,y) || inNoEntry(s,ctx,...spot)) return say(s,'Choose a reachable drop-off point');
+  const drop={x:spot[0],y:spot[1]};
+  if (v.trip) {
+    v.trip.drop=drop; v.trip.name='Map drop-off';
+  } else {
+    if (!driveTo(s,ctx,v,drop.x,drop.y)) return say(s,'No route to drop-off');
+    const men=ridersOf(s,v).map(u=>u.id);
+    v.trip={type:'passengers',phase:'Delivering',drop,men,label:men.length+' aboard',name:'Map drop-off'};
+  }
+  say(s,v.name+' · Drop-off set');
+}
+
 export function cancelTrip(s, truck, reason) {
   if (!truck.trip) return;
   for (const u of s.units) if (u.pickup === truck.id) { u.pickup = null; if (u.board === truck.id) { u.board = null; u.order = null; u.path = []; } }
@@ -254,8 +361,9 @@ export function tripStep(s,ctx,v,dt) {
   const r = v.trip, gun = r.crewGun && unit(s,r.crewGun);
   const fail = why => cancelTrip(s,v,why);
   if (r.crewGun && (!gun?.alive || gun.team !== v.team)) return fail('Unit unavailable');
-  const o = gun ? null : s.invasion.objectives[r.zone], drop = gun || o.drop;
-  if (!gun && r.zone < s.inv.cur) return fail('Objective lost');
+  const direct = r.type==='passengers';
+  const o = gun || direct ? null : s.invasion.objectives[r.zone], drop = gun || r.drop || o?.drop;
+  if (o && r.zone < s.inv.cur) return fail('Objective lost');
   if (r.phase === 'Collecting') {
     if (distance(v,r.from) > 12) return fail('Pickup out of reach');
     r.phase = r.men ? 'Boarding' : 'Loading';
@@ -271,6 +379,7 @@ export function tripStep(s,ctx,v,dt) {
       const living = r.men.map(id => unit(s,id)).filter(u => u?.alive);
       if (!living.length || r.time < 0 || living.some(u => u.pickup !== v.id || (u.ride !== v.id && u.board !== v.id))) return fail('Boarding interrupted');
       if (living.some(u => u.ride !== v.id)) return;
+      if (direct && !drop) return cancelTrip(s,v,'Soldiers aboard · Choose Drop off soldiers');
     } else {
       if (r.time > 0) return;
       if (r.crate) {
@@ -287,13 +396,14 @@ export function tripStep(s,ctx,v,dt) {
     return;
   }
   if (r.phase === 'Delivering') {
-    if ((!gun && !inside(o,v)) || distance(v,drop)>12) return fail('Cannot reach destination');
+    if ((o && !inside(o,v)) || distance(v,drop)>12) return fail('Cannot reach destination');
     r.phase = 'Unloading'; r.time = TRUCK.unload;
   }
   if ((r.time -= dt) > 0) return;
   if (r.men) {
     const group = s.squads.find(q => q.id === v.squad);
     unloadTruck(s,ctx,[[String(group.id),group]]);
+    if (direct) return cancelTrip(s,v,'Soldiers dropped off');
     if (gun) return cancelTrip(s,v,r.label + ' delivered to ' + gun.name);
     for (const id of r.men) {
       const u = unit(s,id); u.atBase = false;

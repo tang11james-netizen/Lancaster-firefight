@@ -9,7 +9,7 @@ import { T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_
 import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js';
 import { attacking, openingDeployment, captured, baseAt, roadPin, supplySites, closest } from './attack.js';
 import { inZone as inObjective } from './zones.js';
-import { idleTruck, runPlans, planCommand, dispatch, tripStep, cancelTrip, behindBags } from './operations.js';
+import { idleTruck, runPlans, planCommand, dispatch, passengerOrder, tripStep, cancelTrip, behindBags } from './operations.js';
 import { CRAM, SHELL_PRICE, breach, damageBuilding, fieldStep, opening, sendRunner, supplyNearby, takeCover } from './field.js';
 
 export const TICK = 1 / 20;          // fixed simulation step (s)
@@ -799,6 +799,7 @@ function orderGroup(state, ctx, key, g, mem, x, y, facing, floorCmd, via = []) {
 export function applyCommand(state, ctx, cmd) {
   const { map, terrain } = ctx;
   if (cmd.type === 'plan') return planCommand(state, ctx, cmd);
+  if (cmd.type === 'pickupSoldiers' || cmd.type === 'dropSoldiers') return passengerOrder(state,ctx,cmd);
   if (cmd.type === 'dispatch') return dispatch(state, ctx, cmd);
   if (cmd.type === 'collectSupplies') {
     if (!attacking(state,cmd.team) || !captured(state,cmd.zone) || state.winner) return;
@@ -959,7 +960,7 @@ export function applyCommand(state, ctx, cmd) {
       for (const u of mem) u.board = null;
       const via = cmd.type === 'squadMove' ? cleanVia(cmd.via) : mem.some(u => u.order && u.order.group === key) ? g.via || [] : [];
       if (isVehicle(g)) { const v = mem.find(isVehicle); if (!v) continue;
-        if (v.fixedGun || v.towGun || v.trip) { state.log.push({ t: state.time, msg: `${v.name}: move or stop the gun while towing` }); continue; }
+        if (v.fixedGun || v.towGun || v.trip) { state.log.push({ t: state.time, msg: v.trip ? `${v.name}: stop the current trip first` : `${v.name}: move or stop the gun while towing` }); continue; }
         if (cmd.type === 'squadMove' && v.run) { v.run = null; state.log.push({ t: state.time, msg: `${v.name}: supply run cancelled` }); }
         if (cmd.type === 'squadMove' && orderTank(state, ctx, key, g, v, cmd.x, cmd.y, cmd.facing, via) && g.kind === 'gun' && v.mission && v.path.length) {
           v.mission = null; state.log.push({ t: state.time, msg: `${v.name}: moving, fire mission cancelled` }); } continue; }   // moving the gun ends its fire mission
@@ -1042,7 +1043,7 @@ function boardStep(state, ctx, u) {
   const v = state.units.find(w => w.id === u.board);
   if (!v || !v.alive || u.broken) { u.board = null; return; }
   const d = Math.hypot(v.x - u.x, v.y - u.y);
-  if (d < TRUCK.boardR + (u.path.length ? 0 : 3) && (v.speed || 0) < 0.5 && !(v.path && v.path.length)) { u.mounted = true; u.ride = v.id; u.board = null; u.order = null; u.path = []; u.building = null; u.floor = 0; u.stairsLeft = 0; u.atGun = false; return; }
+  if (!u.floor && d < TRUCK.boardR + (u.path.length ? 0 : 3) && (v.speed || 0) < 0.5 && !(v.path && v.path.length)) { u.mounted = true; u.ride = v.id; u.board = null; u.order = null; u.path = []; u.building = null; u.floor = 0; u.stairsLeft = 0; u.atGun = false; return; }
   if (!u.path.length || state.tick % 40 === u.id % 40) {   // to the tailgate (or as near it as he can walk)
     const [tx, ty] = nearestOpen(ctx.terrain, v.x - Math.cos(v.facing || 0) * 4.5, v.y - Math.sin(v.facing || 0) * 4.5);
     crewGoTo(state, ctx, u, tx, ty); if (!u.path.length) crewGoTo(state, ctx, u, v.x, v.y); }
@@ -1302,7 +1303,7 @@ export function step(state, ctx, dt = TICK) {
     else if (u.broken && u.morale > RALLY_AT) { u.broken = false; u.order = null; u.path = []; state.log.push({ t: state.time, msg: `${u.name} has rallied` }); }
     else if (u.broken && !u.path.length && u.sup > 25) startFlee(state, ctx, u);
     fieldStep(state, ctx, u, dt);
-    if (u.medic && !u.shelter && !u.breach && !u.runner && u.order?.kind !== 'cross') medicStep(state, ctx, u, dt);
+    if (u.medic && !u.pickup && !u.board && !u.shelter && !u.breach && !u.runner && u.order?.kind !== 'cross') medicStep(state, ctx, u, dt);
     if (u.work && engineerStep(state, ctx, u, dt)) continue;   // a combat engineer at the crate or laying wire / mines
     const o = u.order;
     if (o && o.follow != null) { followStep(state, ctx, u, o); if (!u.order) continue; if (o.follow != null && !u.path.length && !(u.building != null && u.floor > 0)) continue; }   // keeping his place; nothing to walk yet
@@ -1997,7 +1998,7 @@ export function dropCrate(state, truck, index, terrain = null, zone = null) {
 
 function truckStep(state, ctx, u, dt) {
   u.sup = 0; u.morale = 100; u.broken = false;
-  if (u.trip && !u.trip.crewGun && (u.trip.zone < state.inv.cur || u.trip.source < state.inv.cur)) cancelTrip(state,u,'Objective lost');
+  if (u.trip?.zone != null && (u.trip.zone < state.inv.cur || u.trip.source < state.inv.cur)) cancelTrip(state,u,'Objective lost');
   const r = u.run;
   // Keep the selected objective for this run. An unloaded truck still heading to HQ
   // when the first objective falls must collect its supplies at that objective.
@@ -2261,7 +2262,7 @@ function sweepJobs(state) {
   for (const u of state.units) if (u.work && !u.alive) u.work = null;
 }
 // Barbed wire: how far along a piece of wire is a point, and is it caught in it?
-const segDist = (px, py, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / L2)) : 0; return [Math.hypot(px - a[0] - dx * t, py - a[1] - dy * t), t]; };
+export const segDist = (px, py, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / L2)) : 0; return [Math.hypot(px - a[0] - dx * t, py - a[1] - dy * t), t]; };
 export function inWire(state, x, y) { for (const w of state.wire || []) { if (Math.abs(x - w.a[0]) > 20 && Math.abs(x - w.b[0]) > 20) continue; if (segDist(x, y, w.a, w.b)[0] < ENG.wire.reach) return true; } return false; }
 // A vehicle on the move: it flattens any wire under it (a gap the width of the vehicle) and sets off the other side's
 // anti-tank mines under its tracks or wheels.
