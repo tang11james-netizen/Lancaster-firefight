@@ -3,6 +3,7 @@ import { DEFENDER_LIMIT, defenderCount, fitsDrop } from './capacity.js';
 import { changeKit, releaseStation, staffPositions, rescueStep } from './garrison.js';
 import { T, findPath } from './terrain.js';
 import { inZone } from './zones.js';
+import { areaCommand, runAreas } from './areas.js';
 import { roleTeam, inNoEntry } from './invasion.js';
 import { ENG, supplyFor, pieceNeed, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, seatsTaken, rearSeats, TRUCK,
   driveTo, driveDestination, dropCrate, unloadTruck, ridersOf, supplyBase, loadText } from './game.js';
@@ -81,8 +82,11 @@ export function planCommand(s, ctx, cmd) {
   if (!valid(s, cmd)) return;
   const z = s.plans[cmd.zone], o = s.invasion.objectives[cmd.zone];
   if (cmd.action === 'kit') return changeKit(s,z,o,cmd);
+  if (cmd.action === 'area' || cmd.action === 'unarea') return areaCommand(s,ctx,z,o,cmd);
   if (cmd.action === 'erase') return erasePlans(s,z,cmd);
   if (cmd.action === 'remove') {
+    const a = z.areas?.find(a => a.id === cmd.id);
+    if (a) return areaCommand(s,ctx,z,o,{ ...cmd, action:'unarea', squad:a.squad });
     const p = z.posts.find(p => p.id === cmd.id);
     if (p) {
       releaseStation(s,p);
@@ -100,7 +104,7 @@ export function planCommand(s, ctx, cmd) {
     if (floor < 0 || floor >= (ctx.map.buildings[building]?.levels || 1)) return say(s,'Choose an available floor');
     if (z.posts.some(p => p.floor === floor && distance(p, cmd) < 0.7)) return say(s,'Post already marked');
     const slot=cmd.slot ?? 'guard';
-    if (!['guard','medic','reserve'].includes(slot) || (slot!=='guard' && building==null)) return;
+    if (!['guard','hmg','sniper','medic','reserve'].includes(slot) || (['medic','reserve'].includes(slot) && building==null)) return;
     if (cmd.building!=null && cmd.building!==building) return;
     z.posts.push({ id: uid(s), x, y, floor, building, slot, face: Number.isFinite(cmd.face) ? cmd.face : null, unit: null });
     return;
@@ -149,7 +153,7 @@ function indoorRooms(t, o) {
 
 function assignPosts(s, ctx, o, z, team, soldiers) {
   const t = ctx.terrain, assigned = staffPositions(s,t,z,team,soldiers,sendToPost);
-  const waiting = soldiers.filter(u => !u.eng && fit(u) && !u.order && !assigned.has(u.id) &&
+  const waiting = soldiers.filter(u => !u.eng && !u.area && fit(u) && !u.order && !assigned.has(u.id) &&
     (u.building == null || z.posts.some(p => p.floor === u.floor && distance(p,u) < 1)));
   if (!waiting.length) return;
   const occupied = new Set([...z.posts,...soldiers.map(u => u.order || u)]
@@ -167,11 +171,13 @@ function assignPosts(s, ctx, o, z, team, soldiers) {
 export function runPlans(s, ctx) {
   const team = roleTeam(s,'defender');
   for (const [index,z] of s.plans.entries()) {
-    if (!z.posts.length && !z.jobs.length) continue;
+    if (!z.posts.length && !z.jobs.length && !z.areas?.length) continue;
     const o = s.invasion.objectives[index];
     if (index < s.inv.cur) {
       if (!z.closed) {
         for (const p of z.posts) releaseStation(s,p);
+        for (const u of s.units) if (u.area?.zone === index) { if (u.order?.area) { u.order = null; u.path = []; } u.area = null; }
+        z.areas = [];
         for (const u of s.units) {
           if (u.order?.post && z.posts.some(p => p.id === u.order.post)) { u.order = null; u.path = []; }
           if (u.work && z.jobs.some(j => j.squad === u.squad)) { u.work = null; u.order = null; u.path = []; }
@@ -180,6 +186,7 @@ export function runPlans(s, ctx) {
       }
       continue;
     }
+    runAreas(s,ctx,index,o,z,sendToPost);
     const soldiers = s.units.filter(u => u.alive && !u.kind && !u.mounted && u.team === team && inside(o,u));
     if (z.posts.length) assignPosts(s,ctx,o,z,team,soldiers);
     for (const job of z.jobs) {

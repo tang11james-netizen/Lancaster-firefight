@@ -4,7 +4,7 @@ import { inZone } from './sim/zones.js';
 import { kits, kitOf, mayEquip } from './sim/garrison.js';
 
 const $=id=>document.getElementById(id);
-const labels={guard:'Guard',reserve:'Reserve',medic:'Medic'};
+const labels={guard:'Guard',hmg:'HMG position',sniper:'Sniper position',reserve:'Reserve',medic:'Medic'};
 const floorName=f=>f ? 'Floor '+f : 'Ground';
 const mark=(b,active)=>{
   b.classList.toggle('active',active);
@@ -40,6 +40,8 @@ export function postEditor({state,map,terrain,R,command,current,zone,hint}) {
       : next==='edit' ? 'Tap a soldier or a post to change equipment. Choose a position type to resume placing.'
       : next==='reserve' ? 'Tap inside the building for each reserve. They fill guard vacancies first on this floor.'
       : next==='medic' ? 'Tap a treatment point near the centre. A medic will bring wounded soldiers here on this floor.'
+      : next==='hmg' ? 'Tap once per heavy machine gun position. Whoever holds it gets an M2 .50 cal and stays put.'
+      : next==='sniper' ? 'Tap once per sniper position. Whoever holds it gets a sniper rifle and stays put.'
       : 'Tap once per guard or drag to set facing. Tap a marker to edit it. Each position saves immediately.');
     update();
   }
@@ -57,6 +59,7 @@ export function postEditor({state,map,terrain,R,command,current,zone,hint}) {
 
   function edit(p,u) {
     if (p?.slot==='medic' || u?.medic) return hint('Medic positions need a medic team. Use × to remove a marker.');
+    if (p?.slot==='hmg' || p?.slot==='sniper') return hint(labels[p.slot]+' · its weapon is fixed. Use × to remove a marker.');
     selected=p ? {post:p.id} : {unit:u.id};
     hint(p ? 'Choose equipment for this post. A replacement will inherit the choice.'
       : 'Choose equipment for this soldier. Their remaining ammunition carries over.');
@@ -80,7 +83,7 @@ export function postEditor({state,map,terrain,R,command,current,zone,hint}) {
       return enter(id);
     }
     if (p) return edit(p,person(p.unit));
-    if (u && matches(u) && mode==='guard') return edit(null,u);
+    if (u && matches(u) && ['guard','hmg','sniper'].includes(mode)) return edit(null,u);
     if (!inZone(o,x,y) || id!==building || terrain.at(x,y)<0)
       return hint(building==null ? 'Choose open ground inside this objective.' : 'Tap inside the highlighted building and objective.');
     const dx=end[0]-x, dy=end[1]-y;
@@ -92,11 +95,11 @@ export function postEditor({state,map,terrain,R,command,current,zone,hint}) {
 
   function update() {
     mark($('postBuilding'),mode==='choose'); mark($('postSoldier'),mode==='edit');
-    mark($('postOutdoor'),building==null && mode==='guard');
-    $('postRoom').hidden=!room();
+    mark($('postOutdoor'),building==null && ['guard','hmg','sniper'].includes(mode));
+    $('postRoom').hidden=!room() && (mode==='choose' || mode==='edit');
     $('floorLabel').hidden=building==null;
     for (const b of document.querySelectorAll('[data-slot]')) {
-      b.hidden=building==null && b.dataset.slot!=='guard';
+      b.hidden=building==null && !['guard','hmg','sniper'].includes(b.dataset.slot);
       mark(b,b.dataset.slot===mode);
     }
     const p=selected?.post && posts().find(p=>p.id===selected.post);

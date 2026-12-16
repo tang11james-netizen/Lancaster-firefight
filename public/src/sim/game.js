@@ -10,6 +10,7 @@ import { DEFENDER_LIMIT, deploymentSize, defenderCount, fitsDrop, enforceCapacit
 import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js';
 import { attacking, openingDeployment, captured, baseAt, roadPin, supplySites, closest } from './attack.js';
 import { inZone as inObjective } from './zones.js';
+import { dropArea } from './areas.js';
 import { idleTruck, runPlans, runRescues, planCommand, dispatch, passengerOrder, tripStep, cancelTrip, behindBags } from './operations.js';
 import { CRAM, SHELL_PRICE, SHELTER, breach, damageBuilding, fieldStep, opening, sendRunner, supplyNearby, takeCover } from './field.js';
 
@@ -32,6 +33,8 @@ export const WEAPONS = {
   // marksman (sniper) team: M2010 .300 Win Mag bolt-action rifles, scoped, very accurate a long way out
   sniper: { name: 'M2010 sniper rifle', interval: 3.5, range: 900, acc: 0.92, dmg: 90, sup: 20, rounds: 60, burst: 1, snd: 'rifle' },
   // the tank's 7.62 mm machine gun, mounted beside the main gun (it points where the turret points)
+  // Heavy machine gun position (Dec 16): an M2 .50 cal on a tripod, long reach and heavy suppression. My numbers.
+  hmg:   { name: 'M2 .50 cal heavy machine gun', interval: 0.6, range: 1000, acc: 0.4, dmg: 60, sup: 26, rounds: 900, burst: 5, snd: 'lmg' },
   coax:  { name: 'M240 coaxial machine gun', interval: 0.45, range: 600, acc: 0.42, dmg: 30, sup: 16, rounds: 6000, burst: 5, snd: 'lmg' },
 };
 // M1A2 Abrams (sizes and turret speed from the RUW mod's vehicle file: hull 7.7 x 3.1 m, turret 360 degrees in 15 s).
@@ -849,6 +852,7 @@ export function applyCommand(state, ctx, cmd) {
       state.log.push({ t: state.time, msg: 'Taking cover until a minute passes without a nearby impact' });
       return;
     }
+    for (const sq of new Set(units.filter(u => u.area).map(u => u.squad))) dropArea(state, sq);   // a direct order ends a squad's defence area
     for (const u of units) {
       if (u.pickup) { const truck = state.units.find(t => t.id === u.pickup); if (truck) cancelTrip(state,truck,'Pickup cancelled'); }
       if (u.shelter) u.shelter.resume = null;

@@ -84,7 +84,7 @@ export function setupInvasion(state, map, rand, terrain, prep = INVASION.prep) {
     return { n: k + 1, pick, of: list.length, name: c.name, compound: c.compound, poly, x: r1(cx), y: r1(cy) }; });
   state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), prep, limit: prep + INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
   if (terrain) for (const zone of objectives) fitZone(zone, terrain, state.invasion.noEntry);
-  state.plans = objectives.map(() => ({ jobs: [], posts: [] }));
+  state.plans = objectives.map(() => ({ jobs: [], posts: [], areas: [] }));
   state.sandbags = []; state.traps=[]; state.shelters = [];
   state.inv = { cur: 0, rate: 0, hold: 0, def: 0, att: 0, taken: [] };
   return state.invasion;

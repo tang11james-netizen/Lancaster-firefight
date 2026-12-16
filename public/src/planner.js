@@ -4,6 +4,7 @@ import { DEFENDER_LIMIT, defenderCount, deploymentSize } from './sim/capacity.js
 import { firstObjectiveSetup, setupGround } from './sim/setup.js';
 import { lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft } from './sim/game.js';
 import { inZone } from './sim/zones.js';
+import { areaSquad, areaLabel } from './sim/areas.js';
 
 const $ = id => document.getElementById(id);
 const store = { traps:'Tank traps', wire:'Barbed wire', mines:'Mines', sandbags:'Sandbags' };
@@ -133,6 +134,17 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     } else {
       summary.push(...posts.update());
       if (z.posts.length) summary.push([(z.reserves || 0) + ' in reserve']);
+      // Squad defence areas: a squad takes a floor, a building or the whole objective and spreads itself over it.
+      const room=posts.view(), squads=s.squads.filter(q=>areaSquad(s,q,team));
+      const where=q=>{ for (const [k,p] of s.plans.entries()) { const a=p.areas?.find(a=>a.squad===q.id); if (a) return ' · Obj '+(k+1)+' '+areaLabel(a); } return ''; };
+      options($('areaSquad'),squads.map(q=>[q.id,q.name+where(q)]),'No rifle squads yet');
+      const pick=!!$('areaSquad').value;
+      $('areaFloor').disabled=!pick || room.building==null; $('areaBuilding').disabled=!pick || room.building==null; $('areaObjective').disabled=!pick;
+      $('areaFloor').textContent=room.building==null ? 'Defend a floor' : 'Defend '+(room.floor ? 'floor '+room.floor : 'ground floor');
+      for (const a of z.areas || []) {
+        const q=s.squads.find(g=>g.id===a.squad);
+        if (q) summary.push([q.name+' · '+areaLabel(a), a.id]);
+      }
     }
     const list = $('planList'), key = JSON.stringify(summary);
     if (list.dataset.key !== key) {
@@ -164,6 +176,14 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     send({ type:'dispatch', zone, truck:+$('truckList').value, cargo:$('tripType').value,
       cal, ammo, source, crate, squad:+$('squadList').value });
   };
+  const assign=scope=>{
+    const room=posts.view(), squad=+$('areaSquad').value;
+    if (!squad || (scope!=='objective' && room.building==null)) return hint('Choose a building first, or use Whole objective.');
+    command({action:'area',squad,scope,building:room.building,floor:room.floor});
+    hint('Squad assigned. Arriving men spread out and face outwards. Any direct order to the squad ends it.');
+  };
+  $('areaFloor').onclick=()=>assign('floor'); $('areaBuilding').onclick=()=>assign('building'); $('areaObjective').onclick=()=>assign('objective');
+  $('areaSquad').onchange=()=>update();
   for (const b of panel.querySelectorAll('[data-recruit]')) b.onclick = () => send({ type:'buy',at:'base',item:b.dataset.recruit });
 
   // Capture drawing gestures before the normal formation controls. Two fingers still pan and zoom.

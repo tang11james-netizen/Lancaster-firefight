@@ -2,8 +2,11 @@
 import { AT, WEAPONS, MEDIC } from './game.js';
 import { inZone } from './zones.js';
 
-export const kits = { rifle:'Rifle', sniper:'Sniper', antiTank:'Anti-tank' };
-export const kitOf = u => u.at ? 'antiTank' : u.weapon==='sniper' ? 'sniper' : u.weapon==='carbine' ? 'rifle' : '';
+export const kits = { rifle:'Rifle', sniper:'Sniper', antiTank:'Anti-tank', hmg:'Heavy machine gun' };
+// Fixed positions (Dec 16): a heavy machine gun or sniper position arms whoever holds it.
+const SLOT_KIT = { hmg:'hmg', sniper:'sniper' };
+const guardLike = slot => slot==='guard' || slot==='hmg' || slot==='sniper';
+export const kitOf = u => u.at ? 'antiTank' : u.weapon==='sniper' ? 'sniper' : u.weapon==='hmg' ? 'hmg' : u.weapon==='carbine' ? 'rifle' : '';
 export const mayEquip = u => u?.alive && !u.kind && !u.vehicle && !u.mounted && !u.medic;
 export const relieved = u => u.hp < 65;
 const dist = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
@@ -17,7 +20,7 @@ function equip(u,kit) {
   // Switching roles preserves the remaining ammunition fraction and specialist stock.
   if (u.at) u.stowedAt=u.at;
   const fraction=u.ammo/(u.maxAmmo || WEAPONS[u.weapon].rounds);
-  u.weapon=kit==='sniper' ? 'sniper' : 'carbine';
+  u.weapon=kit==='sniper' ? 'sniper' : kit==='hmg' ? 'hmg' : 'carbine';
   u.maxAmmo=WEAPONS[u.weapon].rounds;
   u.ammo=Math.floor(fraction*u.maxAmmo);
   u.at=kit==='antiTank' ? (u.stowedAt || {kind:'cg',n:AT.cg.rounds}) : null;
@@ -29,7 +32,7 @@ export function changeKit(s,z,o,cmd) {
   if (!Object.keys(kits).includes(cmd.kit)) return;
   if (cmd.post!=null) {
     const p=z.posts.find(p=>p.id===cmd.post);
-    if (!p || p.slot==='medic') return;
+    if (!p || p.slot==='medic' || SLOT_KIT[p.slot]) return;
     p.kit=cmd.kit;
     const u=byId(s,p.unit);
     if (u?.team===cmd.team) equip(u,p.kit);
@@ -68,10 +71,10 @@ export function staffPositions(s,t,z,team,soldiers,walk) {
         (!u.rescue && (u.order ? u.order.post!==p.id : !here))) releaseStation(s,p);
     else assigned.set(u.id,p);
   }
-  const pool=soldiers.filter(u=>available(u) && !u.eng && !relieved(u) &&
+  const pool=soldiers.filter(u=>available(u) && !u.eng && !u.area && !relieved(u) &&
     (!u.order || u.order.reserve || u.order.treat || assigned.has(u.id)));
   for (const role of ['guard','medic','reserve']) for (const p of z.posts) {
-    if (p.unit || (p.slot||'guard')!==role) continue;
+    if (p.unit || (guardLike(p.slot||'guard') ? 'guard' : p.slot)!==role) continue;
     const rank=u=>{
       const old=assigned.get(u.id);
       if (old && sameRoom(old,p)) return 0;
@@ -88,7 +91,7 @@ export function staffPositions(s,t,z,team,soldiers,walk) {
     if (old) old.unit=null;
     p.unit=u.id; assigned.set(u.id,p);
     if (u.medic) { u.station=p.id; u.treat=null; }
-    else if (p.kit) equip(u,p.kit);
+    else if (SLOT_KIT[p.slot] || p.kit) equip(u,SLOT_KIT[p.slot] || p.kit);
   }
   z.reserves=pool.filter(u=>!u.medic && (!assigned.has(u.id) || assigned.get(u.id).slot==='reserve')).length;
   for (const p of z.posts) {

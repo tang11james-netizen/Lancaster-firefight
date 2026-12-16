@@ -896,9 +896,9 @@ export function makeRenderer(canvas, map, assets = {}) {
       for (const [n,p] of z.posts.entries()) {
         const room=plan?.room;
         if (room?.building!=null && (room.building!==p.building || room.floor!==p.floor)) continue;
-        const prefix=p.slot==='medic' ? '+' : p.slot==='reserve' ? 'R' : 'G';
+        const prefix=p.slot==='medic' ? '+' : p.slot==='reserve' ? 'R' : p.slot==='hmg' ? 'HMG' : p.slot==='sniper' ? 'SN' : 'G';
         ctx.fillStyle = room?.selected?.post===p.id ? '#ad5e00' : p.slot==='medic' ? '#aa3232' :
-          p.slot==='reserve' ? '#694784' : p.unit ? '#27643e' : '#244e74';
+          p.slot==='reserve' ? '#694784' : p.slot==='hmg' ? '#7a4b12' : p.slot==='sniper' ? '#3d5a1e' : p.unit ? '#27643e' : '#244e74';
         ctx.beginPath(); ctx.arc(p.x,p.y,4*k,0,7); ctx.fill();
         if (Number.isFinite(p.face)) {
           ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 2*k;
@@ -907,6 +907,13 @@ export function makeRenderer(canvas, map, assets = {}) {
         const overlap=z.posts.slice(0,n).filter(q=>Math.hypot(q.x-p.x,q.y-p.y)<15*k &&
           (room?.building==null || q.floor===p.floor)).length;
         label(p.x,p.y-(19+19*overlap)*k,prefix+(n+1)+(room?.building!=null?'':p.floor?' F'+p.floor:' G'),ctx.fillStyle);
+      }
+      // Squad defence areas: each man's spot, a small ring with a tick the way he will face.
+      for (const a of z.areas || []) for (const p of a.spots || []) {
+        const room=plan?.room;
+        if (room?.building!=null && (room.building!==p.building || room.floor!==p.floor)) continue;
+        ctx.strokeStyle='#1d6b4a'; ctx.lineWidth=2*k; ctx.beginPath(); ctx.arc(p.x,p.y,3*k,0,7); ctx.stroke();
+        if (Number.isFinite(p.face)) { ctx.beginPath(); ctx.moveTo(p.x+Math.cos(p.face)*3*k,p.y+Math.sin(p.face)*3*k); ctx.lineTo(p.x+Math.cos(p.face)*9*k,p.y+Math.sin(p.face)*9*k); ctx.stroke(); }
       }
     }
     if (plan) {

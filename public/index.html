@@ -139,8 +139,12 @@
     <div id="postRoom" hidden>
       <label id="floorLabel">Floor<select aria-label="Post floor" id="postFloor"></select></label>
       <div class="postTools">
-        <button data-slot="guard">Guard</button><button data-slot="reserve">Reserve</button><button data-slot="medic">Medic</button>
+        <button data-slot="guard">Guard</button><button data-slot="hmg">HMG</button><button data-slot="sniper">Sniper</button><button data-slot="reserve">Reserve</button><button data-slot="medic">Medic</button>
       </div>
+    </div>
+    <div id="areaTools">
+      <label>Squad<select aria-label="Squad to defend an area" id="areaSquad"></select></label>
+      <div class="postTools"><button id="areaFloor" title="The squad spreads over this floor">Defend this floor</button><button id="areaBuilding" title="The squad shares out the floors of this building">Whole building</button><button id="areaObjective" title="The squad spreads over the objective as best it can">Whole objective</button></div>
     </div>
     <div id="postEdit" hidden>
       <strong id="postPerson"></strong>
