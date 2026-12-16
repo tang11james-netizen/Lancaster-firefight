@@ -174,7 +174,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
   background:white; cursor:pointer; padding:5px 8px; margin:2px;
 }
 #planner nav button { flex:1; font-weight:600; margin:0; }
-#planner button.active, #planner #dispatch:not(:disabled), #planner #postSave { background:#234f59; border-color:#234f59; color:white; }
+#planner button.active, #planner #dispatch:not(:disabled) { background:#234f59; border-color:#234f59; color:white; }
 #planner button:disabled { color:#78786e; background:#edece3; cursor:default; }
 #planner select { width:100%; margin:3px 0 7px; }
 #planHint { margin:12px 0; font-size:13px; }
@@ -239,3 +239,13 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #passengerCtl button:enabled { background:#234f59; color:white; }
 #passengerHint:not(:empty) { display:block; margin-top:4px; }
 #planner button[data-tool=erase].active { background:#9a3434; border-color:#9a3434; }
+
+#plan-posts .postTools { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0; }
+#planner .postTools button { flex:1 1 auto; padding:6px; margin:0; min-height:39px; }
+#postRoom, #postEdit { padding-top:9px; margin-top:10px; border-top:1px solid #dad8cd; }
+#postRoom #floorLabel { font-weight:600; }
+#postRoom #postFloor { font-weight:400; margin-left:0; }
+#planner [data-slot=medic].active { background:#a83735; }
+#planner [data-slot=reserve].active { background:#67478a; }
+#planner #planList .postLink { text-align:left; flex:1; font-size:13px; padding:4px; border:none; background:transparent; }
+#planner #planList .postLink:hover { background:#e2ede7; }

@@ -6,7 +6,7 @@ import { sharedWalls, opening, structureLimits, CRAM, SHELL_PRICE } from './sim/
 import { groupOwner, crewPrice, crewOf, crewWork, fundsLeft, freeDrop, supplyName } from './sim/game.js';
 import { gridRef } from './grid.js';
 import { LANCASTER_BBOX, fetchOverpass, osmToGameMap, summariseMap } from './sim/osm.js';
-import { buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
+import { syncTraps, buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
 import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, driveDestination, nearestVehicleSpot, SMOKE, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionArea, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, rearSeats, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
 import { LocalServer } from './net/local.js';
 import { Link, HostServer, RemoteServer, OTHER, ROLE } from './net/online.js';
@@ -701,6 +701,7 @@ async function start() {
   refill.add(new Option('Infantry supplies', '/infantry'));
   refill.add(new Option('C-RAM ammunition', '/cram'));
   $('runnerBtn').onclick = () => send({ type: 'runner', groups: selKeys() });
+  refill.add(new Option('Tank traps', '/traps'));
   refill.add(new Option('Sandbag walls', '/sandbags'));
   refill.add(new Option('Barbed wire', '/wire'));
   refill.add(new Option('Mines', '/mines'));
@@ -840,7 +841,7 @@ async function start() {
     { const eg = selEngineers(); $('engCtl').hidden = !eg.length;
       if (eg.length) { const wc = eg.map(([, g]) => engCrate(st, g, 'wire')).find(Boolean), mc = eg.map(([, g]) => engCrate(st, g, 'mines')).find(Boolean), job = eg.map(([, g]) => g.job).find(Boolean);
         $('wireBtn').hidden = !wc; $('minesBtn').hidden = !mc;
-        const jt = job ? (job.what === 'sandbags' ? 'Building sandbag walls' : job.what === 'wire' ? `laying barbed wire: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} lengths done` : `laying mines: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} in`) : '';
+        const jt = job ? (job.what === 'traps' ? 'Building tank traps' : job.what === 'sandbags' ? 'Building sandbag walls' : job.what === 'wire' ? `laying barbed wire: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} lengths done` : `laying mines: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} in`) : '';
         $('engState').textContent = [jt, wc || mc ? [wc && `wire crate ${Math.round(wc.n)} m`, mc && `mine crate ${mc.n}`].filter(Boolean).join(', ') : `no wire or mine crate within ${ENG.range} m (a truck can bring some: Resupply, Combat engineering)`].filter(Boolean).join(' · '); } }
     document.querySelectorAll('#artyCtl button[data-ammo]').forEach(b => b.classList.toggle('on', b.dataset.ammo === artyAmmo));
     { const gu = selGun(); $('artyCtl').hidden = !gu;
@@ -901,6 +902,7 @@ async function start() {
   function frame(now) {
     const dt = (now - last) / 1000; last = now;
     const st = server.update(dt);
+    syncTraps(terrain,st.traps);
     const pan = 300 / R.cam.zoom * dt;
     if (keys.has('w') || keys.has('arrowup')) R.cam.y -= pan; if (keys.has('s') || keys.has('arrowdown')) R.cam.y += pan;
     if (keys.has('a') || keys.has('arrowleft')) R.cam.x -= pan; if (keys.has('d') || keys.has('arrowright')) R.cam.x += pan;

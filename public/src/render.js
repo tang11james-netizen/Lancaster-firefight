@@ -390,8 +390,15 @@ export function makeRenderer(canvas, map, assets = {}) {
     for (const i of occupied) { const q = P.buildings[i]; if (!q) continue; ctx.fillStyle = 'rgba(240,230,205,.8)'; ctx.fill(q.p); ctx.strokeStyle = '#2a5cb8'; ctx.lineWidth = 1.6 / cam.zoom * 2; ctx.stroke(q.p); }
     if (view.house != null && P.buildings[view.house]) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.min(0.4, 2.4 / cam.zoom); ctx.stroke(P.buildings[view.house].p); }
     // Windows (and doors) only on the house you tapped and the buildings your own troops are in.
+    const room=view.planning?.room;
+    if (room?.building!=null && P.buildings[room.building]) {
+      const shape=P.buildings[room.building].p;
+      ctx.fillStyle='#f8edcedd'; ctx.fill(shape); ctx.lineWidth=3/cam.zoom;
+      ctx.strokeStyle='#145963'; ctx.stroke(shape);
+    }
     const showWin = new Set(state.units.filter(u => u.team === team && u.alive && u.building != null).map(u => u.building));
     if (view.house != null) showWin.add(view.house);
+    if (room?.building!=null) showWin.add(room.building);
     if (cam.zoom > 0.9 && showWin.size) { ctx.lineCap = 'butt';
       for (const i of showWin) { const q = P.buildings[i]; if (!q) continue;
         if (q.win) { ctx.strokeStyle = COLOURS.window; ctx.lineWidth = 0.6; ctx.stroke(q.win); }
@@ -454,7 +461,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (f.c) { ctx.lineWidth = 1.2 * k; ctx.beginPath(); ctx.moveTo(f.c[0], f.c[1]); ctx.lineTo(f.x, f.y); ctx.stroke(); }
       ctx.setLineDash([]);
       ctx.fillStyle = `rgba(${col},1)`; ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(f.mode === 'passengers' ? 'DROP OFF' : f.mode === 'supply' ? (f.bad ? (['infantry', 'cram', 'wire', 'mines', 'sandbags'].includes(f.ammo) ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ sandbags: 'SANDBAGS', infantry: 'INFANTRY', cram: 'C-RAM', smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
+      ctx.fillText(f.mode === 'passengers' ? 'DROP OFF' : f.mode === 'supply' ? (f.bad ? (['infantry', 'cram', 'wire', 'mines', 'sandbags', 'traps'].includes(f.ammo) ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ traps: 'TANK TRAPS', sandbags: 'SANDBAGS', infantry: 'INFANTRY', cram: 'C-RAM', smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
       if (f.mode === 'fire' && !f.bad) { ctx.font = `bold ${10 * k}px system-ui`; ctx.fillText(!f.spotter ? 'NO SPOTTER' : f.corrected ? `OBSERVED: ${f.spotter}` : 'WATCHED · awaiting first impact', f.x, f.y - 14 * k);
         if (f.danger) ctx.fillText('DANGER CLOSE: own troops near', f.x, f.y + 14 * k); } }
     // The tank's route: a line of dots (drag one to bend the route), bigger dots for the player's own route points; red if impossible.
@@ -496,7 +503,8 @@ export function makeRenderer(canvas, map, assets = {}) {
     const r = Math.max(0.9, 6 / cam.zoom);
     // Under cover: a unit on the ground under a bridge deck, or under trees, is drawn first and the deck or the
     // canopy is drawn again over it (see-through), so it is plain to see that it is underneath; then everyone else.
-    const shown = state.units.filter(u => !u.mounted && (u.team === team || visible.has(u.id) || (seenDead && seenDead.has(u.id))));
+    const shown = state.units.filter(u => !u.mounted &&
+      !(room?.building!=null && u.building===room.building && u.floor!==room.floor) && (u.team === team || visible.has(u.id) || (seenDead && seenDead.has(u.id))));
     const poses = new Map(), gestures = [];
     if (cam.zoom >= 3) for (const gun of shown) {
       if (gun.wpn !== 'l118' || !gun.alive || gun.deploy !== 'ready') continue;
@@ -562,7 +570,18 @@ export function makeRenderer(canvas, map, assets = {}) {
     for (const drawGesture of gestures) drawGesture();
     function drawUnit(u) {
       u = poses.get(u.id) || u;
-      const sel = selected.has(u.id);
+      const sel = selected.has(u.id) || room?.selected?.unit===u.id;
+      if (u.rescue) {
+        const patient=state.units.find(v=>v.id===u.rescue.patient);
+        if (patient && u.rescue.phase==='drag') {
+          ctx.beginPath(); ctx.moveTo(u.x,u.y); ctx.lineTo(patient.x,patient.y);
+          ctx.strokeStyle='#bf3729'; ctx.lineWidth=4/cam.zoom; ctx.stroke();
+        }
+        if (cam.zoom>2) {
+          ctx.font='bold '+(12/cam.zoom)+'px system-ui'; ctx.textAlign='center';
+          ctx.fillStyle='#81271b'; ctx.fillText(({drag:'Dragging',treat:'Treating',collect:'Collecting'})[u.rescue.phase],u.x,u.y-2.8*r);
+        }
+      }
       if (u.kind === 'tank') { drawTank(u, sel); return; }
       if (u.kind === 'gun') { drawGun(u, sel); return; }
       if (u.kind === 'truck') { drawTruck(u, sel, state.units.filter(p => p.alive && p.ride === u.id).length); return; }
@@ -574,6 +593,11 @@ export function makeRenderer(canvas, map, assets = {}) {
       else { ctx.strokeStyle = '#111'; ctx.lineWidth = r * 0.3; ctx.beginPath(); ctx.moveTo(u.x - r * 0.6, u.y - r * 0.6); ctx.lineTo(u.x + r * 0.6, u.y + r * 0.6); ctx.moveTo(u.x + r * 0.6, u.y - r * 0.6); ctx.lineTo(u.x - r * 0.6, u.y + r * 0.6); ctx.stroke(); }
       if (u.building == null && u.alive && (u.fireteam || u.tag) && r * cam.zoom >= 5) { ctx.fillStyle = '#fff'; ctx.font = `bold ${r * 1.05}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(u.fireteam || u.tag, u.x, u.y + r * 0.06); }
       if (u.building != null && u.alive) { ctx.fillStyle = '#fff'; ctx.font = `bold ${r * 1.2}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(u.stairsLeft > 0 ? '↕' : String(u.floor), u.x, u.y + r * 0.08); }
+      if (u.alive && u.medic && u.building!=null) {
+        ctx.fillStyle='#fbf7ec'; ctx.fillRect(u.x-0.7*r,u.y-0.7*r,1.4*r,1.4*r);
+        ctx.fillStyle='#b83535'; ctx.fillRect(u.x-0.55*r,u.y-0.16*r,1.1*r,0.32*r);
+        ctx.fillRect(u.x-0.16*r,u.y-0.55*r,0.32*r,1.1*r);
+      }
       if (u.alive && (u.hp < 100 || u.sup > 10)) { // health (green) and suppression (orange) bars
         const bw = 2.4 * r, by = u.y - r * 1.9;
         ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, r * 0.35); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, r * 0.35);
@@ -766,7 +790,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (cam.zoom < 0.8) { ctx.fillStyle = c.ammo === 'smoke' ? '#7b8577' : c.ammo === 'wire' ? '#4a4d50' : '#56602f'; ctx.fillRect(c.x - 2.5, c.y - 2.5, 5, 5); continue; }
       crateShape(c.x, c.y, c.ammo, c.a);
       if (cam.zoom > 2.5) { const k = 1 / cam.zoom; ctx.font = `bold ${11 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
-        const t = c.ammo === 'sandbags' ? Math.round(c.n)+' m sandbags' : c.ammo === 'infantry' ? 'Infantry · 100 m' : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
+        const t = c.ammo === 'traps' ? Math.round(c.n)+' m traps' : c.ammo === 'sandbags' ? Math.round(c.n)+' m sandbags' : c.ammo === 'infantry' ? 'Infantry · 100 m' : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
   }
   // Barbed wire: a concertina, drawn as a dark line with loops along it (the part still being laid grows as the man walks).
   function drawWire(list) {
@@ -788,6 +812,21 @@ export function makeRenderer(canvas, map, assets = {}) {
   function drawPlans(state,plan,team) {
     const k = 1/cam.zoom;
     ctx.save();
+    for (const {a,b,to} of state.traps || []) {
+      const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+      if (len<0.1) continue;
+      ctx.save(); ctx.translate(...a); ctx.rotate(Math.atan2(dy,dx));
+      ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(len,0);
+      ctx.lineWidth=Math.max(4*k,1.35); ctx.strokeStyle=to?'#b79255':'#353938'; ctx.stroke();
+      const n=Math.ceil(len/3.2), r=Math.max(3.5*k,1.1);
+      for (let j=0;j<n;j++) {
+        const x=(j+0.5)*len/n;
+        ctx.beginPath(); ctx.moveTo(x-r,-r); ctx.lineTo(x+r,r); ctx.moveTo(x-r,r); ctx.lineTo(x+r,-r);
+        ctx.lineWidth=Math.max(3*k,0.65); ctx.strokeStyle='#232b2b'; ctx.stroke();
+        ctx.lineWidth=Math.max(1*k,0.25); ctx.strokeStyle='#d3d8c9'; ctx.stroke();
+      }
+      ctx.restore();
+    }
     for (const {a,b} of state.sandbags || []) {
       ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b);
       ctx.strokeStyle = '#493a25'; ctx.lineWidth = Math.max(4*k,1.25); ctx.stroke();
@@ -817,14 +856,19 @@ export function makeRenderer(canvas, map, assets = {}) {
       }
       if (plan?.zone !== i && cam.zoom < 2) continue;
       for (const [n,p] of z.posts.entries()) {
-        ctx.fillStyle = p.unit ? '#27643e' : '#244e74';
+        const room=plan?.room;
+        if (room?.building!=null && (room.building!==p.building || room.floor!==p.floor)) continue;
+        const prefix=p.slot==='medic' ? '+' : p.slot==='reserve' ? 'R' : 'G';
+        ctx.fillStyle = room?.selected?.post===p.id ? '#ad5e00' : p.slot==='medic' ? '#aa3232' :
+          p.slot==='reserve' ? '#694784' : p.unit ? '#27643e' : '#244e74';
         ctx.beginPath(); ctx.arc(p.x,p.y,4*k,0,7); ctx.fill();
         if (Number.isFinite(p.face)) {
           ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 2*k;
           ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x+Math.cos(p.face)*18*k,p.y+Math.sin(p.face)*18*k); ctx.stroke();
         }
-        label(p.x,p.y-(15+19*z.posts.slice(0,n).filter(q => Math.hypot(q.x-p.x,q.y-p.y)<10*k).length)*k,
-          'P'+(n+1)+(p.floor ? ' F'+p.floor : ' G'),ctx.fillStyle);
+        const overlap=z.posts.slice(0,n).filter(q=>Math.hypot(q.x-p.x,q.y-p.y)<15*k &&
+          (room?.building==null || q.floor===p.floor)).length;
+        label(p.x,p.y-(19+19*overlap)*k,prefix+(n+1)+(room?.building!=null?'':p.floor?' F'+p.floor:' G'),ctx.fillStyle);
       }
     }
     if (plan) {
@@ -846,7 +890,7 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.beginPath(); ctx.arc(x,y,plan.radius,0,Math.PI*2);
         ctx.lineWidth=2*k; ctx.strokeStyle='#a22929'; ctx.stroke();
       } else if (plan.line) stroke(plan.line,'#226499');
-      if (plan.draft) label(plan.draft.x,plan.draft.y,'+','#206a70');
+
     }
     ctx.restore();
   }
