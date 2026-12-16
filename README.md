@@ -60,8 +60,8 @@ south). For each, Yusuf marked several candidate sites on the map; when the game
 
 | Objective | Candidate sites (from OpenStreetMap) |
 |---|---|
-| 1 | Beaumont Gate Farm, Hammerton Hall Farm, Lancaster Business Park, Sainsbury's Morecambe, Beaumont College, Skerton Allotments, Watery Lane estate, Lancaster and Morecambe College, Standfast and Barracks |
-| 2 | St Luke's Skerton, Alexandra Barracks, Asda superstore, HMP Lancaster Farms, Our Lady's Catholic College, Lancaster High School, Lancaster Retail Park, Far Moor hospital |
+| 1 | Beaumont Gate Farm, Hammerton Hall Farm, Lancaster Business Park, Beaumont College, Skerton Allotments, Watery Lane estate, Lancaster and Morecambe College, Standfast and Barracks |
+| 2 | St Luke's Skerton, Alexandra Barracks, Asda superstore, HMP Lancaster Farms, Our Lady's Catholic College, Lancaster High School, Far Moor hospital |
 | 3 | Sainsbury's Cable Street, Lancaster Castle, Lancaster Moor, Lune Business Park, Williamson Park |
 | 4 | Royal Lancaster Infirmary, University of Cumbria, Aldcliffe |
 | 5 | Jamea Al Kauthar, Moorside Primary School, Summerhouse Farm |
@@ -75,7 +75,16 @@ the counts, progress and time left at the current pace. Tap **Objectives** to fo
 Captured sites stay taken. Attackers win by taking all five in order. Defenders win if the **120-minute** game
 clock expires first. The dashed line near Morecambe marks the area defenders cannot enter.
 
-**Invasion funds** start at £80M for the defender and £100M for the attacker. Defenders earn £2M per minute
+**Preparation time (Dec 16).** Every Invasion opens with **6 minutes of preparation** (`INVASION.prep`). The defenders can
+do anything. The attackers can buy their force, deploy on protected roads and give orders, but nothing of theirs moves or
+fires until it ends. The clock shows "Prep" while it runs. The 120-minute game clock starts when it ends.
+
+**Map edges (Dec 16).** The map was trimmed by 1 km on the west, 0.5 km on the east and 0.5 km on the north (`CROP` in
+osm.js). Sainsbury's Morecambe (objective 1) and Lancaster Retail Park (objective 2) fell outside and were dropped. The
+attackers' base moved inland to Low Lane, Torrisholme, about 1 km from the Morecambe Bay shore, and the no-entry line dips
+south round it.
+
+**Invasion funds** start at £80M for the defender and £100M for the attacker. Defenders earn £0.5M per minute
 while at least one soldier is inside the active objective. Attackers earn £20M per capture. A side with nobody
 left on the map and too little money for the cheapest item loses. Each side can have eight of each item in play.
 
@@ -125,7 +134,27 @@ Tap any unclaimed objective in the list to plan ahead, even while paused.
   what will be removed when you release. Sections already under construction and completed defences stay.
   Tap **Eraser** again to pan. Use **×** in the list to discard an entire waiting blueprint.
   If supplies run out, unfinished sections wait for the next delivery. Sandbags give nearby soldiers cover across the wall while allowing them to fire.
-- **Posts** opens the building planner. Tap a building, choose a floor and tap once per position.
+- **Shelter** (Dec 16): tap once per **indirect fire shelter**, a sandbagged dugout. It uses 30 m from a sandbag crate,
+  takes an engineer 60 s and holds 10 soldiers. When a shell or mortar bomb lands within 50 m, the squad runs to the
+  nearest shelter of its side with room (within 200 m) instead of the nearest cover, and waits there. Inside, only a
+  direct hit hurts. Built shelters are drawn as a ring of sandbags round a dark roof.
+- **Blueprints are blue** and look like what they will become: coils of wire, a sandbag wall, mines, tank traps and
+  shelters. Red means the eraser is over them, or the spot can't be reached.
+- **Building from the objective's own supplies** (Dec 16): once a matching crate is inside the objective, engineers
+  build straight from it wherever they are in the objective. Nobody walks back and forth to the crate. The crate still
+  runs down. Outside objectives the old way stays: engineers fetch each coil from a crate within 30 m.
+- **Wire and sandbags:** a crate holds **600 m of barbed wire** (was 300) and **270 m of sandbags** (was 90). Your own
+  soldiers never cross your own finished wire: they walk round it, and anyone already heading that way stops and finds
+  another way. Enemy soldiers still struggle through it at an eighth of their speed. Anyone crossing sandbags goes at
+  0.3 times their speed. Engineers at work are exempt (they lay it).
+- **Posts** opens the building planner.
+  - **Squad areas** (Dec 16): pick a rifle squad and tap **Whole objective**, or tap a building and choose **Whole
+    building** or **Defend this floor**. The squad spreads itself out: along the outside walls (where the windows are),
+    facing out, floors shared out in turn for a building, the biggest buildings first for the whole objective (round
+    the outline on open ground). Each man's spot shows as a small green ring with a tick. Men return to their spot
+    after taking cover. Any direct order to the squad ends its area. A squad holds one area at a time.
+  - **HMG** and **Sniper** are fixed positions like **Guard**: whoever holds one gets an M2 .50 cal heavy machine gun
+    (1,000 m, heavy suppression) or a sniper rifle. Guards, HMG and sniper positions do not move, even under shellfire. Tap a building, choose a floor and tap once per position.
   Every tap saves immediately. Drag to set facing. Change floors to see just that floor's positions,
   or tap **Choose building** to return to the objective overview. Use **Outdoors** for open ground.
   - **Guard** marks a position. **Reserve** marks where a spare soldier should wait. When a guard dies
@@ -160,7 +189,7 @@ Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 | Artillery | M252 81 mm medium mortar, carried by its section | £5M | 9 |
 | Artillery | M224 60 mm light mortar, carried by its section | £3M | 9 |
 | Air defence | C-RAM | £8M | 2 |
-| Logistics | M1083 supply truck (driver and cab soldier) | £2M | 2 |
+| Logistics | M1083 supply truck (driver and cab soldier) | £1M | 2 |
 | Medical | Medic team (3 medics) | £1.5M | 3 |
 | Armour | M1A2 Abrams tank | £20M | 4 |
 
@@ -263,7 +292,7 @@ number inside a building).
   of its crew to give orders. Shift-select additional sections to include them in the same mission.
   - **Transport** is included with each L118, heavy mortar and C-RAM. Its assigned truck moves the unit,
     crew and supplies. It waits between orders and can collect supplies for its own team. General trucks can
-    still resupply these units. Select the unit to replace a lost truck for £2M or a lost crew for 25% of
+    still resupply these units. Select the unit to replace a lost truck for £1M or a lost crew for 25% of
     the unit price. Replacement crews leave the army base by assigned truck if available, otherwise on foot.
     An uncrewed unit changes sides after five seconds with uncontested enemy infantry nearby.
   - **L118 missions** show a dashed outline around the target circle. The game widens this area with each
