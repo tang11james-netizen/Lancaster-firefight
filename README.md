@@ -72,7 +72,7 @@ takes 20 game seconds to capture, at 3 to 1 it takes 10, and at 5 to 1 or higher
 attacker takes 10 seconds. Ties pause progress and a defending majority rolls it back. The objective card shows
 the counts, progress and time left at the current pace. Tap **Objectives** to fold the list away.
 
-Captured sites stay taken. Attackers win by taking all five in order. Defenders win if the **35-minute** game
+Captured sites stay taken. Attackers win by taking all five in order. Defenders win if the **120-minute** game
 clock expires first. The dashed line near Morecambe marks the area defenders cannot enter.
 
 **Invasion funds** start at £80M for the defender and £100M for the attacker. Defenders earn £2M per minute
@@ -113,6 +113,9 @@ trucks. The **Supply warehouse** is a separate collection point nearby.
 Tap any unclaimed objective in the list to plan ahead, even while paused.
 
 - **Defences** lets you draw wire and sandbag walls. Tap to mark a single mine or drag to mark several.
+  Choose **Eraser** to tap one dashed section or planned mine, or drag across several. Red marks show
+  what will be removed when you release. Sections already under construction and completed defences stay.
+  Tap **Eraser** again to pan. Use **×** in the list to discard an entire waiting blueprint.
   Unbuilt plans wait for an engineer squad and the matching crate inside this zone. If supplies run out, unfinished
   sections wait for the next delivery. Sandbags give nearby soldiers cover across the wall while allowing them to fire.
 - **Posts** lets you tap a point or drag to choose its facing. Pick the floor and press **Save post**.
@@ -121,6 +124,12 @@ Tap any unclaimed objective in the list to plan ahead, even while paused.
 - **Logistics** sends an idle general truck to collect a squad at the army base, a crate at the warehouse,
   or a remaining crate at another friendly objective. Pick the destination objective first, choose a pickup and
   truck, then press **Send truck**. The driver unloads and waits at the destination.
+
+For a pickup anywhere on the map, select one idle defender logistics truck. Under **Soldier transport**,
+choose a squad or team and press **Pick up soldiers**. The group waits while the truck drives to it.
+Press **Drop off soldiers** and tap a destination, either on the way to the pickup or once everyone
+has boarded. Without a destination, the truck waits with its passengers aboard. It unloads everyone
+at the chosen stop and keeps its crates. Each crate leaves six fewer seats out of 18.
 
 Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 

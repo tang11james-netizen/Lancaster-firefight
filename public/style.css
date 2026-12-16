@@ -232,3 +232,10 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 @media (pointer:coarse) {
   #panel #missionBar button, #panel #artyCtl button { min-height:39px; }
 }
+
+#passengerCtl { border-block:1px solid #cbc6b2; padding:6px 0; margin:6px 0; }
+#passengerCtl select { width:100%; font:inherit; padding:5px; margin:4px 0; }
+#passengerCtl button, #passengerCtl select { min-height:38px; border:1px solid #939485; border-radius:5px; }
+#passengerCtl button:enabled { background:#234f59; color:white; }
+#passengerHint:not(:empty) { display:block; margin-top:4px; }
+#planner button[data-tool=erase].active { background:#9a3434; border-color:#9a3434; }

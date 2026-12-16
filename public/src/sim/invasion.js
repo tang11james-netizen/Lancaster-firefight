@@ -14,7 +14,7 @@ import { makeProjection } from './osm.js';
 // Money (Yusuf, Dec 15: yes to Squad-style money as tickets, defender income, attacker bonus): income = £M a minute the
 // defenders earn while at least one of them is inside the objective being fought for; bonus = £M the attackers get for each
 // objective they take. Both are added to the side's purse (state.musters, see game.js). Numbers are my picks.
-export const INVASION = { minutes: 35, hold: 10, income: 2, bonus: 20 };   // game length, seconds at base capture speed
+export const INVASION = { minutes: 120, hold: 10, income: 2, bonus: 20 };   // game length, seconds at base capture speed
 
 export const CANDIDATES = [
   [   // objective 1

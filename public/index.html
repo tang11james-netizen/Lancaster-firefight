@@ -49,6 +49,13 @@
     <button id="fireBtn">Fire mission (R)</button> Shells: <button data-ammo="he" class="on">HE £1,000</button><button data-ammo="smoke">Smoke £1,500</button> Rounds: <button data-rounds="3">3</button><button data-rounds="6" class="on">6</button><button data-rounds="12">12</button>
     <button id="ceaseBtn" hidden>Cease fire</button> <small id="artyState"></small>
   </div>
+  <div id="passengerCtl" hidden>
+    <strong>Soldier transport</strong>
+    <select id="passengerGroup" aria-label="Squad or team to collect"></select>
+    <button id="pickUpSoldiers">Pick up soldiers</button>
+    <button id="dropSoldiers">Drop off soldiers</button>
+    <small id="passengerHint"></small>
+  </div>
   <div id="supplyCtl" hidden>Truck:
     <button id="dropCrate">Drop crate</button>
     <button id="resupplyBtn" title="Fill free spaces at the base and return here">Resupply</button>
@@ -77,7 +84,7 @@
   <b>Controls</b><br>
   <b>Squads</b> · Nearby impacts interrupt the whole squad for 60 seconds after the last shell. Stop cancels the return order. In a building with a shared wall, select the squad and use <i>Break wall</i> to enter next door on the same floor.<br>
   <b>Resupply</b> · Infantry crates refill soldiers within 100 m once each. For a distant crate, select the squad and choose <i>Send runner</i>. Both sides can use dropped ammunition. C-RAM uses its own crates and comes with its own truck.<br>
-  <b>Invasion</b> · Attackers need more troops on foot than defenders in the active zone. A larger lead captures it faster. Ties pause progress and a defending majority reverses it. Attackers can tap <i>Deploy here</i> on protected roads before play starts. Tap a captured objective to place one army base within 100 m and send trucks to its supply marker. Before play starts, defenders can tap Objective 1 to deploy units or draw paid defences. After play starts, buy units at the army base. Collect extra ammunition at the supply warehouse. Tap objectives to plan defences or request deliveries. Click any bridge to see what it is and what can cross it (the cycle bridges and the Lune Aqueduct take infantry only). Each rifle squad is Alpha team (squad leader, team leader, automatic rifleman with the M249, grenadier with the M320, marksman) and Bravo team (team leader, automatic rifleman, grenadier, rifleman). Left-click a soldier to select the squad; click him again for just his fire team (Tab or the panel buttons switch). Shift adds.<br>
+  <b>Invasion</b> · Attackers have 120 minutes to capture all five objectives. Attackers need more troops on foot than defenders in the active zone. A larger lead captures it faster. Ties pause progress and a defending majority reverses it. Attackers can tap <i>Deploy here</i> on protected roads before play starts. Tap a captured objective to place one army base within 100 m and send trucks to its supply marker. Before play starts, defenders can tap Objective 1 to deploy units or draw paid defences. After play starts, buy units at the army base. Collect extra ammunition at the supply warehouse. Tap objectives to plan defences or request deliveries. Select Eraser to remove unbuilt sections. With a defender logistics truck selected, choose a squad and tap Pick up soldiers. Tap Drop off soldiers and choose a destination on the map. Click any bridge to see what it is and what can cross it (the cycle bridges and the Lune Aqueduct take infantry only). Each rifle squad is Alpha team (squad leader, team leader, automatic rifleman with the M249, grenadier with the M320, marksman) and Bravo team (team leader, automatic rifleman, grenadier, rifleman). Left-click a soldier to select the squad; click him again for just his fire team (Tab or the panel buttons switch). Shift adds.<br>
   Formation: 1 line, 2 column, 3 double column, 4 arrowhead.<br>
   Right-click and drag: place the formation where you press, drag to face it; release to go. A plain right-click moves them facing the way they walk.
   The placed band stays on the map while the group is selected: drag its middle to move it, its arrow to turn it, either end to stretch or shorten it (and swing it round). On the way they go in two files along the sides of a road (one file where it is narrow or on a bridge) and only use your formation in open fields and woods, then they take their places.
@@ -123,6 +130,7 @@
       <div id="openingPrices"></div>
     </div>
     <button data-tool="wire">Barbed wire</button><button data-tool="mines">Mines</button><button data-tool="sandbags">Sandbags</button>
+    <button data-tool="erase" title="Remove unbuilt sections">Eraser</button>
   </section>
   <section id="plan-posts" hidden>
     <button data-tool="post">Place posts</button>
