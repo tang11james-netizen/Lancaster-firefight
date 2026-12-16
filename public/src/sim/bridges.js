@@ -1,5 +1,5 @@
 // Bridges: which ones cross the River Lune, what they are called, and what can cross them.
-// Yusuf (Dec 14): the cycle bridges and the Lune Aqueduct take infantry only; every other bridge over the Lune takes
+// Yusuf (Dec 14): the cycle bridges and the Lune Aqueduct take infantry only (Dec 16: the Carlisle railway bridge too); every other bridge over the Lune takes
 // anything (tanks, trucks, towed guns and infantry). Away from the Lune a bridge takes vehicles if it carries a proper
 // road, and only men on foot if it is a footbridge, a cycle bridge, steps or a railway.
 // Pure functions of the game map, used by the terrain (which deck cells a vehicle may drive on), the deploy points
@@ -59,7 +59,7 @@ export function luneCrossings(map) {
     else if (millennium(map, g)) name = 'Millennium Bridge (foot and cycle)';
     else name = roadName(g.list) || 'Cycle bridge';
     const ids = g.list.map(b => b.id), lines = g.list.map(b => b.line), length = Math.round(Math.max(...lines.map(lineLength)));
-    return { id: 'bridge-' + Math.round(g.mx) + '-' + Math.round(g.my), name, kind: g.kind, infantryOnly: g.kind === 'cycle' || g.kind === 'aqueduct', ids, lines, mx: g.mx, my: g.my, length, list: g.list };
+    return { id: 'bridge-' + Math.round(g.mx) + '-' + Math.round(g.my), name, kind: g.kind, infantryOnly: g.kind === 'cycle' || g.kind === 'aqueduct' || g.kind === 'rail', ids, lines, mx: g.mx, my: g.my, length, list: g.list };
   });
   out.sort((a, b) => a.mx - b.mx);
   const same = n => out.filter(o => o.name === n);

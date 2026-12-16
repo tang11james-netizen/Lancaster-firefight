@@ -77,18 +77,18 @@ export const HE105 = { kill: 6, wound: 18, sup: 45, house: 9 };
 // The indirect-fire weapons a section can have. towed: drives behind an M1083 MTV truck (gun.js vehicle rules); otherwise the men
 // carry it and set it up where they stop. Ranges in m, every = seconds per round (sustained), emplace / limber in s,
 // traverse in rad/s, blast radii in m and power (1 = 105 mm), smoke = smoke cloud size, standby = rounds kept ready at
-// the weapon, pallet = rounds a supply truck brings, need = men to work it at full speed, flight = time of flight
+// the weapon, pallet = rounds a supply truck brings, need = men to work it at full speed, flight = time of flight (Dec 16: artillery crates hold twice the shells, Yusuf)
 // [s at 0 m, m/s]. Rough figures for each weapon (the numbers are game picks, not doctrine).
 export const ART = {
   cram: { name: 'C-RAM', short: 'C-RAM', cal: 'C-RAM', towed: true, emplace: 15, limber: 10, need: 2, standby: CRAM.capacity, pallet: CRAM.capacity },
   l118: { name: 'L118 105 mm Light Gun', short: 'L118 105 mm', cal: '105 mm', towed: true, minRange: 200, maxRange: 11500, every: GUN.every, emplace: 20, limber: 10, lay: 6, traverse: 0.35,
-    minR: 10, maxR: 100, blast: { ...HE105, power: 1 }, smoke: 1.7, crater: 1, standby: 10, pallet: 24, need: 4, flight: [2, 320] },
+    minR: 10, maxR: 100, blast: { ...HE105, power: 1 }, smoke: 1.7, crater: 1, standby: 10, pallet: 48, need: 4, flight: [2, 320] },
   m120: { name: 'M120 120 mm heavy mortar', short: 'M120 120 mm mortar', cal: '120 mm', towed: true, minRange: 200, maxRange: 7200, every: 8, emplace: 25, limber: 15, lay: 5, traverse: 0.5,
-    minR: 10, maxR: 100, blast: { kill: 7, wound: 20, sup: 50, house: 10, power: 1.1 }, smoke: 1.8, crater: 1.1, standby: 10, pallet: 30, need: 4, flight: [8, 220] },
+    minR: 10, maxR: 100, blast: { kill: 7, wound: 20, sup: 50, house: 10, power: 1.1 }, smoke: 1.8, crater: 1.1, standby: 10, pallet: 60, need: 4, flight: [8, 220] },
   m252: { name: 'M252 81 mm medium mortar', short: 'M252 81 mm mortar', cal: '81 mm', towed: false, minRange: 80, maxRange: 5900, every: 4, emplace: 12, limber: 0, lay: 4, traverse: 1,
-    minR: 8, maxR: 80, blast: { kill: 4, wound: 13, sup: 32, house: 6, power: 0.85 }, smoke: 1.3, crater: 0.75, standby: 24, pallet: 72, need: 3, flight: [6, 200] },
+    minR: 8, maxR: 80, blast: { kill: 4, wound: 13, sup: 32, house: 6, power: 0.85 }, smoke: 1.3, crater: 0.75, standby: 24, pallet: 144, need: 3, flight: [6, 200] },
   m224: { name: 'M224 60 mm light mortar', short: 'M224 60 mm mortar', cal: '60 mm', towed: false, minRange: 70, maxRange: 3500, every: 3, emplace: 8, limber: 0, lay: 3, traverse: 1.4,
-    minR: 6, maxR: 60, blast: { kill: 3, wound: 10, sup: 25, house: 4, power: 0.7 }, smoke: 1, crater: 0.6, standby: 30, pallet: 96, need: 2, flight: [5, 180] },
+    minR: 6, maxR: 60, blast: { kill: 3, wound: 10, sup: 25, house: 4, power: 0.7 }, smoke: 1, crater: 0.6, standby: 30, pallet: 192, need: 2, flight: [5, 180] },
 };
 export const artOf = u => ART[(u && u.wpn) || 'l118'];
 // The gun (or mortar tube) unit a group fires with: a gun section's first unit, a mortar section's tube.
@@ -119,7 +119,7 @@ export const BASES = { defender: { lat: 54.0095, lon: -2.7870, name: 'Army base'
 // The M1083 MTV (Medium Tactical Vehicle) cargo truck: shell pallets for the guns, and up to `seats` soldiers (two rifle
 // squads, my pick) who climb in and get out where it stops.
 // Dec 16 (Yusuf): one fixed driver, and two front seats for passengers as well as the 18 in the back.
-export const TRUCK = { name: 'M1083 MTV truck', seats: 18, front: 2, crateSeats: 6, boardR: 6, len: 7, wid: 2.5, eye: 2.4, hullTurn: 0.8, accel: 2, brake: 4.5, load: 15, unload: 10, pallet: 24, armour: 0.5 };
+export const TRUCK = { name: 'M1083 MTV truck', seats: 18, front: 2, crateSeats: 6, boardR: 6, len: 7, wid: 2.5, eye: 2.4, hullTurn: 0.8, accel: 2, brake: 4.5, load: 15, unload: 10, pallet: 48, armour: 0.5 };
 export const SUPPLY = { dropRange: 40, crateRange: 60, carry: 2, standby: 10, handle: 3, baseR: 35 };
 const TRUCK_PACE = { sneak: 0.45, normal: 1, hurry: 1.3 };
 // --- Combat engineer stores (Yusuf, Dec 14): a supply truck can also fetch crates of barbed wire and anti-tank mines

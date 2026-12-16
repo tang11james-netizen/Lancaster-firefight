@@ -761,7 +761,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const trucks = st.units.filter(u => u.kind === 'truck'); assert.equal(trucks.length, 4, 'two dedicated and two general trucks'); assert.equal(trucks.filter(v=>v.fixedGun).length,2); assert(groupOf(st, '5').kind === 'truck');
   const [t1] = trucks, gun = st.units.find(u => u.kind === 'gun'); assert(t1.loads.length && t1.loads[0].n === TRUCK.pallet && t1.loads[0].ammo === 'he', 'starts with a pallet of HE');
   for (let i = 0; i < 20 * 30; i++) step(st, ctx); assert.equal(gun.deploy, 'ready');
-  assert(st.crates.some(k => k.src === gun.id && k.n === 24), 'the tow truck set its own crates down by the gun'); st.crates = [];   // this part checks the supply truck's crate
+  assert(st.crates.some(k => k.src === gun.id && k.n === 48), 'the tow truck set its own crates down by the gun'); st.crates = [];   // this part checks the supply truck's crate
   const [gx, gy] = gunSpot(gun);
   applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: ['5'], ammo: 'he', x: gx + 200, y: gy }); assert(!t1.run, 'a drop point far from any gun is refused');
   applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: ['5'], ammo: 'he', x: gx + 12, y: gy + 4 }); assert(t1.run && t1.run.phase === 'toDrop', 'loaded: straight to the guns');

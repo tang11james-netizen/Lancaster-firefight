@@ -88,7 +88,7 @@ south round it. Later the same day another 250 m came off the north and 500 m of
 **Attacking AI (Dec 16).** With **Play alone** as the defender, the computer plays the attackers with the attacker's
 £100M (`public/src/sim/redai.js`). Twenty seconds before preparation ends it buys a wave of five rifle squads and a
 tank, at Morecambe HQ and on the roads that come in over the north edge of the map. When preparation ends every
-squad hurries to a point inside Objective 1, slowing down in the last 500 m; squads that stop short get a new point.
+squad hurries to a point inside Objective 1, slowing down in the last 250 m; squads that stop short get a new point.
 When fewer than 45% of the last wave is still fighting (and at least 150 s have passed) it buys another wave while
 the money lasts, and after a capture it goes for the next objective. It is simple on purpose: no flanking, smoke or
 artillery yet. The Dalton Square pairs are gone in this mode.
@@ -498,8 +498,8 @@ public/src/main.js         input, HUD, fog of war, game loop
 
 Click (tap) any bridge to see a card with its name, what it carries and goes over, its length, and what can cross it.
 Over the River Lune (`sim/bridges.js`, Yusuf's rule, Dec 14): the **cycle bridges** (the Millennium Bridge and the
-two at Halton) and the **Lune Aqueduct** towpath take **infantry only**; every other Lune bridge (Carlisle Bridge,
-Greyhound, Skerton, the M6 and Bay Gateway, Station Road and Low Road at Halton) takes **anything**, and vehicles can
+two at Halton), the **Lune Aqueduct** towpath and (since Dec 16, so trucks never plan a route over it and drop off
+the end onto the line) the **Carlisle Bridge** railway take **infantry only**; every other Lune bridge (Greyhound, Skerton, the M6 and Bay Gateway, Station Road and Low Road at Halton) takes **anything**, and vehicles can
 drive over them. Other bridges: road bridges take vehicles, foot and cycle bridges and railways only infantry.
 
 ### Two players online (Dec 13)
