@@ -9,38 +9,6 @@ export function firstObjectiveSetup(s, team, zone) {
     team === roleTeam(s,'defender') && !!s.invasion?.objectives[0]?.drop;
 }
 
-export const defencePrices = { wire:1000, sandbags:2000, mines:5000, traps:4000 };
-export function defenceCost(what,tasks) {
-  const quantity = what === 'mines' ? tasks.length :
-    Math.ceil(tasks.reduce((d,t)=>d+Math.hypot(t.b[0]-t.a[0],t.b[1]-t.a[1]),0)-1e-8);
-  return quantity * defencePrices[what];
-}
-
-export function buildAtStart(s, team, what, tasks) {
-  if (!tasks.length || !firstObjectiveSetup(s,team,0)) return;
-  const cost = defenceCost(what,tasks), m = s.musters[team];
-  if (cost > m.money*1e6 + 1e-5) {
-    s.log.push({t:s.time,msg:'Not enough funds for this defence'}); return;
-  }
-  const id = s.nextId++;
-  for (const task of tasks) {
-    const piece = { id:s.nextEffect=(s.nextEffect||0)+1, team, setup:id };
-    if (task.p) s.mines.push({...piece,x:task.p[0],y:task.p[1]});
-    else s[what].push({...piece,a:task.a,b:task.b});
-  }
-  m.money -= cost/1e6; m.spent += cost/1e6;
-  s.plans[0].jobs.push({id,what,tasks:[],status:'Built',cost});
-  s.log.push({t:s.time,msg:'Objective 1 · '+what+' built for £'+cost.toLocaleString('en-GB')});
-}
-
-export function refundDefence(s, team, job) {
-  if (!firstObjectiveSetup(s,team,0)) return;
-  s[job.what] = s[job.what].filter(p=>p.setup!==job.id);
-  const m=s.musters[team];
-  m.money += job.cost/1e6; m.spent -= job.cost/1e6;
-  s.plans[0].jobs = s.plans[0].jobs.filter(j=>j!==job);
-}
-
 export function setupGround(t,o,x,y) {
   if (!Number.isFinite(x) || !Number.isFinite(y) || !inZone(o,x,y)) return false;
   const k=t.at(x,y);

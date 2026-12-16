@@ -1,3 +1,4 @@
+import { DEFENDER_LIMIT } from './sim/capacity.js';
 import { buildingAt } from './sim/game.js';
 import { inZone } from './sim/zones.js';
 import { kits, kitOf, mayEquip } from './sim/garrison.js';
@@ -83,6 +84,7 @@ export function postEditor({state,map,terrain,R,command,current,zone,hint}) {
     if (!inZone(o,x,y) || id!==building || terrain.at(x,y)<0)
       return hint(building==null ? 'Choose open ground inside this objective.' : 'Tap inside the highlighted building and objective.');
     const dx=end[0]-x, dy=end[1]-y;
+    if (posts().length>=DEFENDER_LIMIT) return hint('50 positions marked. Remove a position to make room.');
     command({action:'post',slot:mode,building,floor,x,y,face:Math.hypot(dx,dy)*R.cam.zoom>7 ? Math.atan2(dy,dx) : null});
     selected=null;
     hint(labels[mode]+' · '+floorName(floor)+' · Tap again to place another.');

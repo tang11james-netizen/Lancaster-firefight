@@ -790,7 +790,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (cam.zoom < 0.8) { ctx.fillStyle = c.ammo === 'smoke' ? '#7b8577' : c.ammo === 'wire' ? '#4a4d50' : '#56602f'; ctx.fillRect(c.x - 2.5, c.y - 2.5, 5, 5); continue; }
       crateShape(c.x, c.y, c.ammo, c.a);
       if (cam.zoom > 2.5) { const k = 1 / cam.zoom; ctx.font = `bold ${11 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
-        const t = c.ammo === 'traps' ? Math.round(c.n)+' m traps' : c.ammo === 'sandbags' ? Math.round(c.n)+' m sandbags' : c.ammo === 'infantry' ? 'Infantry · 100 m' : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
+        const t = c.ammo === 'traps' ? c.n+' tank trap'+(c.n===1?'':'s') : c.ammo === 'sandbags' ? Math.round(c.n)+' m sandbags' : c.ammo === 'infantry' ? 'Infantry · 100 m' : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
   }
   // Barbed wire: a concertina, drawn as a dark line with loops along it (the part still being laid grows as the man walks).
   function drawWire(list) {
@@ -809,24 +809,25 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.fillStyle = '#1f240f'; ctx.beginPath(); ctx.arc(m.x, m.y, r * 0.3, 0, 7); ctx.fill(); }
   }
   // The engineers' plan (dashed: still to lay; red crosses: can't be reached) and the line being drawn.
+  function drawTrap(x,y,blueprint) {
+    const k=1/cam.zoom, r=Math.max(5*k,1.45);
+    ctx.save(); ctx.translate(x,y);
+    if (blueprint) {
+      ctx.beginPath(); ctx.arc(0,0,1.65*r,0,Math.PI*2);
+      ctx.fillStyle='rgba(255,255,255,.65)'; ctx.fill();
+      ctx.setLineDash([3*k,2*k]); ctx.strokeStyle=blueprint; ctx.lineWidth=1.6*k; ctx.stroke();
+    }
+    ctx.setLineDash([]); ctx.lineCap='round';
+    ctx.beginPath(); ctx.moveTo(-r,-r); ctx.lineTo(r,r); ctx.moveTo(-r,r); ctx.lineTo(r,-r);
+    ctx.lineWidth=Math.max(blueprint ? 2.5*k : 4*k,0.75);
+    ctx.strokeStyle=blueprint || '#232b2b'; ctx.stroke();
+    if (!blueprint) { ctx.lineWidth=Math.max(1*k,0.25); ctx.strokeStyle='#d3d8c9'; ctx.stroke(); }
+    ctx.restore();
+  }
   function drawPlans(state,plan,team) {
     const k = 1/cam.zoom;
     ctx.save();
-    for (const {a,b,to} of state.traps || []) {
-      const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
-      if (len<0.1) continue;
-      ctx.save(); ctx.translate(...a); ctx.rotate(Math.atan2(dy,dx));
-      ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(len,0);
-      ctx.lineWidth=Math.max(4*k,1.35); ctx.strokeStyle=to?'#b79255':'#353938'; ctx.stroke();
-      const n=Math.ceil(len/3.2), r=Math.max(3.5*k,1.1);
-      for (let j=0;j<n;j++) {
-        const x=(j+0.5)*len/n;
-        ctx.beginPath(); ctx.moveTo(x-r,-r); ctx.lineTo(x+r,r); ctx.moveTo(x-r,r); ctx.lineTo(x+r,-r);
-        ctx.lineWidth=Math.max(3*k,0.65); ctx.strokeStyle='#232b2b'; ctx.stroke();
-        ctx.lineWidth=Math.max(1*k,0.25); ctx.strokeStyle='#d3d8c9'; ctx.stroke();
-      }
-      ctx.restore();
-    }
+    for (const {x,y} of state.traps || []) drawTrap(x,y);
     for (const {a,b} of state.sandbags || []) {
       ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b);
       ctx.strokeStyle = '#493a25'; ctx.lineWidth = Math.max(4*k,1.25); ctx.stroke();
@@ -852,7 +853,9 @@ export function makeRenderer(canvas, map, assets = {}) {
       for (const j of z.jobs) for (const t of j.tasks) {
         const erase=plan?.erase?.has(t);
         if (t.s===2 || (j.squad && !erase)) continue;
-        stroke(t.p ? [t.p,t.p] : [t.a,t.b],erase ? '#cd332f' : '#205d68');
+        const col=erase ? '#cd332f' : '#205d68';
+        if (j.what==='traps') drawTrap(...t.p,col);
+        else stroke(t.p ? [t.p,t.p] : [t.a,t.b],col);
       }
       if (plan?.zone !== i && cam.zoom < 2) continue;
       for (const [n,p] of z.posts.entries()) {
@@ -889,7 +892,8 @@ export function makeRenderer(canvas, map, assets = {}) {
         const [x,y]=plan.line[plan.line.length-1];
         ctx.beginPath(); ctx.arc(x,y,plan.radius,0,Math.PI*2);
         ctx.lineWidth=2*k; ctx.strokeStyle='#a22929'; ctx.stroke();
-      } else if (plan.line) stroke(plan.line,'#226499');
+      } else if (plan.line && plan.tool==='traps') drawTrap(...plan.line[0],'#226499');
+      else if (plan.line) stroke(plan.line,'#226499');
 
     }
     ctx.restore();
@@ -897,7 +901,8 @@ export function makeRenderer(canvas, map, assets = {}) {
   function drawJobs(jobs, draw) {
     const k = 1 / cam.zoom; ctx.lineCap = 'round';
     for (const j of jobs) for (const t of j.tasks) { if (t.s === 2) continue; const col = t.s === 3 ? 'rgba(210,40,30,.9)' : 'rgba(120,85,20,.95)';
-      if (j.what !== 'mines') { ctx.setLineDash([7 * k, 5 * k]); ctx.beginPath(); ctx.moveTo(...t.a); ctx.lineTo(...t.b); ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 5 * k; ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]); }
+      if (j.what==='traps') drawTrap(...t.p,col);
+      else if (!t.p) { ctx.setLineDash([7 * k, 5 * k]); ctx.beginPath(); ctx.moveTo(...t.a); ctx.lineTo(...t.b); ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 5 * k; ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]); }
       else { ctx.strokeStyle = col; ctx.lineWidth = 1.5 * k; ctx.setLineDash([3 * k, 3 * k]); ctx.beginPath(); ctx.arc(t.p[0], t.p[1], Math.max(0.5, 4 * k), 0, 7); ctx.stroke(); ctx.setLineDash([]); } }
     if (draw && draw.pts.length) { const col = draw.bad ? '210,40,30' : draw.what === 'wire' ? '70,70,75' : '90,105,40';
       ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 6 * k; ctx.beginPath(); draw.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();

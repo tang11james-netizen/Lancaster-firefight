@@ -1,10 +1,10 @@
 // The host owns plans, personnel assignments and truck reservations. The UI sends intent only.
+import { DEFENDER_LIMIT, defenderCount, fitsDrop } from './capacity.js';
 import { changeKit, releaseStation, staffPositions, rescueStep } from './garrison.js';
 import { T, findPath } from './terrain.js';
-import { buildAtStart, refundDefence } from './setup.js';
 import { inZone } from './zones.js';
 import { roleTeam, inNoEntry } from './invasion.js';
-import { ENG, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, seatsTaken, rearSeats, TRUCK,
+import { buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, seatsTaken, rearSeats, TRUCK,
   driveTo, driveDestination, dropCrate, unloadTruck, ridersOf, supplyBase, loadText } from './game.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -16,28 +16,12 @@ const valid = (s, cmd) => s.plans && cmd.team === roleTeam(s,'defender') &&
   Number.isInteger(cmd.zone) && cmd.zone >= s.inv.cur && cmd.zone < s.plans.length;
 
 export function blueprintLine(what, points) {
+  if (what==='traps' && points?.length!==1) return null;
   const line = cleanLine(points);
-  if (line || what !== 'mines') return line;
+  if (line || !['mines','traps'].includes(what)) return line;
   const p = points?.[0];
   if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
   return [[p[0],p[1]], [p[0],p[1]]];
-}
-
-// Keep every bend and both endpoints when charging by the metre. Split long spans
-// so the existing collision checks still deal with at most one coil at a time.
-export function openingPieces(what,line) {
-  if (what==='mines') return engTasks(what,line);
-  const pieces=[];
-  for (let i=1;i<line.length;i++) {
-    let a=line[i-1];
-    const [x,y]=a, dx=line[i][0]-x, dy=line[i][1]-y;
-    const n=Math.ceil(Math.hypot(dx,dy)/ENG[what].coil);
-    for (let j=1;j<=n;j++) {
-      const b=[x+dx*j/n,y+dy*j/n];
-      pieces.push({a,b}); a=b;
-    }
-  }
-  return pieces;
 }
 
 function lineInside(zone, line) {
@@ -98,8 +82,6 @@ export function planCommand(s, ctx, cmd) {
   if (cmd.action === 'kit') return changeKit(s,z,o,cmd);
   if (cmd.action === 'erase') return erasePlans(s,z,cmd);
   if (cmd.action === 'remove') {
-    const setup = z.jobs.find(j=>j.id===cmd.id && j.cost);
-    if (setup) return refundDefence(s,cmd.team,setup);
     const p = z.posts.find(p => p.id === cmd.id);
     if (p) {
       releaseStation(s,p);
@@ -109,6 +91,7 @@ export function planCommand(s, ctx, cmd) {
     return;
   }
   if (cmd.action === 'post') {
+    if (z.posts.length>=DEFENDER_LIMIT) return say(s,'This objective already has 50 positions');
     const { x, y, floor } = cmd;
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isInteger(floor) || !inZone(o,x,y)) return;
     const i = ctx.terrain.at(x,y), building = buildingAt(ctx.terrain,x,y);
@@ -121,14 +104,16 @@ export function planCommand(s, ctx, cmd) {
     z.posts.push({ id: uid(s), x, y, floor, building, slot, face: Number.isFinite(cmd.face) ? cmd.face : null, unit: null });
     return;
   }
-  if (!['build','setup'].includes(cmd.action) || !['wire','mines','sandbags','traps'].includes(cmd.what)) return;
+  if (cmd.action!=='build' || !['wire','mines','sandbags','traps'].includes(cmd.what)) return;
   const line = blueprintLine(cmd.what,cmd.line);
-  if (!line || !lineInside(o,line) || !lineOk(ctx.terrain,line)) return say(s,'Draw a clear line inside the objective');
-  if (cmd.action === 'setup') {
-    if (cmd.zone === 0) buildAtStart(s,cmd.team,cmd.what,openingPieces(cmd.what,line));
-    return;
+  if (!line || !lineInside(o,line) || !lineOk(ctx.terrain,line)) return say(s,cmd.what==='traps' ? 'Tap clear ground inside the objective' : 'Draw a clear line inside the objective');
+  if (cmd.what==='traps') {
+    const [x,y]=line[0];
+    const near=(a,b)=>Math.hypot(x-a,y-b)<1;
+    if (s.traps.some(p=>near(p.x,p.y)) || z.jobs.some(j=>j.what==='traps' && j.tasks.some(t=>near(...t.p))))
+      return say(s,'A tank trap is already marked here');
   }
-  const tasks = cmd.what==='traps' ? openingPieces(cmd.what,line).map(t=>({...t,s:0})) : engTasks(cmd.what, line);
+  const tasks=engTasks(cmd.what,line);
   if (tasks.length) z.jobs.push({ id: uid(s), what: cmd.what, tasks, status: 'Waiting' });
 }
 
@@ -291,6 +276,11 @@ export function passengerOrder(s,ctx,cmd) {
   const spot=driveDestination(ctx.terrain,x,y);
   if (!spot || inNoEntry(s,ctx,x,y) || inNoEntry(s,ctx,...spot)) return say(s,'Choose a reachable drop-off point');
   const drop={x:spot[0],y:spot[1]};
+  const aboard=ridersOf(s,v).map(u=>u.id);
+  const party=new Set([...aboard,...(v.trip?.men || [])]);
+  // A pickup can still be in progress. Count those soldiers only at their destination.
+  const arriving=[...party].filter(id=>unit(s,id)?.alive);
+  if (!fitsDrop(s,cmd.team,arriving.map(()=>drop),party)) return say(s,'Not enough space at that objective');
   if (v.trip) {
     v.trip.drop=drop; v.trip.name='Map drop-off';
   } else {
@@ -324,6 +314,7 @@ export function dispatch(s, ctx, cmd) {
     const q = atBase(s,cmd.team).find(g => g.id === cmd.squad);
     if (!q) return say(s,'Choose a squad waiting at the army base');
     const men = q.unitIds.map(id => unit(s,id)).filter(u => u.alive);
+    if (men.length+defenderCount(s,o)>DEFENDER_LIMIT) return say(s,'Not enough space at that objective');
     if (men.length > rearSeats(v)) return say(s,'Not enough seats for this squad');
     trip.men = men.map(u=>u.id); trip.label = q.name;
     from = s.sides[cmd.team].base;
@@ -393,7 +384,10 @@ export function tripStep(s,ctx,v,dt) {
   if ((r.time -= dt) > 0) return;
   if (r.men) {
     const group = s.squads.find(q => q.id === v.squad);
+    if (o && ridersOf(s,v).length+defenderCount(s,o)>DEFENDER_LIMIT)
+      return fail('Objective full · Soldiers remain aboard');
     unloadTruck(s,ctx,[[String(group.id),group]]);
+    if (ridersOf(s,v).length) return cancelTrip(s,v);
     if (direct) return cancelTrip(s,v,'Soldiers dropped off');
     if (gun) return cancelTrip(s,v,r.label + ' delivered to ' + gun.name);
     for (const id of r.men) {

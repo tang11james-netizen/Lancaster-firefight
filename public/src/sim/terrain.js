@@ -165,16 +165,11 @@ export function syncTraps(t,traps) {
   if (t.trapSource===traps && t.trapCount===(traps?.length||0)) return;
   t.trapSource=traps; t.trapCount=traps?.length||0;
   const cells=new Set();
-  for (const {a,b,to} of traps || []) {
-    if (to) continue;
-    const dx=b[0]-a[0], dy=b[1]-a[1], n=Math.max(1,Math.ceil(Math.hypot(dx,dy)*2));
-    for (let j=0;j<=n;j++) {
-      const x=a[0]+dx*j/n, y=a[1]+dy*j/n;
-      const deck=t.deckVeh[t.deckId[t.at(x,y)]];
-      for (const ox of [-1,0,1]) for (const oy of [-1,0,1]) {
-        const i=t.at(x+ox,y+oy);
-        if (i>=0) cells.add(i+(deck?t.w*t.h:0));
-      }
+  for (const {x,y} of traps || []) {
+    const deck=t.deckVeh[t.deckId[t.at(x,y)]];
+    for (const ox of [-1,0,1]) for (const oy of [-1,0,1]) {
+      const i=t.at(x+ox,y+oy);
+      if (i>=0) cells.add(i+(deck?t.w*t.h:0));
     }
   }
   t.vehicleBlocks=cells.size ? cells : null;

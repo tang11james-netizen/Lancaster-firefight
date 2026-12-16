@@ -1,3 +1,4 @@
+import { DEFENDER_LIMIT, defenderCount } from './sim/capacity.js';
 import { firstObjectiveSetup } from './sim/setup.js';
 import { planner, options } from './planner.js';
 import { passengerTruck, pickupGroups, canDropSoldiers } from './sim/operations.js';
@@ -747,7 +748,8 @@ async function start() {
     const progress = Math.floor(I.hold / V.hold * 100);
     const pace = I.rate > 0 ? 'Capturing · ' + Math.ceil((V.hold-I.hold)/I.rate) + ' s'
       : I.rate < 0 && I.hold > 0 ? 'Recovering' : I.att === I.def && I.att ? 'Tied' : I.def ? 'Held' : 'Open';
-    const line = o ? '<b>' + esc(o.name) + '</b> · ' + I.att + ' attackers / ' + I.def + ' defenders · ' + pace + ' · ' + progress + '%' +
+    const defending=o && !att ? defenderCount(st,o)+'/'+DEFENDER_LIMIT : I.def;
+    const line = o ? '<b>' + esc(o.name) + '</b> · ' + I.att + ' attackers / ' + defending + ' defenders · ' + pace + ' · ' + progress + '%' +
       (I.def && !att ? ' · +£' + V.income + 'M/min' : '') : 'All objectives taken';
     const key = `${I.cur}|${mm}:${ss}|${line}`; if (key === invKey && !el.hidden) return; invKey = key; el.hidden = false;
     $('invasionClock').textContent = `${mm}:${String(ss).padStart(2, '0')}`;
