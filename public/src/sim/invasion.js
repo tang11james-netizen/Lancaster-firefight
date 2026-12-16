@@ -18,7 +18,7 @@ import { makeProjection } from './osm.js';
 // Dec 16 (Yusuf): defender pay comes in at a much smaller rate (was £2M a minute), and the game opens with a 6-minute
 // preparation time (prep, seconds): the defenders can do anything, the attackers can only buy and plan; their force can't
 // move or fire until it ends. The 120-minute game clock starts when the preparation time ends.
-export const INVASION = { minutes: 120, hold: 10, income: 0.5, bonus: 20, prep: 360 };   // game length, seconds at base capture speed
+export const INVASION = { minutes: 120, hold: 10, income: 0.1, bonus: 20, prep: 420 };   // Dec 16 evening: prep 7 min, pay £0.1M/min   // game length, seconds at base capture speed
 
 export const CANDIDATES = [
   [   // objective 1
@@ -61,7 +61,9 @@ export const CANDIDATES = [
 // Dec 16 (Yusuf): the map lost its west 1 km, so the base moved inland to Torrisholme (Low Lane), about 1 km from the
 // Morecambe Bay shore; the no-entry line dips south round it. Before: Morecambe, 54.07454,-2.84941.
 export const ATTACKER_BASE = { lat: 54.07192, lon: -2.83147, area: [[54.0737,-2.8345],[54.0737,-2.8285],[54.0701,-2.8285],[54.0701,-2.8345]] };
-export const NO_ENTRY = [[[54.07165,-2.8753],[54.07165,-2.85204],[54.07229,-2.84933],[54.07316,-2.84491],[54.0729,-2.84],[54.069,-2.84],[54.069,-2.825],[54.07738,-2.82632],[54.07705,-2.82168],[54.07989,-2.82168],[54.08008,-2.81471],[54.07999,-2.80231],[54.0798,-2.78992],[54.07989,-2.77907],[54.07999,-2.77365],[54.07953,-2.77055],[54.07857,-2.76784],[54.07857,-2.72231],[54.11607,-2.72231],[54.11607,-2.8753]]];
+// Dec 16 evening (Yusuf): moved 500 m south (0.0045° of latitude); the dip round the attacker base stops 20 m short
+// of Lancaster and Morecambe College so that objective keeps its whole outline.
+export const NO_ENTRY = [[[54.06715,-2.8753],[54.06715,-2.85204],[54.06779,-2.84933],[54.06866,-2.84491],[54.0684,-2.84],[54.0647,-2.84],[54.0647,-2.825],[54.07288,-2.82632],[54.07255,-2.82168],[54.07539,-2.82168],[54.07558,-2.81471],[54.07549,-2.80231],[54.0753,-2.78992],[54.07539,-2.77907],[54.07549,-2.77365],[54.07503,-2.77055],[54.07407,-2.76784],[54.07407,-2.72231],[54.11157,-2.72231],[54.11157,-2.8753]]];
 
 export function pointInPoly(x, y, P) {
   let c = false;

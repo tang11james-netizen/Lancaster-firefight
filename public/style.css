@@ -247,3 +247,11 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #planner [data-slot=reserve].active { background:#67478a; }
 #planner #planList .postLink { text-align:left; flex:1; font-size:13px; padding:4px; border:none; background:transparent; }
 #planner #planList .postLink:hover { background:#e2ede7; }
+
+#zoneNeeds { font-size:12px; color:#33403f; line-height:1.35; margin:2px 0 6px; }
+#zoneNeeds b { color:#234f59; }
+#zoneNeeds .short { color:#903d19; }
+#missionPicker .pickLabel { font-size:12px; color:#33403f; margin-top:4px; }
+#missionTrucks { display:flex; flex-direction:column; gap:2px; max-height:140px; overflow:auto; font-size:13px; margin:2px 0; }
+#missionTrucks label { display:flex; align-items:center; gap:4px; }
+#missionLoad { font-size:12px; color:#234f59; margin:2px 0 6px; }

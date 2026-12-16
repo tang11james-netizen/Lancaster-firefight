@@ -75,16 +75,25 @@ the counts, progress and time left at the current pace. Tap **Objectives** to fo
 Captured sites stay taken. Attackers win by taking all five in order. Defenders win if the **120-minute** game
 clock expires first. The dashed line near Morecambe marks the area defenders cannot enter.
 
-**Preparation time (Dec 16).** Every Invasion opens with **6 minutes of preparation** (`INVASION.prep`). The defenders can
+**Preparation time (Dec 16).** Every Invasion opens with **7 minutes of preparation** (`INVASION.prep`). The defenders can
 do anything. The attackers can buy their force, deploy on protected roads and give orders, but nothing of theirs moves or
 fires until it ends. The clock shows "Prep" while it runs. The 120-minute game clock starts when it ends.
 
 **Map edges (Dec 16).** The map was trimmed by 1 km on the west, 0.5 km on the east and 0.5 km on the north (`CROP` in
 osm.js). Sainsbury's Morecambe (objective 1) and Lancaster Retail Park (objective 2) fell outside and were dropped. The
 attackers' base moved inland to Low Lane, Torrisholme, about 1 km from the Morecambe Bay shore, and the no-entry line dips
-south round it.
+south round it. Later the same day another 250 m came off the north and 500 m off the south (`CROP.north` 8814.6,
+`CROP.south` 500; grid references are unchanged), and the whole no-entry zone moved 500 m south.
 
-**Invasion funds** start at £80M for the defender and £100M for the attacker. Defenders earn £0.5M per minute
+**Attacking AI (Dec 16).** With **Play alone** as the defender, the computer plays the attackers with the attacker's
+£100M (`public/src/sim/redai.js`). Twenty seconds before preparation ends it buys a wave of five rifle squads and a
+tank, at Morecambe HQ and on the roads that come in over the north edge of the map. When preparation ends every
+squad hurries to a point inside Objective 1, slowing down in the last 500 m; squads that stop short get a new point.
+When fewer than 45% of the last wave is still fighting (and at least 150 s have passed) it buys another wave while
+the money lasts, and after a capture it goes for the next objective. It is simple on purpose: no flanking, smoke or
+artillery yet. The Dalton Square pairs are gone in this mode.
+
+**Invasion funds** start at £80M for the defender and £100M for the attacker. Defenders earn £0.1M per minute
 while at least one soldier is inside the active objective. Attackers earn £20M per capture. A side with nobody
 left on the map and too little money for the cheapest item loses. Each side can have eight of each item in play.
 
@@ -165,6 +174,20 @@ Tap any unclaimed objective in the list to plan ahead, even while paused.
   - Choose **Edit soldier**, tap an individual soldier and choose **Rifle**, **Anti-tank** or **Sniper**.
     Tap a guard or reserve marker to set the equipment for that post, including future replacements.
     Changing roles costs no budget and preserves the remaining ammunition fraction.
+- **Supply mission** (the first choice under Logistics): tick any number of idle trucks and press **Start supply
+  mission**. The panel shows what they will load before you start. The trucks drive to the warehouse and fill up with
+  what the objective is short of (unbuilt defences first, then infantry ammunition, then shells for guns there, then
+  more ammunition and building stores), then all follow one blue route to the objective. The route is made at once
+  with a few white points; drag one to another spot a truck can drive to and the route is worked out again through it
+  (it stays as it was if there is no road that way). The trucks park apart in the objective and set every crate down.
+  The × next to the mission cancels it; a direct move order takes one truck off it.
+- Arriving trucks never stop on top of each other: each one parks at least 11 m from the others inside the objective.
+- **The objective card** at the top of the panel lists the supplies requested (what the blueprints need and what is
+  on site), the ammunition (rounds carried and crates there) and the troops requested for posts and squad areas.
+- **Building:** every soldier inside the objective helps build from a crate there, engineers first; only combat
+  engineers lay mines. When preparation ends, anyone assigned to a post or squad area drops the work and goes to it;
+  the idle soldiers and engineers finish the building.
+- **Starting supplies:** Objective 1 always starts with one crate of sandbags and one of barbed wire.
 - **Logistics** sends an idle general truck to collect a squad at the army base, a crate at the warehouse,
   or a remaining crate at another friendly objective. Pick the destination objective first, choose a pickup and
   truck, then press **Send truck**. The driver unloads and waits at the destination.
@@ -189,7 +212,7 @@ Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 | Artillery | M252 81 mm medium mortar, carried by its section | £5M | 9 |
 | Artillery | M224 60 mm light mortar, carried by its section | £3M | 9 |
 | Air defence | C-RAM | £8M | 2 |
-| Logistics | M1083 supply truck (driver and cab soldier) | £1M | 2 |
+| Logistics | M1083 supply truck (driver, two cab seats) | £1M | 1 |
 | Medical | Medic team (3 medics) | £1.5M | 3 |
 | Armour | M1A2 Abrams tank | £20M | 4 |
 
@@ -316,7 +339,7 @@ number inside a building).
   - Every soldier carries a sledgehammer. Select infantry inside a building and choose **Break wall** if a neighbour shares a wall at that level. **Cross opening** reuses it from either side.
   - Choose **Infantry supplies** in a truck's resupply menu. A dropped crate refills ammunition, frag grenades and smoke grenades once per soldier within 100 m. For distant supplies, select the squad and choose **Send runner**. The squad receives its supplies on the runner's return. Both sides can collect dropped ammunition, including compatible shell crates.
   - **C-RAM** appears under **Air defence**. Its assigned truck moves it and collects its dedicated crates. Its shield and circle show the game unit and its area. It can miss, and each attempt uses a charge. The default maps have no aircraft spawns. Custom scenarios can include flyovers.
-- **Supply trucks** have a fixed driver and a soldier in the cab. Each crate takes six of the
+- **Supply trucks** have one fixed driver and two free seats in the cab for passengers. Each crate takes six of the
   18 rear seats. A truck can carry three crates, two crates with six passengers, one crate with
   twelve passengers, or eighteen passengers alone. Assigned trucks keep space for their crews.
   - **Drop crate** stops the truck and puts the first crate behind it.
@@ -481,7 +504,7 @@ drive over them. Other bridges: road bridges take vehicles, foot and cycle bridg
 
 ### Two players online (Dec 13)
 
-Use **Play alone** to defend, or **Practise attacking** to try deployment and capture without an opponent.
+Use **Play alone** to defend against the attacking AI, or **Practise attacking** to try deployment and capture without an opponent.
 For two players, tap **Start a game for two**, pick a side and share the four-letter code. The other player
 enters the code under **Join a game**. Both players buy units on the map and can pause, resume or change speed.
 

@@ -1,6 +1,7 @@
 // Building assignments and treatment are authoritative game state, shared by both players.
 import { AT, WEAPONS, MEDIC } from './game.js';
 import { inZone } from './zones.js';
+import { inPrep } from './invasion.js';
 
 export const kits = { rifle:'Rifle', sniper:'Sniper', antiTank:'Anti-tank', hmg:'Heavy machine gun' };
 // Fixed positions (Dec 16): a heavy machine gun or sniper position arms whoever holds it.
@@ -66,6 +67,7 @@ export function staffPositions(s,t,z,team,soldiers,walk) {
   for (const p of z.posts) {
     const u=byId(s,p.unit);
     if (!u) { p.unit=null; continue; }
+    if (u.alive && u.work?.plan && u.team===team && inPrep(s)) { assigned.set(u.id,p); continue; }   // building until the preparation time ends
     const here=sameRoom(u,p) && dist(u,p)<0.7;
     if (!available(u) || u.team!==team || relieved(u) || !!u.medic!==(p.slot==='medic') ||
         (!u.rescue && (u.order ? u.order.post!==p.id : !here))) releaseStation(s,p);
