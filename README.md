@@ -207,8 +207,12 @@ Tap any unclaimed objective in the list to plan ahead, even while paused.
   or a remaining crate at another friendly objective. Pick the destination objective first, choose a pickup and
   truck, then press **Send truck**. The driver unloads and waits at the destination.
 
-For a pickup anywhere on the map, select one idle defender logistics truck. Under **Soldier transport**,
-choose a squad or team and press **Pick up soldiers**. The group waits while the truck drives to it.
+For a pickup anywhere on the map, select one idle logistics truck or Chinook (either side, Dec 17). Under **Soldier transport**,
+choose a squad, team or mortar section (those idling at the army base are listed first) and press **Pick up troops**.
+A mortar section rides with its mortar, which takes one crate space (six rear seats in a truck, one of the eight crate
+spaces in a Chinook); it is set up again where they get out.
+**Go to** (a dropdown on every truck and Chinook) sends them to wait at the army base, the supply warehouse or an
+objective (the attackers: their base and captured objectives). It replaces Deliver to map. The group waits while the truck drives to it.
 Press **Drop off soldiers** and tap a destination, either on the way to the pickup or once everyone
 has boarded. Without a destination, the truck waits with its passengers aboard. It unloads everyone
 at the chosen stop and keeps its crates. Each crate leaves six fewer seats out of 18.
@@ -381,8 +385,7 @@ number inside a building).
   - **Resupply**: choose each of the three crates in the three boxes beside it (any mix, or "— empty —"), then press
     Resupply. The truck drives to base, loads them into its free crate spaces (in that order) and returns to the
     starting point with them on board. Existing cargo stays on board.
-  - **Deliver to map (L)** takes one crate to the point you choose. If needed, the truck visits
-    base first and can exchange one crate there when full. Moving or stopping cancels the trip.
+  - **Go to** sends the truck to wait at a base or an objective (Deliver to map was removed on Dec 17).
 - **Combat engineers: barbed wire and anti-tank mines** (Dec 14). Engineer crates can go anywhere a truck can drive.
   Select a combat engineer squad (or one of its teams) **within 30 m of a wire or mine crate** and **Place barbed wire**
   / **Place mines** appear in the panel. Press (touch) where the line starts and draw it on the map (up to 500 m; red
@@ -502,6 +505,28 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
   groups or beyond 300 m, and the coaxial M240 machine gun on the rest. Soldiers avoid wasting rifle rounds
   on armour. Stationary troops indoors are harder for a tank to spot until they move or fire.
 - **Cover:** hedges and trees reduce hits and suppression, buildings more so. Prone soldiers are harder to see over hedges.
+- **Hidden shooters and reported areas (Dec 17, sim/intel.js).** Each soldier has a concealment value (0 in the open,
+  0.7 in a building, up to 0.6 in a hedge or wood, more when prone). A still, hidden man can only be picked out from closer:
+  the normal view range times (1 - 0.7 x concealment); moving cancels most of that. His shots give him away at once in the open,
+  but a hidden man only after several shots (a muzzle-flash count that fades) and only to nearby watchers (a building:
+  about 110 m at most). Being shot at no longer tells a soldier who is firing: he gets an estimate (wrong by up to
+  45 m, worse with range and concealment, improving as the shots keep coming) and reports it to his side. The map shows
+  your side's reports as red dashed rings with a "?"; an unseen enemy's tracer shows only its last 18 m.
+- **Area fire:** a soldier with nobody in sight who is not moving fires a burst into a reported area he can see into
+  (2.5 s after it is first reported) every few seconds (2.4x slower than aimed fire), keeping 40% of his rounds.
+  It suppresses but never hits; reports last 25 s. Snipers, AT gunners and men on Watch hold back.
+- **Near misses (Dec 17):** a shell landing out to twice its suppression radius still suppresses (up to 30) and makes
+  men's aim 0.55x for 10 s (6 s further out). Artillery smoke shells make clouds 1.5x wider that burn 100 s, so a few
+  shells mist a whole area.
+- **The computer's attack (sim/redai.js, Dec 17):** each squad gets its own line of approach, fanned out over the side
+  it comes from, and a staging point 230 m out; they move 6 m apart and through houses (door to door). About a third
+  (weapons and marksman squads first) form a base of fire 110-190 m out with a view of the objective and suppress it or
+  the nearest reported area; the rest bound 55-90 m at a time in a formation that suits the ground (line or arrowhead
+  in the open, column or double column between buildings) and pause 6-12 s (longer when pinned, up to 25 s), then go
+  in from 75 m. Where one of their men is shot dead the ground is marked for 4 minutes: later routes keep clear, and a
+  squad whose route passes a fresh mark stops and picks another way. A mortar section bought with the first wave fires
+  HE on the objective (or the busiest report in it) every 70 s once squads are within 700 m, lifting when its own men
+  are close, and smoke between the assault squads and the objective every 100 s when they are within 360 m. All my picks.
 - Soldier sprites and weapon sounds come from the Firefight RUW mod (see Textures). Press **M** to mute.
 
 ## What the map data does
@@ -531,6 +556,8 @@ public/src/sim/detail.js   gardens and fences, terrace splitting, doors and wind
 public/src/sim/dem.js      elevation tiles -> height grid, sampling, contour lines
 public/src/sim/terrain.js  4 m grid: movement cost, A* on two layers (ground + bridge decks), doors, line of sight over hills, cover
 public/src/sim/game.js     authoritative simulation: state, commands, fixed-tick step
+public/src/sim/intel.js    concealment, muzzle flash, rough contact estimates, each side's reported enemy areas
+public/src/sim/redai.js    the computer's attack: waves, lines of approach, base of fire, bounds, danger marks, mortar
 public/src/net/local.js    in-page "server" running the sim
 public/src/net/online.js   two players: Link (room connection), HostServer, RemoteServer
 public/src/net/sync.js     state deltas: Encoder (host), applyDelta / smooth (other player)

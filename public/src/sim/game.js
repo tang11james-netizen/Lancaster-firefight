@@ -13,11 +13,12 @@ import { inZone as inObjective } from './zones.js';
 import { dropArea } from './areas.js';
 import { createMission, moveRoutePoint, missionDest, cancelMission, missionStep } from './missions.js';
 import { contact, notifySquad, updatePressure, replying, react } from './reactions.js';
+import { concealment, markShot, shotReveal, INTEL } from './intel.js';
 import { startDefender, defenderStep } from './defender.js';
 import { setupAI, aiStep, aiEntries } from './redai.js';
 import { armourStep, fleeIndoors, depthTowards, WINDOW } from './armour.js';
 import { HELI, aloft, crateSlots, landingSpot, heliMove } from './air.js';
-import { inUse, idleTruck, runPlans, runRescues, planCommand, dispatch, passengerOrder, tripStep, cancelTrip, behindBags } from './operations.js';
+import { inUse, idleTruck, runPlans, runRescues, planCommand, dispatch, passengerOrder, tripStep, cancelTrip, behindBags, goTo } from './operations.js';
 import { CRAM, SHELL_PRICE, SHELTER, holdsFixedPost, breach, damageBuilding, fieldStep, opening, sendRunner, supplyNearby, takeCover } from './field.js';
 
 export const TICK = 1 / 20;          // fixed simulation step (s)
@@ -80,6 +81,7 @@ export function missionArea(u, m) {
 // A shell through a roof pins everyone in that building (the top floor gets the worst of it); other buildings
 // shelter well.
 export const HE105 = { kill: 6, wound: 18, sup: 45, house: 9 };
+export const SHAKE = { reach: 2, time: 10, sup: 30, aim: 0.55 };   // near misses (Dec 17): felt out to 2x the suppression radius, aim x0.55 for 10 s
 // The indirect-fire weapons a section can have. towed: drives behind an M1083 MTV truck (gun.js vehicle rules); otherwise the men
 // carry it and set it up where they stop. Ranges in m, every = seconds per round (sustained), emplace / limber in s,
 // traverse in rad/s, blast radii in m and power (1 = 105 mm), smoke = smoke cloud size, standby = rounds kept ready at
@@ -199,11 +201,13 @@ export function notices(state, u, e, d) {
   // Concealment applies to the player's view and the vehicle's targeting.
   if (u.kind==='tank' && e.building!=null && d>120 && !e.path.length &&
       !(state.time-e.lastShot<SHOT_MEMORY)) return false;
-  if (state.time - e.lastShot < SHOT_MEMORY && d < SHOT_HEAR) return true;   // the report of his weapon
+  // His shots give him away (Dec 17): at once in the open, only after several shots and from close by when he is hidden.
+  if (state.time - e.lastShot < SHOT_MEMORY && d < Math.min(SHOT_HEAR, shotReveal(state, e))) return true;
   if (d < noiseOf(e)) return true;                                          // heard him moving
   // a vehicle is a big target: seen 2.4 times as far; through a Javelin's sight (the CLU) 8 times (Dec 17)
   const big = isVehicle(e) && !u.kind ? (u.at?.kind === 'javelin' ? 8 : 2.4) : 1;
-  return inFront(u, e.x, e.y) && d < viewRange(u) * big + RANGE_PER_FLOOR * (u.building != null ? u.floor : 0);
+  const hid = isVehicle(e) ? 0 : (e.conc || 0) * (e.path.length ? 0.3 : 0.7);   // a still man in a hedge or at a window is hard to pick out
+  return inFront(u, e.x, e.y) && d < viewRange(u) * big * (1 - hid) + RANGE_PER_FLOOR * (u.building != null ? u.floor : 0);
 }
 const inZone = (f, x, y) => f && Math.hypot(x - f.x, y - f.y) <= f.r;
 // The rifle squad: Alpha = squad leader + team leader, automatic rifleman, rifleman, marksman; Bravo = team leader,
@@ -823,12 +827,13 @@ export function routePath(terrain, sx, sy, via, tx, ty, opts = {}) {
   const pts = [...(via || []), [tx, ty]], out = []; let ax = sx, ay = sy, layer = opts.startLayer || 0;
   for (let k = 0; k < pts.length; k++) {
     const last = k === pts.length - 1, allow = [k === 0 ? opts.fromBuilding : buildingAt(terrain, ax, ay), last ? opts.toBuilding : buildingAt(terrain, ...pts[k])];
-    const leg = findPath(terrain, ax, ay, pts[k][0], pts[k][1], allow, { startLayer: layer, vehicle: opts.vehicle });
+    const leg = findPath(terrain, ax, ay, pts[k][0], pts[k][1], allow, { startLayer: layer, vehicle: opts.vehicle, through: opts.through, avoid: opts.avoid });
     if (!leg) return null;
     out.push(...leg); [ax, ay] = pts[k]; layer = leg.length ? leg[leg.length - 1][2] || 0 : layer;
   }
   return out;
 }
+const cleanAvoid = v => Array.isArray(v) && v.length ? v.filter(a => a && Number.isFinite(a.x) && Number.isFinite(a.y) && a.r > 0).slice(0, 24).map(a => ({ x: a.x, y: a.y, r: Math.min(60, a.r), w: Math.min(12, a.w || 6) })) : null;
 const cleanVia = v => Array.isArray(v) ? v.filter(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).slice(0, 8).map(p => [p[0], p[1]]) : [];
 // Send a group to (x, y) in its formation. Long moves: the leader leads, the others keep their places in the formation
 // around him (squeezing into file where the way is narrow), then everyone walks to his own slot.
@@ -846,19 +851,20 @@ function orderGroup(state, ctx, key, g, mem, x, y, facing, floorCmd, via = []) {
     return { x: plan.targets[k][0], y: plan.targets[k][1], building: b, floor: b == null ? 0 : Math.max(0, Math.min(levels - 1, floorCmd ?? (u.building === b ? u.floor : 0))) }; };
   const leader = mem[0], lt = target(leader);
   const far = (Math.hypot(lt.x - leader.x, lt.y - leader.y) > 25 || via.length > 0) && mem.length > 1;   // a route of his own: everyone follows the leader
-  const lpath = routePath(terrain, leader.x, leader.y, via, lt.x, lt.y, { startLayer: leader.layer || 0, fromBuilding: leader.building, toBuilding: lt.building });
+  const through = !!g.through, avoid = g.avoid || null;   // the computer's attackers: through houses, round places where friends fell
+  const lpath = routePath(terrain, leader.x, leader.y, via, lt.x, lt.y, { startLayer: leader.layer || 0, fromBuilding: leader.building, toBuilding: lt.building, through, avoid });
   if (!lpath) return false;   // the player's route can't be walked: nobody moves
   g.via = via;
   for (const u of mem) {
     const t = target(u);
     u.stairsLeft = 0;
-    const order = { kind: 'move', x: t.x, y: t.y, building: t.building, floor: t.floor, face: facing, group: key, mode: g.mode || 'normal' };
+    const order = { kind: 'move', x: t.x, y: t.y, building: t.building, floor: t.floor, face: facing, group: key, mode: g.mode || 'normal', ...(through ? { through } : {}) };
     if (far && lpath && u !== leader) {
       const k = slotOf.get(u), o0 = offs[0];
       Object.assign(order, { follow: leader.id, off: [offs[k][0] - o0[0], offs[k][1] - o0[1]], rank: mem.indexOf(u) });
       u.order = order; u.path = []; continue;
     }
-    const path = u === leader ? lpath : findPath(terrain, u.x, u.y, t.x, t.y, [u.building, t.building], { startLayer: u.layer || 0 });
+    const path = u === leader ? lpath : findPath(terrain, u.x, u.y, t.x, t.y, [u.building, t.building], { startLayer: u.layer || 0, through, avoid });
     if (!path) continue;
     if (u === leader && far) Object.assign(order, { lead: true, trail: [[u.x, u.y]] });
     u.order = order; u.path = path;
@@ -876,6 +882,7 @@ export function applyCommand(state, ctx, cmd) {
     return;
   }
   if (cmd.type === 'pickupSoldiers' || cmd.type === 'dropSoldiers') return passengerOrder(state,ctx,cmd);
+  if (cmd.type === 'goTo') return goTo(state, ctx, { ...cmd, trucks: Array.isArray(cmd.trucks) ? cmd.trucks.filter(Number.isInteger).slice(0, 20) : [] });
   if (cmd.type === 'dispatch') return dispatch(state, ctx, cmd);
   if (cmd.type === 'mission') return createMission(state, ctx, cmd);
   if (cmd.type === 'missionRoute') return moveRoutePoint(state, ctx, cmd);
@@ -1060,6 +1067,7 @@ export function applyCommand(state, ctx, cmd) {
       if (cmd.type === 'squadMove' && g.focus) { g.focus = null; for (const id of g.unitIds) { const u = state.units.find(v => v.id === id); if (u) u.focus = null; } }
       if (cmd.formation && FORMATIONS[cmd.formation]) g.formation = cmd.formation;
       if (Number.isFinite(cmd.spacing)) g.spacing = Math.max(MIN_SPACING, Math.min(MAX_SPACING, cmd.spacing));
+      if (cmd.type === 'squadMove') { g.through = !!cmd.through; g.avoid = cleanAvoid(cmd.avoid); }
       const mem = g.unitIds.map(id => state.units.find(u => u.id === id)).filter(u => u && u.alive && !u.broken); if (!mem.length) continue;
       if (mem.some(u => u.ride)) { const v = state.units.find(w => w.id === mem.find(u => u.ride).ride); state.log.push({ t: state.time, msg: `${g.name} ${g.unitIds.length > 5 ? 'are' : 'is'} in ${v ? v.name : 'a truck'}: let them out first` }); continue; }
       for (const u of mem) u.board = null;
@@ -1067,6 +1075,7 @@ export function applyCommand(state, ctx, cmd) {
       if (isVehicle(g)) { const v = mem.find(isVehicle); if (!v) continue;
         if (v.fixedGun || v.towGun || v.trip) { state.log.push({ t: state.time, msg: v.trip ? `${v.name}: stop the current trip first` : `${v.name}: move or stop the gun while towing` }); continue; }
         if (cmd.type === 'squadMove' && v.run) { v.run = null; state.log.push({ t: state.time, msg: `${v.name}: supply run cancelled` }); }
+        if (cmd.type === 'squadMove') v.idleAt = null;
         if (cmd.type === 'squadMove' && orderTank(state, ctx, key, g, v, cmd.x, cmd.y, cmd.facing, via) && g.kind === 'gun' && v.mission && v.path.length) {
           v.mission = null; state.log.push({ t: state.time, msg: `${v.name}: moving, fire mission cancelled` }); } continue; }   // moving the gun ends its fire mission
       const c = squadCentre(state, g);
@@ -1124,26 +1133,43 @@ export function applyCommand(state, ctx, cmd) {
 }
 
 // --- M1083 MTV trucks carrying soldiers ---
-export const ridersOf = (state, v) => state.units.filter(p => p.alive && p.ride === v.id);
-export const seatsTaken = (state, v) => state.units.filter(p => p.alive && (p.ride === v.id || p.board === v.id)).length;
-export const rearSeats = v => v.heli ? HELI.seats : TRUCK.seats - v.loads.length * TRUCK.crateSeats;
+export const ridersOf = (state, v) => state.units.filter(p => p.alive && p.ride === v.id && !p.carried);   // (a mortar tube aboard is cargo, not a rider)
+export const seatsTaken = (state, v) => state.units.filter(p => p.alive && !p.carried && (p.ride === v.id || p.board === v.id)).length;
+// A mortar riding with its section (Dec 17, Yusuf) takes one crate's worth of space.
+export const tubesAboard = v => (v.tubes || []).length;
+export const rearSeats = v => v.heli ? HELI.seats : TRUCK.seats - (v.loads.length + tubesAboard(v)) * TRUCK.crateSeats;
 export const seatCap = v => v.heli ? HELI.seats : rearSeats(v) + TRUCK.front;   // everyone a truck can carry now: the back (less crates) and the cab
 export const rearTaken = (state, v) => v.heli ? seatsTaken(state, v) : Math.max(0, seatsTaken(state, v) - TRUCK.front);   // passengers fill the cab first
-export const freeCrates = (state, v) => v.heli ? crateSlots(v) - v.loads.length : Math.floor((rearSeats(v) - rearTaken(state, v)) / TRUCK.crateSeats);
+export const freeCrates = (state, v) => v.heli ? crateSlots(v) - v.loads.length - tubesAboard(v) : Math.floor((rearSeats(v) - rearTaken(state, v)) / TRUCK.crateSeats);
 // cmd { type: 'board', groups: [squad or team keys], truck: unit id }: the men walk to the truck and climb in when it is
 // standing still. A group that would not fit stays where it is.
 export function boardTruck(state, ctx, cmd, groups) {
   const v = state.units.find(u => u.id === cmd.truck); if (!v || !v.alive || v.kind !== 'truck' || v.team !== cmd.team) return;
   if (v.fixedGun || v.towGun || v.trip) { state.log.push({ t: state.time, msg: `${v.name}: reserved for gun crew` }); return; }
   for (const [, g] of groups) {
-    if (isVehicle(g) || g.kind === 'mortar') { state.log.push({ t: state.time, msg: `${g.name}: can't ride in a truck` }); continue; }
+    if (isVehicle(g)) { state.log.push({ t: state.time, msg: `${g.name}: can't ride in a truck` }); continue; }
     const men = g.unitIds.map(id => state.units.find(u => u.id === id)).filter(u => u && u.alive && !u.broken && !u.kind && !u.ride);
     if (!men.length) continue;
+    const tube = g.kind === 'mortar' ? state.units.find(u => u.id === g.tube && u.alive) : null;
+    if (tube && !(v.tubes || []).includes(tube.id) && !reserveTube(state, v, tube, men.filter(u => u.board !== v.id).length)) continue;
     const seats = v.run ? 0 : seatCap(v);
-    if (v.run || seatsTaken(state, v) + men.filter(u => u.board !== v.id).length > seats) { state.log.push({ t: state.time, msg: `${v.name}: cannot board ${g.name} (${seats} seats, including reservations)` }); continue; }
+    if (v.run || seatsTaken(state, v) + men.filter(u => u.board !== v.id).length > seats) { if (tube) releaseTube(state, tube); state.log.push({ t: state.time, msg: `${v.name}: cannot board ${g.name} (${seats} seats, including reservations)` }); continue; }
     for (const u of men) { u.board = v.id; u.order = null; u.path = []; u.focus = null; }
     g.x = g.y = null; state.log.push({ t: state.time, msg: `${g.name}: getting into ${v.name}` });
   }
+}
+// A mortar section's tube goes in with them and takes a crate's space. Returns false (and says why) if it won't fit.
+export function reserveTube(state, v, tube, men = 0) {
+  const room = v.heli ? freeCrates(state, v) >= 1 && seatsTaken(state, v) + men <= HELI.seats
+    : rearSeats(v) - TRUCK.crateSeats >= Math.max(0, seatsTaken(state, v) + men - TRUCK.front);
+  if (!room) { state.log.push({ t: state.time, msg: `${v.name}: no room for ${tube.name} (the mortar takes one crate space)` }); return false; }
+  (v.tubes ||= []).push(tube.id); tube.ride = v.id;
+  return true;
+}
+export function releaseTube(state, tube) {
+  const v = state.units.find(w => w.id === tube.ride);
+  if (v && v.tubes) v.tubes = v.tubes.filter(id => id !== tube.id);
+  tube.ride = null; tube.mounted = false;
 }
 // Walking to the truck; in when close and it has stopped.
 function boardStep(state, ctx, u) {
@@ -1366,7 +1392,8 @@ function followStep(state, ctx, u, o) {
   const { terrain } = ctx;
   const L = state.units.find(v => v.id === o.follow);
   const lo = L && L.alive && L.order && L.order.group === o.group && L.order.lead ? L.order : null;
-  const toFinal = () => { o.follow = null; o.pace = 1; const p = findPath(terrain, u.x, u.y, o.x, o.y, [u.building, o.building], { startLayer: u.layer || 0 }); if (p) u.path = p; else { u.order = null; u.path = []; } };
+  const thr = o.through ? { through: true } : {};
+  const toFinal = () => { o.follow = null; o.pace = 1; const p = findPath(terrain, u.x, u.y, o.x, o.y, [u.building, o.building], { startLayer: u.layer || 0, ...thr }); if (p) u.path = p; else { u.order = null; u.path = []; } };
   if (!lo || !L.path.length) return toFinal();
   if (u.path.length && (state.tick + u.id) % 15) return;
   if (pathLength(L, L.path) < 6 + Math.hypot(...o.off)) return toFinal();
@@ -1396,9 +1423,9 @@ function followStep(state, ctx, u, o) {
     const [bx, by] = trailBack(back), qx = bx - fy * lat, qy = by + fx * lat;
     [dx, dy] = [bx, by];   // his place in the file, or as far out towards it as the ground allows (not all the way back to the middle)
     for (const t of [1, 0.75, 0.5, 0.25]) { const px = bx + (qx - bx) * t, py = by + (qy - by) * t; if (passable(terrain, px, py)) { [dx, dy] = [px, py]; break; } }
-    path = findPath(terrain, u.x, u.y, dx, dy, [u.building], { startLayer: u.layer || 0 });
+    path = findPath(terrain, u.x, u.y, dx, dy, [u.building], { startLayer: u.layer || 0, ...thr });
   } else if (passable(terrain, dx, dy) && !(L.layer && !u.layer)) {
-    path = findPath(terrain, u.x, u.y, dx, dy, [u.building], { startLayer: u.layer || 0, goalLayer: L.layer || 0 });
+    path = findPath(terrain, u.x, u.y, dx, dy, [u.building], { startLayer: u.layer || 0, goalLayer: L.layer || 0, ...thr });
     if (path && pathLength(u, path) > Math.hypot(dx - u.x, dy - u.y) * 1.8 + 6) path = null;   // the place is round a corner: fall in behind
   }
   if (!path) {   // file behind the leader along his trail, rank by rank
@@ -1406,7 +1433,7 @@ function followStep(state, ctx, u, o) {
     const tr = lo.trail; let d = 0, px = L.x, py = L.y;
     for (let k = tr.length - 1; k >= 0; k--) { const [tx, ty] = tr[k]; d += Math.hypot(tx - px, ty - py); px = tx; py = ty; if (d >= back) break; }
     dx = px; dy = py;
-    path = findPath(terrain, u.x, u.y, dx, dy, [u.building], { startLayer: u.layer || 0 });
+    path = findPath(terrain, u.x, u.y, dx, dy, [u.building], { startLayer: u.layer || 0, ...thr });
   }
   const gap = Math.hypot(dx - u.x, dy - u.y);
   o.gap = gap; o.pace = gap > 6 ? 1.3 : gap > 2 ? 1.12 : 0.92;
@@ -1517,6 +1544,7 @@ export function step(state, ctx, dt = TICK) {
   for (const u of alive) {
     if (prep || !u.alive) continue;
     u.cooldown -= dt;
+    if (!u.kind && state.tick % 10 === u.id % 10) u.conc = Math.round(concealment(terrain, u, isPinned(u)) * 100) / 100;
     if (u.kind === 'tank') { tankFire(state, ctx, u, alive, dt); continue; }
     if (u.kind === 'gun') { if (u.wpn !== 'cram') gunFire(state, ctx, u, dt); continue; }
     if (u.heli) { heliFire(state, ctx, u, alive); continue; }
@@ -1542,7 +1570,7 @@ export function step(state, ctx, dt = TICK) {
           continue;
         }
         const threat=u.contact?.source===e.id;
-        if (!threat && !notices(state,u,e,d)) continue;
+        if (!notices(state,u,e,d)) continue;   // being shot at tells him roughly where from, not who (Dec 17)
         // watching an area (ambush): hold fire for enemies outside it unless they are close or shooting at us
         if (f && f.mode === 'watch' && !inZone(f, e.x, e.y) && d > 40 && u.sup < 25 && !threat) { if (d < hd) { hd = d; heard = e; } continue; }
         const score = (threat ? 0.6 : 1)*(f && inZone(f,e.x,e.y)?d*0.5:d);      // the focus area comes first
@@ -1589,6 +1617,7 @@ export function step(state, ctx, dt = TICK) {
       suppressiveFire(state,ctx,u,W,alive,dt,u.contact);
       continue;
     }
+    if (!tgt && areaFire(state, ctx, u, W, alive)) continue;
     if (!tgt || u.cooldown > 0 || u.ammo <= 0) continue;
     const d = Math.hypot(tgt.x - u.x, tgt.y - u.y);
     if (d > range) continue;
@@ -1626,7 +1655,7 @@ export function step(state, ctx, dt = TICK) {
 function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   const { terrain } = ctx;
   u.cooldown = W.interval * (0.8 + rng(state) * 0.4);
-  u.ammo = Math.max(0, u.ammo - W.burst); u.lastShot = state.time;
+  u.ammo = Math.max(0, u.ammo - W.burst); u.lastShot = state.time; markShot(state, u, W.burst > 3 ? 2 : 1);
   if (u.kind !== 'tank') u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
   let p = W.acc * (1 - d / (range * 1.2));
   if (u.path.length && (u.hide || u.order?.reacting || !replying(state,u))) p *= u.kind === 'tank' ? 0.85 : MOVE_MODES[(u.order && u.order.mode) || 'normal'].aim;   // shooting on the move (hurrying: badly; a tank's gun is stabilised)
@@ -1636,6 +1665,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   if (ambush) p *= 1.5;                                            // he was waiting for them
   if (suppressedZone(state, u)) p *= 0.55;                         // under suppressive fire
   p *= 1 - Math.min(0.6, u.sup / 120);                             // suppressed shooters are poor shots
+  if (u.shaken > state.time && !u.kind) p *= SHAKE.aim;             // shells landing round him: shaky aim
   if (tgt.building != null) p *= 0.5;                              // target behind walls
   else p *= 1 - coverAt(terrain, tgt.x, tgt.y);                    // hedges / trees
   if (behindBags(state, tgt, u)) p *= 0.48;
@@ -1646,7 +1676,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   if (!u.kind) p*=0.8*(1-0.38*(u.pressure||0));
   const hit = rng(state) < Math.min(0.72,p);
   const bx = tgt.x + (hit ? 0 : (rng(state) - 0.5) * 6), by = tgt.y + (hit ? 0 : (rng(state) - 0.5) * 6);
-  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit, team: u.team, snd: W.snd, ttl: 0.15 });
+  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit, team: u.team, src: u.id, snd: W.snd, ttl: 0.15 });
   u.lastImpact={x:bx,y:by};
   notifySquad(state,alive,tgt,u);
   // Suppression: the target feels every round, even misses; others near the impact feel it too.
@@ -1750,7 +1780,7 @@ function fireMain(state, ctx, u, x, y, alive, floor = null) {
 }
 function throwFrag(state, ctx, u, tgt, d, alive) {
   u.frags--;
-  u.cooldown = Math.max(u.cooldown, 1.5); u.lastShot = state.time;
+  u.cooldown = Math.max(u.cooldown, 1.5); u.lastShot = state.time; markShot(state, u, 1);
   u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
   const err = (1 + d * 0.035 * (1 + u.sup / 100)) * (u.path.length ? 1.6 : 1), a = rng(state) * Math.PI * 2, r = err * Math.sqrt(rng(state));
   const bx = tgt.x + Math.cos(a) * r, by = tgt.y + Math.sin(a) * r, flight = d / 76 + 0.3;
@@ -1775,7 +1805,7 @@ function throwFrag(state, ctx, u, tgt, d, alive) {
 // from the side or behind) and wrecks anything softer outright. At a building: it bursts inside, hurting and pinning
 // the men in it (the floor it hits worst) and anyone close outside.
 function fireAT(state, ctx, u, A, tgt, d, alive) {
-  u.at.n--; u.atCd = A.every * (0.9 + rng(state) * 0.2); u.cooldown = Math.max(u.cooldown, 2); u.lastShot = state.time; u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
+  u.at.n--; u.atCd = A.every * (0.9 + rng(state) * 0.2); u.cooldown = Math.max(u.cooldown, 2); u.lastShot = state.time; markShot(state, u, 4); u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
   let p = A.acc * (1 - d / (A.max * 2.5)) * (1 - Math.min(0.5, u.sup / 150)); if (tgt.path.length && A !== AT.javelin) p *= 0.75;   // the Javelin's seeker follows a moving target
   const hit = rng(state) < p, a = rng(state) * Math.PI * 2, off = hit ? 0 : 3 + rng(state) * 6, bx = tgt.x + Math.cos(a) * off, by = tgt.y + Math.sin(a) * off, flight = d / A.speed;
   const name = A.short, vehicle = isVehicle(tgt);
@@ -1849,34 +1879,62 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
   if (memory) {
     // The automatic response is an area effect, never a hit on a hidden unit.
     if (u.building!=null && depthTowards(ctx.terrain,u.x,u.y,u.building,f.x,f.y)>WINDOW) return;
-    if (!lineOfSight(ctx.terrain,u.x,u.y,eyeHeight(u),f.x,f.y,1,u.building==null?[]:[u.building]).clear) return;
+    if (!lineOfSight(ctx.terrain,u.x,u.y,eyeHeight(u),f.x,f.y,1.5,[u.building,buildingAt(ctx.terrain,f.x,f.y)].filter(b=>b!=null)).clear) return;
     if (alive.some(o=>o.team===u.team && !o.mounted && Math.hypot(o.x-f.x,o.y-f.y)<f.r)) return;
     u.facing=Math.atan2(f.y-u.y,f.x-u.x);
-  } else if (state.tick % 10 === u.id % 10) u.supSees = lineOfSight(ctx.terrain, u.x, u.y, eyeHeight(u), f.x, f.y, 1, u.building != null ? [u.building] : []).clear || d < 30;
+  } else if (state.tick % 10 === u.id % 10) u.supSees = lineOfSight(ctx.terrain, u.x, u.y, eyeHeight(u), f.x, f.y, 1.5, [u.building, buildingAt(ctx.terrain, f.x, f.y)].filter(b => b != null)).clear || d < 30;   // a house as the area: its walls are what they shoot at
   if (!memory && !u.supSees) return;
   u.supActive = !memory;
   if (u.kind === 'tank') { u.turretGoal = Math.atan2(f.y - u.y, f.x - u.x); if (angDiff(u.turret, u.turretGoal) > 0.08) return; }   // the turret swings onto it first
   else if (!inFront(u, f.x, f.y) && !u.path.length) u.facing = Math.atan2(f.y - u.y, f.x - u.x);
   if (u.cooldown > 0) return;
-  u.cooldown = W.interval * (1.1 + rng(state) * 0.4); u.ammo = Math.max(0, u.ammo - W.burst); u.lastShot = state.time;
+  u.cooldown = W.interval * (1.1 + rng(state) * 0.4); u.ammo = Math.max(0, u.ammo - W.burst); u.lastShot = state.time; markShot(state, u, W.burst > 3 ? 2 : 1);
   const a = rng(state) * Math.PI * 2, r = f.r * Math.sqrt(rng(state)), bx = f.x + Math.cos(a) * r, by = f.y + Math.sin(a) * r;
-  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit: false, team: u.team, snd: W.snd, ttl: 0.15 });
+  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit: false, team: u.team, src: u.id, snd: W.snd, ttl: 0.15 });
   u.lastImpact={x:bx,y:by};
   if (memory) u.areaUntil=state.time+1.6;
   for (const o of alive) {
     if (!o.alive || o.team === u.team || smallArmsProof(o)) continue; const dd = Math.hypot(o.x - bx, o.y - by); if (dd > 7) continue;
     o.sup = Math.min(100, o.sup + W.sup * 0.9 * (o.building != null ? 0.5 : 1 - coverAt(ctx.terrain, o.x, o.y) * 0.4));
-    if (memory) continue;
     contact(state,o,u);
+    if (memory) continue;
     if (dd < 1.2 && rng(state) < (o.building != null ? 0.05 : 0.15)) { o.hp -= W.dmg; o.morale -= 6;
       if (o.hp <= 0) { o.alive = false; o.hp = 0; o.order = null; o.path = []; lostVehicle(state, o); state.log.push({ t: state.time, msg: `${o.name} was killed by suppressive fire from ${u.name}` }); } }
   }
 }
 
+// Area fire (Dec 17, Yusuf): nobody in sight, not walking anywhere, and his side has reported enemy fire from an area
+// he can see into: he puts a burst into it now and then, slower than aimed fire and keeping 40% of his rounds back.
+// It never hits a hidden man, but keeps heads down there. Snipers and anti-tank gunners don't; a Watch focus (an
+// ambush) holds it back.
+export const AREA = { every: 2.4, keep: 0.4, look: 1.5, react: 2.5 };   // react: seconds before a new report is fired into
+function areaFire(state, ctx, u, W, alive) {
+  if (u.path.length || u.weapon === 'sniper' || u.at || u.hide || u.medic || u.work || u.order?.reacting || u.focus?.mode === 'watch' || u.ammo <= W.rounds * AREA.keep) { u.areaPick = null; return false; }
+  const list = state.intel && state.intel[u.team]; if (!list || !list.length) { u.areaPick = null; return false; }
+  if (state.tick % 20 === u.id % 20 || (u.areaPick != null && !list.some(a => a.id === u.areaPick))) {
+    u.areaPick = null; let bd = W.range * 1.05;
+    for (const a of list) {
+      if (state.time - a.t >= INTEL.keep || state.time - (a.t0 ?? a.t) < AREA.react) continue;
+      const d = Math.hypot(a.x - u.x, a.y - u.y); if (d >= bd || d < 12) continue;
+      if (alive.some(o => o.team === u.team && !o.mounted && Math.hypot(o.x - a.x, o.y - a.y) < a.r + 6)) continue;
+      if (u.building != null && depthTowards(ctx.terrain, u.x, u.y, u.building, a.x, a.y) > WINDOW) continue;
+      if (!lineOfSight(ctx.terrain, u.x, u.y, eyeHeight(u), a.x, a.y, AREA.look, [u.building, buildingAt(ctx.terrain, a.x, a.y)].filter(b => b != null)).clear) continue;
+      bd = d; u.areaPick = a.id;
+    }
+  }
+  const a = u.areaPick != null && list.find(e => e.id === u.areaPick); if (!a) return false;
+  if (u.cooldown > 0) return true;
+  if (isPinned(u) && rng(state) < 0.6) { u.cooldown = 1; return true; }
+  const before = u.lastShot;
+  suppressiveFire(state, ctx, u, W, alive, 0, a);
+  if (u.lastShot !== before) u.cooldown *= AREA.every;
+  return true;
+}
+
 // --- Smoke grenades (like the US M18): thrown by hand, up to about 35 m. It starts to pour out 1.5 s after it lands,
 // the cloud is fully grown after about 10 s, the grenade burns for about 60 s (the M18 burns 50-90 s), then the
 // cloud thins and is gone about 20 s later. It drifts slowly downwind. Thick smoke blocks sight both ways.
-export const SMOKE = { range: 35, maxArea: 20, fuse: 1.5, grow: 10, burn: 60, fade: 20, radius: 9, drift: 0.12, block: 4 };
+export const SMOKE = { range: 35, maxArea: 20, fuse: 1.5, grow: 10, burn: 60, fade: 20, radius: 9, drift: 0.12, block: 4, shell: 1.5, shellBurn: 100 };   // Dec 17: shell smoke 1.5x wider and burns 100 s, so a few shells mist a whole area
 // A short, thin dust plume shares the visibility calculation with ordinary smoke.
 // Some animations are queued in advance. Start the cloud when the flash actually appears.
 export const DUST = { grow:0.6, fade:7.4, peak:0.48 };
@@ -1893,8 +1951,9 @@ export function smokeDensity(c,t) {
   if (a<0) return 0;
   if (c.dust) return DUST.peak*Math.max(0,Math.min(a/DUST.grow,1-(a-DUST.grow)/DUST.fade));
   if (a<SMOKE.grow) return a/SMOKE.grow;
-  if (a<SMOKE.burn) return 1;
-  return Math.max(0,1-(a-SMOKE.burn)/SMOKE.fade);
+  const burn=c.burn || SMOKE.burn;
+  if (a<burn) return 1;
+  return Math.max(0,1-(a-burn)/SMOKE.fade);
 }
 export const SMOKE_SHELL = { size: 1.7 };   // a 105 mm smoke shell's cloud is this much bigger than a hand grenade's
 export function smokeCloud(c, t) {   // centre and radius of the cloud now
@@ -1903,7 +1962,7 @@ export function smokeCloud(c, t) {   // centre and radius of the cloud now
     const drift=a*0.42, r=c.radius*(0.5+0.5*Math.min(1,a/DUST.grow)+a*0.04);
     return {id:c.id,dust:true,age:a,x:c.x+Math.cos(c.wind)*drift,y:c.y+Math.sin(c.wind)*drift,r,d:smokeDensity(c,t)};
   }
-  const r = SMOKE.radius * (c.size || 1) * (0.3 + 0.7 * Math.min(1, a / SMOKE.grow)) + Math.max(0, a - SMOKE.burn) * 0.1;
+  const r = SMOKE.radius * (c.size || 1) * (0.3 + 0.7 * Math.min(1, a / SMOKE.grow)) + Math.max(0, a - (c.burn || SMOKE.burn)) * 0.1;
   return { x: c.x + Math.cos(c.wind) * SMOKE.drift * a, y: c.y + Math.sin(c.wind) * SMOKE.drift * a, r, d: smokeDensity(c, t) };
 }
 // Metres of smoke (weighted by how thick it is) on the straight line from a to b.
@@ -1990,6 +2049,13 @@ function mortarStep(state, ctx, u, dt) {
   u.sup = 0; u.morale = 100; u.broken = false; const A = artOf(u);
   const crew = crewOf(state, u), able = crew.filter(c => c.alive && !c.broken);
   const moving = able.some(c => c.shelter || c.order && c.order.group != null && (c.path.length || c.order.follow != null));
+  if (u.ride != null) {   // reserved in (or riding in) a truck or a Chinook
+    const v = state.units.find(w => w.id === u.ride), aboard = crew.filter(c => c.alive && c.ride === u.ride && c.mounted), going = crew.some(c => c.alive && (c.board === u.ride || c.pickup === u.ride));
+    if (v && v.alive && aboard.length) { u.mounted = true; u.x = v.x; u.y = v.y; u.layer = v.layer || 0; u.facing = v.facing || 0; u.deploy = 'carried'; u.deployT = 0; if (u.mission) { u.mission = null; state.log.push({ t: state.time, msg: `${u.name}: loaded, fire mission cancelled` }); } return; }
+    if (!(v && v.alive && going)) releaseTube(state, u);   // everyone out (or the ride is gone): the gunner has it again
+    else { u.mounted = false; u.deploy = 'carried'; u.deployT = 0; u.mission = null;   // on the way to the vehicle: carried, not set up
+      const g = able.find(c => c.role === 'Gunner') || able[0]; if (g) { u.x = g.x; u.y = g.y; u.layer = g.layer || 0; u.facing = g.facing || 0; } return; }
+  }
   if (u.deploy === 'carried') {
     const g = able.find(c => c.role === 'Gunner') || able.find(c => c.role === 'Assistant Gunner') || able[0];
     if (!g) return;   // nobody left to carry it: it stays where it fell
@@ -2563,7 +2629,7 @@ export function shellImpact(state, ctx, sh) {
   takeCover(state, ctx, sh, stopWork);
   if (sh.ammo === 'smoke') {   // a smoke shell (base-ejection, like the M84): a small pop, then a big cloud
     state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', scale: 1, ax: x, ay: y, bx: x, by: y, team: sh.team, snd: 'blast', ttl: 0.7, show: 0.7 });
-    if (!state.smoke) state.smoke = []; state.smoke.push({ id: sh.id, x, y, t0: state.time - SMOKE.fuse * 0, wind: state.wind || 0, team: sh.team, size: A.smoke });
+    if (!state.smoke) state.smoke = []; state.smoke.push({ id: sh.id, x, y, t0: state.time - SMOKE.fuse * 0, wind: state.wind || 0, team: sh.team, size: A.smoke * SMOKE.shell, burn: SMOKE.shellBurn });
     return;
   }
   blastEffect(state,{ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', scale: (kind === 'water' ? 2 : 3) * Math.sqrt(A.crater), water: kind === 'water', ax: x, ay: y, bx: x, by: y, team: sh.team, snd: 'shell', ttl: 1.4, show: 1.4 });
@@ -2576,6 +2642,10 @@ export function shellImpact(state, ctx, sh) {
   for (const o of state.units) {
     if (!o.alive || o.kind === 'tank' || o.mounted || aloft(o)) continue;   // a 105 mm near miss does not hurt an Abrams (men in an M1083 MTV truck go with it)
     const dist = Math.hypot(o.x - x, o.y - y), sameHouse = hitB != null && o.building === hitB;
+    // Dec 17 (Yusuf): a shell that lands near enough to be felt but too far to hurt still makes men duck and spoils
+    // their aim for a while: out to SHAKE.reach times the suppression radius.
+    if (dist <= B.sup * SHAKE.reach && !isVehicle(o)) o.shaken = Math.max(o.shaken || 0, state.time + SHAKE.time * (dist <= B.sup ? 1 : 0.6));
+    if (dist > B.sup && dist <= B.sup * SHAKE.reach && !sameHouse && !isVehicle(o)) { o.sup = Math.min(100, o.sup + SHAKE.sup * (1 - (dist - B.sup) / (B.sup * (SHAKE.reach - 1))) * (o.building != null ? 0.6 : 1)); continue; }
     if (dist > B.sup && !sameHouse) continue;
     const fall = Math.max(0, 1 - dist / B.sup); let dmg = 0;
     if (sameHouse) {   // Closed layers protect occupants from direct damage.

@@ -232,7 +232,13 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   // would be a shorter path between two wings of the same building.
   let cost = opts.indoor!=null ? (i => type[i]===T.BUILDING && building[i]===opts.indoor ? 1 : Infinity)
     : veh ? (i => { const v = vehSpeedAt(terrain,i); return v ? VEH_SPEED.car / v : Infinity; })
-    : (i => type[i] === T.BUILDING ? (seeking || allow.has(building[i]) ? 1.3 : Infinity) : COST[type[i]]);
+    : (i => type[i] === T.BUILDING ? (seeking || allow.has(building[i]) ? 1.3 : opts.through ? 1.6 : Infinity) : COST[type[i]]);   // through: in one door and out another (Dec 17)
+  // Ground to keep away from (where friends were just shot): a cell inside a circle costs up to 1 + w times as much.
+  if (opts.avoid && opts.avoid.length && opts.indoor == null) { const base = cost, extra = new Map();
+    for (const a of opts.avoid) { const [ax, ay] = terrain.toCell(a.x, a.y), R = Math.ceil(a.r / CELL);
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const d = Math.hypot(dx, dy) * CELL; if (d > a.r || !terrain.inside(ax + dx, ay + dy)) continue;
+        const k = (ay + dy) * w + ax + dx, m = (a.w || 6) * (1 - d / a.r); if (m > (extra.get(k) || 0)) extra.set(k, m); } }
+    cost = i => { const c = base(i); return c === Infinity ? c : c * (1 + (extra.get(i) || 0)); }; }
   // Own wire is a wall and sandbags are slow going for soldiers on foot. A man standing in his own wire can still step
   // out of it (the start cell is never tested).
   const team = opts.team !== undefined ? opts.team : terrain.walker, bit = !veh && opts.indoor == null && TEAM_BIT[team] && terrain.wireCells ? TEAM_BIT[team] : 0;

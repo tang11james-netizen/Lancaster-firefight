@@ -441,7 +441,21 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.fillStyle = `rgba(200,200,195,${0.6 * (1 - t)})`; ctx.beginPath(); ctx.arc(e.ax + Math.cos(d) * (2 + t * 5) * k, e.ay + Math.sin(d) * (2 + t * 5) * k, (2 + t * 4) * k, 0, 7); ctx.fill(); continue; }
       if (e.kind === 'launch') { ctx.setLineDash([1, 1.5]); ctx.strokeStyle = 'rgba(255,240,200,.7)'; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); ctx.setLineDash([]); continue; }
       ctx.strokeStyle = e.team === 'blue' ? 'rgba(255,240,120,.9)' : 'rgba(255,120,80,.9)'; ctx.lineWidth = 0.4;
-      ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke();
+      // A hidden enemy's shot (Dec 17): only the last few metres of the round's flight show, so it points the way
+      // it came from without giving the shooter away.
+      let sx = e.ax, sy = e.ay;
+      if (e.team !== team && e.src != null && !visible.has(e.src)) { const L = Math.hypot(e.ax - e.bx, e.ay - e.by), k = Math.min(1, 18 / Math.max(1, L)); sx = e.bx + (e.ax - e.bx) * k; sy = e.by + (e.ay - e.by) * k; }
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(e.bx, e.by); ctx.stroke();
+    }
+    // Where your side believes enemy fire is coming from (intel.js): a dashed ring with a question mark, fading as the
+    // report gets old. A rough area, not a position.
+    for (const a of (state.intel && state.intel[team]) || []) {
+      const age = state.time - a.t; if (age >= 25) continue;
+      const al = Math.max(0, 1 - age / 25);
+      ctx.save(); ctx.setLineDash([2.5, 2]); ctx.strokeStyle = `rgba(214,58,40,${0.85 * al})`; ctx.fillStyle = `rgba(214,58,40,${0.10 * al})`; ctx.lineWidth = Math.max(0.35, 1.6 / cam.zoom);
+      ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+      const fs = Math.max(3, Math.min(a.r * 0.9, 16 / cam.zoom)); ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = `rgba(214,58,40,${0.9 * al})`; ctx.fillText('?', a.x, a.y);
+      ctx.restore();
     }
     // Orders for selected units.
     ctx.setLineDash([2, 2]); ctx.strokeStyle = 'rgba(42,92,184,.8)'; ctx.lineWidth = 0.5;
@@ -584,8 +598,8 @@ export function makeRenderer(canvas, map, assets = {}) {
       }
       if (u.kind === 'tank') { drawTank(u, sel); return; }
       if (u.kind === 'gun') { drawGun(u, sel); return; }
-      if (u.heli) { drawHeli(u, sel, state.units.filter(p => p.alive && p.ride === u.id).length, state.time); return; }
-      if (u.kind === 'truck') { drawTruck(u, sel, state.units.filter(p => p.alive && p.ride === u.id).length); return; }
+      if (u.heli) { drawHeli(u, sel, state.units.filter(p => p.alive && p.ride === u.id && !p.carried).length, state.time); return; }
+      if (u.kind === 'truck') { drawTruck(u, sel, state.units.filter(p => p.alive && p.ride === u.id && !p.carried).length); return; }
       if (u.mounted) return;   // riding in a truck
       ctx.globalAlpha = u.alive ? 1 : 0.6;
       ctx.fillStyle = u.alive ? COLOURS[u.team] : '#6b6b6b'; ctx.strokeStyle = sel ? '#ffd23a' : '#f4f2ea'; ctx.lineWidth = sel ? r * 0.4 : r * 0.25;

@@ -3,6 +3,7 @@ import { makeFixture, FIXTURE_BBOX } from '../test/fixture.mjs';
 import { osmToGameMap } from '../public/src/sim/osm.js';
 import { buildTerrain, T } from '../public/src/sim/terrain.js';
 import { updatePressure, contact } from '../public/src/sim/reactions.js';
+import { INTEL } from '../public/src/sim/intel.js';
 import { createGame, step, applyCommand, WEAPONS, notices } from '../public/src/sim/game.js';
 
 const map=osmToGameMap(makeFixture(),FIXTURE_BBOX);
@@ -43,7 +44,11 @@ for(const team of ['blue','red']) {
   assert(u.areaUntil>s.time && u.lastImpact,'uses a short area response after losing sight');
   assert(Math.hypot(u.lastImpact.x-old.x,u.lastImpact.y-old.y)<20);
   run(s,8);
-  assert(!u.contact && u.lastShot<6.1,'no tracking or endless blind fire');
+  assert(!u.contact,'contact memory fades');
+  assert(Math.hypot(u.lastImpact.x-old.x,u.lastImpact.y-old.y)<30,'area fire stays on the reported area, not the moved enemy');
+  run(s,INTEL.keep);
+  const quiet=u.lastShot; run(s,5);
+  assert.equal(u.lastShot,quiet,'no endless blind fire once the report is old');
 }
 {
   const [s,u,v]=encounter();

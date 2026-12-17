@@ -1,7 +1,7 @@
 import { DEFENDER_LIMIT, defenderCount } from './sim/capacity.js';
 import { firstObjectiveSetup } from './sim/setup.js';
 import { planner, options } from './planner.js';
-import { inUse, passengerTruck, pickupGroups, canDropSoldiers } from './sim/operations.js';
+import { inUse, passengerTruck, pickupGroups, canDropSoldiers, goToPlaces } from './sim/operations.js';
 import { inNoEntry, inPrep, prepLeft } from './sim/invasion.js';
 import { sharedWalls, opening, structureLimits, CRAM, SHELL_PRICE } from './sim/field.js';
 import { groupOwner, crewPrice, crewOf, crewWork, fundsLeft, freeDrop, supplyName } from './sim/game.js';
@@ -411,7 +411,7 @@ async function start() {
   const focusAll = () => myGroups().filter(([, g]) => g.focus).map(([key, g, sq]) => ({ ...g.focus, key, c: squadCentre(st_(), g), sel: selGroups.has(key) || selGroups.has(String(sq.id)) }))
     .concat(mySquads().filter(sq => sq.focus && sq.teams && sq.teams.length && !sq.teams.some(t => t.focus)).map(sq => ({ ...sq.focus, key: String(sq.id), c: squadCentre(st_(), sq), sel: selGroups.has(String(sq.id)) })));
   let focusPlace = null, focusDrag = null;   // 'watch' | 'suppress' while choosing where; {x, y, r} while dragging the radius
-  const startFocus = mode => { if (!selGroups.size) return; if (mode === 'fire' && !selGun()) return; if (mode === 'supply' && !selTrucks().length) return; if (mode === 'board' && !riders().length) return; if (isEngLoad(mode) && !selEngineers().length) return; focusPlace = mode; drawLine = null; $('resupplyMenu').hidden = true; $('focusHint').hidden = false; const touch = matchMedia('(pointer: coarse)').matches;
+  const startFocus = mode => { if (!selGroups.size) return; if (mode === 'fire' && !selGun()) return; if (mode === 'supply' && !selTrucks().length) return; if (mode === 'board' && !riders().length) return; if (isEngLoad(mode) && !selEngineers().length) return; focusPlace = mode; drawLine = null; $('focusHint').hidden = false; const touch = matchMedia('(pointer: coarse)').matches;
     $('cancelMission').hidden = mode !== 'fire';
     $('focusHint').classList.toggle('mission',mode==='fire' || mode==='passengers');
     $('focusHint').textContent = mode === 'passengers' ? 'Choose a drop-off on the map. The truck will stop and unload everyone aboard.'
@@ -434,7 +434,7 @@ async function start() {
     if (line) { const g = selEngineers().find(([, gg]) => engCrate(st_(), gg, what)); send({ type: 'lay', groups: g ? [g[0]] : selEngineers().map(([k]) => k), what, line }); }
     endFocus(); updatePanel(); };
   // groups that can ride in a truck: foot soldiers (not vehicles or mortar sections) who are not already in one
-  const riders = () => selKeys().filter(k => { const g = groupOf(st_(), k); return g && !isVehicle(g) && g.kind !== 'mortar' && !g.unitIds.some(id => st_().units.find(u => u.id === id && u.ride)); });
+  const riders = () => selKeys().filter(k => { const g = groupOf(st_(), k); return g && !isVehicle(g) && !g.unitIds.some(id => st_().units.find(u => u.id === id && u.ride)); });
   const selTrucks = () => selKeys().map(k => groupOf(st_(), k)).filter(g => g && g.kind === 'truck').map(g => st_().units.find(v => v.id === g.unitIds[0])).filter(u => u && u.alive);
   const runText = v => { const r = v.run; return r.phase === 'retrieve' ? 'collecting ground crate' : r.phase === 'toBase' ? 'collecting from ' + (r.pickup?.name || 'base') : r.phase === 'loading' ? `loading (${Math.ceil(r.t)} s)` : r.phase === 'toDrop' && r.refill ? 'returning from base' : r.phase === 'toDrop' ? (freeDrop(r.ammo) ? 'driving to the drop point' : 'driving to the guns') : `unloading (${Math.ceil(r.t)} s)`; };
   const myGunSpots = () => mine().filter(u => u.kind === 'gun' && u.wpn !== 'cram').map(u => gunSpot(u));
@@ -633,7 +633,7 @@ async function start() {
     else if (k === 'x') stop();
     else if (k === '1') setFormation('line'); else if (k === '2') setFormation('column'); else if (k === '3') setFormation('double'); else if (k === '4') setFormation('arrow');
     else if (k === '[' || k === '-') changeSpacing(-1); else if (k === ']' || k === '=' || k === '+') changeSpacing(+1);
-    else if (k === 't') startFocus('watch'); else if (k === 'f') startFocus('suppress'); else if (k === 'k') startFocus('smoke'); else if (k === 'r') startFocus('fire'); else if (k === 'l') toggleResupply(); else if (k === 'backspace' || k === 'delete') clearFocus();
+    else if (k === 't') startFocus('watch'); else if (k === 'f') startFocus('suppress'); else if (k === 'k') startFocus('smoke'); else if (k === 'r') startFocus('fire'); else if (k === 'backspace' || k === 'delete') clearFocus();
     else if (k === 'b') startFocus('board'); else if (k === 'u') { if (selTrucks().length) send({ type: 'unload', groups: selKeys() }); }
     else if (k === 'z') setMode('sneak'); else if (k === 'n') setMode('normal'); else if (k === 'h') setMode('hurry');
     else if (k === 'tab') { e.preventDefault(); cycleTeam(); syncSel(); updatePanel(); }
@@ -679,13 +679,13 @@ async function start() {
     passengerSelection=show ? v.id : null;
     $('passengerCtl').hidden=!show;
     if (!show) return;
-    const picking=!v.trip && !v.order && focusPlace!=='passengers';
+    const picking=!v.trip && !v.order && !(v.alt>0) && focusPlace!=='passengers';
     $('passengerGroup').hidden=$('pickUpSoldiers').hidden=!picking;
     if (picking) {
       const groups=pickupGroups(st,v,TEAM);
       options($('passengerGroup'),groups.map(g=>{
-        const location = g.men.every(u=>u.atBase) ? 'Army base' : 'Grid '+gridRef(map,g.x,g.y);
-        return [g.key,g.name+' · '+g.men.length+' · '+location];
+        const location = g.base ? 'idle at the army base' : 'Grid '+gridRef(map,g.x,g.y);
+        return [g.key,g.name+' · '+g.men.length+(g.tube?' + mortar':'')+' · '+location];
       }),'No available group fits');
       $('pickUpSoldiers').disabled=!groups.length;
     }
@@ -695,8 +695,8 @@ async function start() {
       : drop ? v.trip ? 'Choose a drop-off now or wait until everyone boards.' : 'Ready to drop off everyone aboard.'
       : v.order ? 'Stop the truck before requesting a pickup.' : '';
   }
-  const toggleResupply = () => { if (!selTrucks().length) return; const m = $('resupplyMenu'); m.hidden = !m.hidden; };
-  $('deliveryBtn').onclick = toggleResupply;
+  // Go to (Dec 17, Yusuf): the selected trucks / Chinooks go and wait at a base or an objective. Replaces Deliver to map.
+  $('goToSel').onchange = () => { const dest = $('goToSel').value; if (dest) send({ type: 'goTo', trucks: selTrucks().map(v => v.id), dest }); $('goToSel').value = ''; updatePanel(); };
   // Resupply (Dec 16, Yusuf): choose each of the truck's three crates; "—" leaves that space empty.
   const refillOpts = [['', '— empty —']];
   for (const [cal, spec] of Object.entries(ART)) { if (cal === 'cram') continue;
@@ -713,14 +713,11 @@ async function start() {
   };
   const cargoText = v => {
     if (v.trip) return v.trip.phase + ' · ' + v.trip.label + ' → ' + v.trip.name;
+    const idle = v.idleAt && !v.run ? (v.order ? ' · going to ' : ' · waiting at ') + v.idleAt.name : '';
     const cargo = v.loads.map(loadText).join(', ') || 'empty';
     return v.heli ? `${v.loads.length}/${crateSlots(v)} crates (${cargo}) · ${ridersOf(st_(), v).length}/${HELI.seats} seats used${aloft(v) ? ` · flying, ${Math.round(v.speed * 3.6)} km/h` : ''}`
-      : `${v.loads.length}/3 crates (${cargo}) · ${ridersOf(st_(), v).length}/${rearSeats(v)} rear seats used`;
+      + idle : `${v.loads.length}/3 crates (${cargo})${v.tubes?.length ? ' + ' + v.tubes.length + ' mortar' : ''} · ${ridersOf(st_(), v).length}/${rearSeats(v)} rear seats used` + idle;
   };
-  document.querySelectorAll('#resupplyMenu button.sub').forEach(b => b.onclick = () => { const sub = $(b.dataset.sub), open = sub.hidden;
-    document.querySelectorAll('#resupplyMenu .submenu').forEach(x => x.hidden = true); document.querySelectorAll('#resupplyMenu button.sub').forEach(x => x.classList.remove('open'));
-    sub.hidden = !open; b.classList.toggle('open', open); });
-  document.querySelectorAll('#resupplyMenu button[data-load]').forEach(b => b.onclick = () => { supplyAmmo = b.dataset.load; startFocus('supply'); });
   $('wireBtn').onclick = () => startFocus('wire'); $('minesBtn').onclick = () => startFocus('mines'); $('ceaseBtn').onclick = () => { if (selGun()) send({ type: 'ceaseFire', groups: selKeys() }); updatePanel(); };
   document.querySelectorAll('#artyCtl button[data-rounds]').forEach(b => b.onclick = () => { artyRounds = +b.dataset.rounds; updatePanel(); if (focusPlace === 'fire') startFocus('fire'); });
   document.querySelectorAll('#teamCtl button').forEach(b => b.onclick = () => { const k = selKeys()[0]; if (!k) return; const sid = String(parseInt(k, 10)); selectKey(sid + b.dataset.team); syncSel(); updatePanel(); });
@@ -835,8 +832,10 @@ async function start() {
     { const tr = selTrucks(), carry = tr.filter(v => ridersOf(st, v).length); $('unloadCtl').hidden = !carry.length; $('rideState').textContent = carry.map(v => `${v.name}: ${ridersOf(st, v).length} of ${rearSeats(v)} seats taken`).join(' · ');
       const canRide = riders().length > 0 && mine().some(u => u.kind === 'truck'), inTruck = gs.filter(g => !isVehicle(g)).map(g => g.unitIds.map(id => st.units.find(u => u.id === id)).find(u => u && u.alive && u.ride)).filter(Boolean);
       $('boardCtl').hidden = !canRide && !inTruck.length; $('boardBtn').hidden = !canRide; $('boardState').textContent = inTruck.map(u => `in ${(st.units.find(v => v.id === u.ride) || {}).name || 'a truck'}`).join(' · '); }
-    { const tr = selTrucks(); passengerControls(st,tr); $('supplyCtl').hidden = !tr.length; if (!tr.length) $('resupplyMenu').hidden = true;
-      document.querySelectorAll('#resupplyMenu button[data-load]').forEach(b => { const n = { wire: `${ENG.wire.crate} m`, mines: `${ENG.mines.crate}` }[b.dataset.load]; if (n) b.textContent = `${b.dataset.load === 'wire' ? 'Barbed wire crates' : 'Anti-tank mines'} (${n})`; });
+    { const tr = selTrucks(); passengerControls(st,tr); $('supplyCtl').hidden = !tr.length;
+      { const places = goToPlaces(st, TEAM), key = places.map(p => p.id).join('|');
+        if ($('goToSel').dataset.key !== key) { $('goToSel').dataset.key = key; options($('goToSel'), [['', 'Go to…'], ...places.map(p => [p.id, p.name])], 'Nowhere to go'); }
+        $('goToSel').disabled = !places.length || tr.every(t => t.trip || t.towGun || t.run || t.convoy); }
       const heli=tr.length===1 && tr[0].heli ? tr[0] : null;
       $('airPickupCtl').hidden=!heli;
       if (heli) {
@@ -847,7 +846,6 @@ async function start() {
       $('dropCrate').disabled = !tr.some(v => !v.trip && !v.towGun && !v.run && v.loads.length && (!v.heli || (!v.order && !v.alt)));
       $('resupplyBtn').disabled = !tr.some(v => !v.trip && !v.towGun && !v.run && (v.heli ? v.loads.length < crateSlots(v) : rearSeats(v) - ridersOf(st, v).length >= TRUCK.crateSeats));
       for (const sel of document.querySelectorAll('#refillSlots .refillType.heliOnly')) sel.hidden = !tr.some(v => v.heli);
-      if (tr.length) $('deliveryBtn').disabled = tr.every(t=>t.trip || t.towGun || t.run);
       if (tr.length) $('supplyState').textContent = tr.map(v => `${v.name}: ${cargoText(v)}${v.run ? ' · ' + runText(v) : ''}`).join(' · '); }
     { const eg = selEngineers(); $('engCtl').hidden = !eg.length;
       if (eg.length) { const wc = eg.map(([, g]) => engCrate(st, g, 'wire')).find(Boolean), mc = eg.map(([, g]) => engCrate(st, g, 'mines')).find(Boolean), job = eg.map(([, g]) => g.job).find(Boolean);
