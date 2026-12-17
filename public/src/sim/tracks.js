@@ -20,7 +20,7 @@ export function makeTracks(ctx) {
   const segs = [];          // { x0, y0, x1, y1, g: half the gap between the two ruts, w: rut width, k: kind }
   function update(units, canSee = () => true) {
     for (const u of units) {
-      if (u.kind !== 'tank' && u.kind !== 'truck') continue;
+      if ((u.kind !== 'tank' && u.kind !== 'truck') || u.heli) continue;
       if (!u.alive || u.layer || !canSee(u)) { last.delete(u.id); continue; }
       const p = last.get(u.id);
       if (!p) { last.set(u.id, { x: u.x, y: u.y }); continue; }

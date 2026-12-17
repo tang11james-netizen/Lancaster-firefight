@@ -233,7 +233,7 @@ export function behindBags(s, u, source) {
   return false;
 }
 
-export const idleTruck = (s,t,team) => t?.alive && t.team === team && t.kind === 'truck' && !t.fixedGun &&
+export const idleTruck = (s,t,team) => t?.alive && t.team === team && t.kind === 'truck' && !t.heli && !t.fixedGun &&
   !t.towGun && !t.run && !t.trip && !t.convoy && !t.order && !t.immobile && !seatsTaken(s,t);
 export function atBase(s,team) {
   const b = s.sides[team].base;
@@ -250,7 +250,7 @@ export function atBase(s,team) {
 // as objective deliveries. Only ordinary defender logistics trucks can take them.
 export function passengerTruck(s, v, team) {
   return !!s.invasion && team === roleTeam(s,'defender') && !s.winner && v?.alive &&
-    v.team === team && v.kind === 'truck' && !v.fixedGun && !v.towGun && !v.immobile && !v.run;
+    v.team === team && v.kind === 'truck' && !v.heli && !v.fixedGun && !v.towGun && !v.immobile && !v.run;
 }
 
 export function pickupGroups(s, v, team) {

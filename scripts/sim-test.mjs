@@ -1125,4 +1125,33 @@ assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.
   JSON.parse(JSON.stringify(st));
   console.log(`invasion money: defender $${st.musters.blue.money}M, attacker $${st.musters.red.money}M; winner ${st.winner} (${st.winReason})`);
 }
+// Chinook (Dec 17): bought for £50M, 2 pilots + 2 door gunners, 33 seats, 6 + 2 crates (no seats used), flies over
+// everything at up to 300 km/h and lands on clear ground; untouchable in the air; door gunners fire to their own side.
+{
+  const G = await import('../public/src/sim/game.js'), A = await import('../public/src/sim/air.js');
+  assert.equal(G.CATALOGUE.find(c => c.id === 'chinook').cost, 50);
+  const st = createGame(map, terrain, { seed: 5, army: { rifle: 2, chinook: 1 } }); st.paused = false;
+  for (const u of st.units) if (u.team === 'red') { u.x = u.y = -1e6; u.building = null; u.ammo = 0; }
+  const h = st.units.find(u => u.heli), hq = st.squads.find(q => q.id === h.squad), send = c => applyCommand(st, ctx, { team: 'blue', ...c });
+  assert(hq.unitIds.length === 5 && A.clearGround(terrain, h.x, h.y), 'crew of 4, parked on clear ground');
+  const sq = st.squads.filter(q => q.team === 'blue' && q.type === 'rifle');
+  send({ type: 'board', groups: sq.map(q => String(q.id)), truck: h.id });
+  let i; for (i = 0; i < 20 * 90 && G.ridersOf(st, h).length < 18; i++) step(st, ctx);
+  assert.equal(G.ridersOf(st, h).length, 18); assert.equal(G.seatCap(h), 33); assert.equal(G.freeCrates(st, h), 8, 'crates take no seats');
+  const tx = h.x > 0 ? -300 : 300, ty = h.y > 0 ? -300 : 300; const x0 = h.x, y0 = h.y; send({ type: 'squadMove', groups: [String(h.squad)], x: tx, y: ty });
+  let top = 0, high = 0, hit = false; const t0 = st.time;
+  for (i = 0; i < 20 * 120 && (h.order || h.alt > 0); i++) { step(st, ctx); top = Math.max(top, h.speed); high = Math.max(high, h.alt); if (h.alt > 10) hit ||= st.units.some(u => u.alive && u.team === 'red' && u.targetId === h.id); }
+  console.log('Chinook: 18 men aboard, flew %d m in %s s (top %d km/h, %d m up), landed on clear ground %s', Math.round(Math.hypot(tx - x0, ty - y0)), (st.time - t0).toFixed(0), Math.round(top * 3.6), Math.round(high), A.clearGround(terrain, h.x, h.y));
+  assert(!h.order && h.alt === 0 && A.clearGround(terrain, h.x, h.y) && top <= A.HELI.speed + 1e-9 && G.ridersOf(st, h).every(r => r.x === h.x && r.y === h.y));
+  send({ type: 'unload', groups: [String(h.squad)] }); assert.equal(G.ridersOf(st, h).length, 0, 'everyone out once landed');
+  send({ type: 'resupply', groups: [String(h.squad)], loads: Array.from({ length: 8 }, (_, k) => ({ cal: 'l118', ammo: k % 2 ? 'wire' : 'he' })) });
+  for (i = 0; i < 20 * 300 && h.run; i++) step(st, ctx);
+  assert.equal(h.loads.length, 8, 'a Chinook brings back eight crates');
+  const red = st.units.find(u => u.team === 'red' && u.alive && !u.kind);
+  Object.assign(red, { x: h.x + Math.cos(h.facing + Math.PI / 2) * 150, y: h.y + Math.sin(h.facing + Math.PI / 2) * 150, building: null, floor: 0, layer: 0, hp: 100 });
+  const gR = st.units.find(u => u.vehicle === h.id && u.door === 1), gL = st.units.find(u => u.vehicle === h.id && u.door === -1), aR = gR.ammo, aL = gL.ammo;
+  for (i = 0; i < 20 * 20 && red.alive; i++) step(st, ctx);
+  assert(!red.alive && gR.ammo < aR && gL.ammo === aL, 'the door gunner on that side kills him; the other one holds fire');
+  JSON.parse(JSON.stringify(st));
+}
 console.log('ALL OK');

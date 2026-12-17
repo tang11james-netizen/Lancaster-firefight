@@ -117,7 +117,7 @@ export const inNoEntry = (state, ctx, x, y) => { const t = noEntryTest(state, ct
 export function noEntryBefore(state, ctx) {
   if (!state.invasion) return null;
   const def = roleTeam(state, 'defender'), out = new Map();
-  for (const u of state.units) if (u.alive && u.team === def && !u.mounted) out.set(u.id, [u.x,u.y,u.layer,u.floor,u.building,u.path?.[0]]);
+  for (const u of state.units) if (u.alive && u.team === def && !u.mounted && !(u.alt > 0)) out.set(u.id, [u.x,u.y,u.layer,u.floor,u.building,u.path?.[0]]);
   return out;
 }
 export function noEntryAfter(state, ctx, before) {
