@@ -3,11 +3,12 @@ import { DEFENDER_LIMIT, defenderCount, fitsDrop } from './capacity.js';
 import { changeKit, releaseStation, staffPositions, rescueStep } from './garrison.js';
 import { T, findPath, vehPassable } from './terrain.js';
 import { inZone } from './zones.js';
-import { landingSpot } from './air.js';
 import { areaCommand, runAreas } from './areas.js';
-import { roleTeam, inNoEntry, inPrep } from './invasion.js';
+import { roleTeam, inNoEntry, inNoAttack, inNoPlayer, inPrep } from './invasion.js';
 import { ENG, supplyFor, pieceNeed, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, ART, seatsTaken, rearSeats, seatCap, TRUCK,
-  canBoard, musterPoints, driveTo, driveDestination, dropCrate, unloadTruck, ridersOf, supplyBase, loadText } from './game.js';
+  driveTo, driveDestination, dropCrate, unloadTruck, ridersOf, supplyBase, loadText, freeCrates, reserveTube, releaseTube } from './game.js';
+import { HELI, landingSpot } from './air.js';
+import { floorNodes } from './nodes.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const inside = (o, p) => inZone(o, p.x, p.y);
@@ -107,7 +108,13 @@ export function planCommand(s, ctx, cmd) {
     const slot=cmd.slot ?? 'guard';
     if (!['guard','hmg','sniper','medic','reserve'].includes(slot) || (['medic','reserve'].includes(slot) && building==null)) return;
     if (cmd.building!=null && cmd.building!==building) return;
-    z.posts.push({ id: uid(s), x, y, floor, building, slot, face: Number.isFinite(cmd.face) ? cmd.face : null, unit: null });
+    let px = x, py = y, face = Number.isFinite(cmd.face) ? cmd.face : null;
+    if ((slot === 'hmg' || slot === 'sniper') && building != null) {   // Dec 17 (Yusuf): a gun or sniper post looks out of a window: the nearest one on that floor
+      let best = null, bd = 12;
+      for (const n of floorNodes(ctx, building, floor)) { if (n.tag !== 'window') continue; const d = Math.hypot(n.x - x, n.y - y); if (d < bd && !z.posts.some(p => p.floor === floor && Math.hypot(p.x - n.x, p.y - n.y) < 0.7)) { bd = d; best = n; } }
+      if (best) { px = best.x; py = best.y; if (face == null) face = best.face; }
+    }
+    z.posts.push({ id: uid(s), x: px, y: py, floor, building, slot, face, unit: null });
     return;
   }
   if (cmd.action!=='build' || !['wire','mines','sandbags','traps','shelter'].includes(cmd.what)) return;
@@ -191,7 +198,7 @@ export function runPlans(s, ctx) {
     // Dec 16 (Yusuf): once the preparation time is over, builders who hold a post or a squad area drop their tools
     // and take it up; only idle engineers and idle troops carry on building.
     const prep = inPrep(s), holder = new Map(z.posts.filter(p=>p.unit!=null).map(p=>[p.unit,p]));
-    if (!prep) for (const u of soldiers) if (u.work?.plan && (holder.has(u.id) || u.area)) {
+    if (!prep) for (const u of soldiers) if (u.work?.plan && (holder.has(u.id) || (u.area && !u.eng))) {   // (Dec 17: engineers keep building)
       u.work = null; u.order = null; u.path = [];
       if (holder.has(u.id)) sendToPost(ctx.terrain,u,holder.get(u.id));
     }
@@ -202,8 +209,8 @@ export function runPlans(s, ctx) {
       const crate = s.crates.find(k => !inUse(s,k) && k.team === team && k.ammo === supplyFor(job.what) && k.n >= pieceNeed(job.what) - 1e-6 && inside(o,k));
       // Any soldier on foot in the objective can build; only combat engineers lay mines. During the preparation time
       // soldiers holding posts or squad areas help too; afterwards only idle ones do.
-      const idle = u => !u.order || (prep && (u.order.post || u.order.area || u.order.reserve));
-      const busy = u => !prep && (holder.has(u.id) || u.area);
+      const idle = u => !u.order || (prep && (u.order.post || u.order.area || u.order.reserve)) || (u.eng && (u.order.engCover || u.order.area || u.order.reserve));
+      const busy = u => !prep && (holder.has(u.id) || (u.area && !u.eng));
       const engineers = soldiers.filter(u => (u.eng || job.what !== 'mines') && fit(u) && idle(u) && !busy(u) && !s.squads.find(q => q.id === u.squad)?.job)
         .sort((a,b) => (b.eng?1:0) - (a.eng?1:0));
       if (!crate || !engineers.length) {
@@ -218,6 +225,37 @@ export function runPlans(s, ctx) {
         u.work = { key:String(g.id), phase:'fetch', plan:true }; u.focus = null; u.order = null; u.path = [];
       }
     }
+    engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep);
+  }
+}
+
+// Dec 17 (Yusuf): while there is anything to build at the objective every combat engineer there builds: one whose
+// squad has no job of its own joins a job under way (same pieces, same crate). With nothing he can build (no job, or
+// no supplies left), he doesn't stand about: he goes into the nearest building in the objective and takes cover there.
+function engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep) {
+  const t = ctx.terrain, crateOk = j => { const k = s.crates.find(c => c.id === j.crate); return k && k.n >= pieceNeed(j.what) - 1e-6; };
+  const running = s.squads.filter(q => q.job && q.job.zone === index && q.job.planId && q.job.tasks.some(p => p.s === 0) && crateOk(q.job));
+  const men = soldiers.filter(u => u.eng && fit(u) && !u.work && !holder.has(u.id) && (!u.order || u.order.reserve || u.order.area || (u.order.engCover && !u.path.length)));
+  if (!men.length) return;
+  const occupied = new Set(soldiers.filter(u => u !== null).map(u => u.order || u).filter(p => !p.floor).map(p => t.at(p.x, p.y)));
+  let rooms = null;
+  for (const u of men) {
+    const q = s.squads.find(g => g.id === u.squad); if (!q) continue;
+    let job = q.job && q.job.zone === index && q.job.tasks.some(p => p.s === 0) && crateOk(q.job) ? q.job : null;
+    if (!job && !q.job) { const at = j => { const p = j.tasks.find(k => k.s === 0) || j.tasks[0], c = p.p || p.a; return { x: c[0], y: c[1] }; };
+      const r = running.slice().sort((a, b) => distance(at(a.job), u) - distance(at(b.job), u))[0];
+      if (r) { job = q.job = { what: r.job.what, crate: r.job.crate, tasks: r.job.tasks, planId: r.job.planId, zone: index, shared: r.id };
+        s.log.push({ t: s.time, msg: `${q.name} joins the ${ENG[r.job.what]?.name || r.job.what} work` }); } }
+    if (job) {
+      u.work = { key: String(q.id), phase: 'fetch', plan: true }; u.focus = null; u.order = null; u.path = []; continue; }
+    // nothing to build: into cover in a building, unless he is already inside one (or holding an area)
+    if (u.building != null || u.area || u.order?.engCover) continue;
+    rooms ||= indoorRooms(t, o);
+    const options = rooms.filter(r => !occupied.has(t.at(r.x, r.y))).sort((a, b) => distance(a, u) - distance(b, u));
+    for (const room of options.slice(0, 8)) if (sendToPost(t, u, room)) {
+      u.order.reserve = true; u.order.engCover = true; occupied.add(t.at(room.x, room.y));
+      if (!z.coverSaid || s.time - z.coverSaid > 20) { z.coverSaid = s.time; s.log.push({ t: s.time, msg: `${q.name}: nothing left to build with, taking cover inside` }); }
+      break; }
   }
 }
 
@@ -247,62 +285,42 @@ export function atBase(s,team) {
   });
 }
 
-// Direct rides and parking are available to both sides' general transports.
-export function passengerTruck(s,v,team) {
-  return !!s.invasion && !s.winner && v?.alive && v.team===team && v.kind==='truck' &&
-    !v.fixedGun && !v.towGun && !v.immobile && !v.run && !v.convoy;
+// Direct passenger orders use the same seat reservations, boarding and unload steps
+// as objective deliveries. Every logistics truck and Chinook can take them, on either side (Dec 17, Yusuf).
+export function passengerTruck(s, v, team) {
+  return !!s.invasion && !s.winner && v?.alive &&
+    v.team === team && v.kind === 'truck' && !v.fixedGun && !v.towGun && !v.immobile && !v.run && !v.convoy;
 }
-
-export function transportStops(s,team) {
-  const bases=musterPoints(s,team).map(p=>({id:p.id,name:p.base?'Army base':p.name,x:p.x,y:p.y}));
-  const warehouse=s.sides[team].warehouse;
-  if (warehouse) bases.push({...warehouse,id:'warehouse',name:'Supply warehouse'});
-  for (const [i,o] of s.invasion.objectives.entries()) if(o.drop)
-    bases.push({id:'zone-'+i,name:o.n+' · '+o.name,zone:i,...o.drop});
-  return bases;
-}
-
-const restricted=(s,ctx,v,x,y)=>v.team===roleTeam(s,'defender') && inNoEntry(s,ctx,x,y);
-function stopPoint(s,ctx,v,x,y) {
-  if (restricted(s,ctx,v,x,y)) return null;
-  const p=v.heli ? landingSpot(s,ctx.terrain,x,y,v,160,(a,b)=>!restricted(s,ctx,v,a,b))
-    : driveDestination(ctx.terrain,x,y);
-  return p && !restricted(s,ctx,v,...p) ? p : null;
-}
-
-export function parkTransport(s,ctx,cmd) {
-  const v=unit(s,cmd.truck);
-  if (!passengerTruck(s,v,cmd.team) || v.trip || s.units.some(u=>u.alive && u.board===v.id)) return;
-  const stop=transportStops(s,cmd.team).find(p=>p.id===cmd.destination);
-  if (!stop) return;
-  const target=stop.zone!=null && !v.heli ? parkingSpot(s,ctx,v,s.invasion.objectives[stop.zone]) : stop;
-  const p=stopPoint(s,ctx,v,target.x,target.y);
-  if (!p || !driveTo(s,ctx,v,...p)) return say(s,'No reachable stop near '+stop.name);
-  // No trip or supply run is attached, so arrival leaves cargo and riders intact.
-  if (v.order) v.order.stopName=stop.name;
-  say(s,v.name+' · Go to '+stop.name);
+// Defenders can't drive into the no-entry zone; the attackers' vehicles can go anywhere.
+const barred = (s, ctx, team, x, y) => team === roleTeam(s,'defender') ? inNoEntry(s,ctx,x,y) : !!s.invasion && (inNoAttack(s,ctx,x,y) || inNoPlayer(s,ctx,x,y));   // Dec 17: attackers not south of the defenders-only line
+// Where a truck stops (a road) or a Chinook lands (clear ground) to be near (x, y).
+function stopNear(s, ctx, v, x, y) {
+  if (!v.heli) return driveDestination(ctx.terrain,x,y);
+  return landingSpot(s, ctx.terrain, x, y, v, 400, (px, py) => !barred(s, ctx, v.team, px, py));
 }
 
 export function pickupGroups(s, v, team) {
   const choices = [];
-  if (!passengerTruck(s,v,team) || v.trip || v.order) return choices;
+  if (!passengerTruck(s,v,team) || v.trip || v.order || v.alt > 0) return choices;
   const space = seatCap(v) - seatsTaken(s,v);
   if (space <= 0 || s.units.some(u=>u.alive && u.board===v.id)) return choices;
+  const base = s.sides[team]?.base;
   for (const q of s.squads) {
-    if (q.team!==team || q.kind && q.kind!=='mortar') continue;
-    for (const g of [q,...(q.teams||[])]) {
+    if (q.team!==team || (q.kind && q.kind!=='mortar')) continue;
+    // a mortar section goes as a whole, with its mortar (one crate's space)
+    const tube = q.kind==='mortar' ? unit(s,q.tube) : null;
+    if (q.kind==='mortar' && (!tube?.alive || tube.ride!=null || (v.heli ? freeCrates(s,v)<1 : space-TRUCK.crateSeats<1))) continue;
+    for (const g of q.kind==='mortar' ? [q] : [q,...(q.teams||[])]) {
       const men = g.unitIds.map(id=>unit(s,id)).filter(u=>u?.alive);
-      if (!men.length || men.length>space || !canBoard(s,v,men,!!q.tube) ||
-          men.some(u=>u.team!==team || u.kind || u.vehicle && u.vehicle!==q.tube ||
+      const room = tube && !v.heli ? space-TRUCK.crateSeats : space;
+      if (!men.length || men.length>room || men.some(u=>u.team!==team || u.kind || (u.vehicle && !tube) ||
           u.mounted || u.broken || u.board || u.pickup || u.patientOf || u.rescue || u.work || u.shelter || u.runner || u.breach)) continue;
       const x=men.reduce((sum,u)=>sum+u.x,0)/men.length, y=men.reduce((sum,u)=>sum+u.y,0)/men.length;
-      const base=musterPoints(s,team).find(p=>men.every(u=>!u.order && !u.area && !u.hide && !u.reaction &&
-        (u.atBase && (u.baseId||'base')===p.id || distance(u,p)<80)));
-      if (men.some(u=>u.order || u.area || u.reaction || u.hide)) continue;
-      choices.push({base:base?.name,mortar:!!q.tube,key:String(q.id)+(g.key||''), name:q.name+(g.key?' · '+g.name:''), men, x, y});
+      const idle=men.every(u=>u.atBase || (base && distance(u,base)<100)) && men.every(u=>!u.order);
+      choices.push({key:String(q.id)+(g.key||''), name:q.name+(g.key?' · '+g.name:''), men, x, y, base:idle, tube:tube?.id});
     }
   }
-  return choices.sort((a,b)=>Number(!!b.base)-Number(!!a.base));
+  return choices.sort((a,b)=>(b.base?1:0)-(a.base?1:0));   // troops idling at the army base first
 }
 
 export function canDropSoldiers(s,v,team) {
@@ -317,8 +335,9 @@ export function passengerOrder(s,ctx,cmd) {
   if (cmd.type==='pickupSoldiers') {
     const g=pickupGroups(s,v,cmd.team).find(g=>g.key===cmd.group);
     if (!g) return say(s,'Choose an available squad or team that fits in this truck');
-    const spot=stopPoint(s,ctx,v,g.x,g.y);
-    if (!spot || !driveTo(s,ctx,v,...spot)) return say(s,'Cannot reach this group');
+    const spot=stopNear(s,ctx,v,g.x,g.y);
+    if (!spot || barred(s,ctx,v.team,...spot) || !driveTo(s,ctx,v,...spot)) return say(s,'Cannot reach this group');
+    if (g.tube && !reserveTube(s,v,unit(s,g.tube),g.men.length)) { v.order=null; v.path=[]; return; }
     v.trip={type:'passengers',phase:'Collecting',from:{x:spot[0],y:spot[1]},
       men:g.men.map(u=>u.id),label:g.name,name:'Awaiting drop-off'};
     for (const u of g.men) {
@@ -329,8 +348,8 @@ export function passengerOrder(s,ctx,cmd) {
   if (!canDropSoldiers(s,v,cmd.team)) return say(s,'No passengers available for drop-off');
   const {x,y}=cmd;
   if (!Number.isFinite(x) || !Number.isFinite(y) || ctx.terrain.at(x,y)<0) return;
-  const spot=stopPoint(s,ctx,v,x,y);
-  if (!spot) return say(s,'Choose a reachable drop-off point');
+  const spot=stopNear(s,ctx,v,x,y);
+  if (!spot || barred(s,ctx,v.team,x,y) || barred(s,ctx,v.team,...spot)) return say(s,'Choose a reachable drop-off point');
   const drop={x:spot[0],y:spot[1]};
   const aboard=ridersOf(s,v).map(u=>u.id);
   const party=new Set([...aboard,...(v.trip?.men || [])]);
@@ -347,9 +366,38 @@ export function passengerOrder(s,ctx,cmd) {
   say(s,v.name+' · Drop-off set');
 }
 
+// Go to (Dec 17, Yusuf): send a truck or a Chinook to wait at the army base, the supply warehouse or an objective.
+// It drives (or flies) there and idles until it gets another job.
+export function goToPlaces(s, team) {
+  const side = s.sides?.[team], out = [], att = team === roleTeam(s,'attacker');
+  if (side?.base) out.push({ id:'base', name: att ? 'Attacker base' : 'Army base', x:side.base.x, y:side.base.y });
+  if (side?.warehouse) out.push({ id:'warehouse', name:'Supply warehouse', x:side.warehouse.x, y:side.warehouse.y });
+  for (const [i,o] of (s.invasion?.objectives || []).entries()) {
+    if (att ? i >= s.inv.cur : i < s.inv.cur) continue;   // the defenders' objectives still to fight for; the attackers' ones taken
+    const p = o.drop || o; out.push({ id:'obj-'+i, name:'Objective '+o.n+' · '+o.name, x:p.x, y:p.y });
+  }
+  for (const p of s.musters?.[team]?.posts || []) if (p.zone != null && att) out.push({ id:'post-'+p.zone, name:'Army base at Objective '+(p.zone+1), x:p.x, y:p.y });
+  return out;
+}
+export function goTo(s, ctx, cmd) {
+  const place = goToPlaces(s, cmd.team).find(p => p.id === cmd.dest);
+  if (!place) return say(s,'Choose where to go');
+  for (const id of cmd.trucks || []) {
+    const v = unit(s,id);
+    if (!v?.alive || v.team !== cmd.team || v.kind !== 'truck' || v.fixedGun || v.towGun || v.immobile) continue;
+    if (v.trip || v.run || v.convoy) { say(s, v.name+' · finish or cancel its current job first'); continue; }
+    if (s.units.some(u => u.alive && u.board === v.id)) { say(s, v.name+' · soldiers are still getting in'); continue; }
+    const spot = stopNear(s,ctx,v,place.x,place.y);
+    if (!spot || barred(s,ctx,v.team,...spot) || !driveTo(s,ctx,v,...spot)) { say(s, v.name+' · cannot reach '+place.name); continue; }
+    v.idleAt = { id: place.id, name: place.name };
+    say(s, v.name+' · going to '+place.name+' to wait there');
+  }
+}
+
 export function cancelTrip(s, truck, reason) {
   if (!truck.trip) return;
   for (const u of s.units) if (u.pickup === truck.id) { u.pickup = null; if (u.board === truck.id) { u.board = null; u.order = null; u.path = []; } }
+  for (const g of s.units) if (g.carried && g.ride === truck.id && !s.units.some(c => c.alive && c.vehicle === g.id && c.ride === truck.id)) releaseTube(s, g);
   for (const k of s.crates) if (k.reserved === truck.id) k.reserved = null;
   truck.trip = null; truck.order = null; truck.path = []; truck.speed = 0;
   if (reason) say(s, truck.name + ' · ' + reason);
@@ -402,7 +450,7 @@ const PARK_GAP = 11;
 export function parkingSpot(s, ctx, v, o) {
   const t = ctx.terrain, d = o.drop, taken = [];
   for (const u of s.units) if (u !== v && u.alive && (u.kind === 'truck' || u.kind === 'tank' || u.kind === 'gun') && !u.carried) {
-    taken.push(u); const dest = u.trip?.drop || u.convoy?.park || (u.order?.stopName && u.order); if (dest) taken.push(dest);
+    taken.push(u); const dest = u.trip?.drop || u.convoy?.park; if (dest) taken.push(dest);
   }
   const ok = (x, y) => { const i = t.at(x, y); return i >= 0 && vehPassable(t, i) && inZone(o, x, y) && t.deckId[i] < 0 && taken.every(p => Math.hypot(p.x - x, p.y - y) >= PARK_GAP); };
   if (ok(d.x, d.y)) return { x: d.x, y: d.y };

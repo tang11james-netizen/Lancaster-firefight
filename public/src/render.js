@@ -439,19 +439,29 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (e.kind === 'artillery') { const t = 1 - e.ttl / 0.6, d = e.dir || 0, k = e.scale || 1;   // the gun firing: muzzle flash and a puff of smoke (a mortar: up, smaller)
         ctx.fillStyle = `rgba(255,225,130,${Math.max(0, 0.95 - t * 3)})`; ctx.beginPath(); ctx.arc(e.ax + Math.cos(d) * 1.5 * k, e.ay + Math.sin(d) * 1.5 * k, 2.2 * k, 0, 7); ctx.fill();
         ctx.fillStyle = `rgba(200,200,195,${0.6 * (1 - t)})`; ctx.beginPath(); ctx.arc(e.ax + Math.cos(d) * (2 + t * 5) * k, e.ay + Math.sin(d) * (2 + t * 5) * k, (2 + t * 4) * k, 0, 7); ctx.fill(); continue; }
+      if (e.kind === 'trail') { const t = 1 - e.ttl / e.life, L = Math.hypot(e.bx - e.ax, e.by - e.ay) || 1, nx = -(e.by - e.ay) / L, ny = (e.bx - e.ax) / L;   // a rocket's smoke trail: thickens, drifts and fades
+        const age = e.life - e.ttl, reach = e.fly ? Math.min(1, age / e.fly) : 1, n = Math.max(2, Math.min(120, Math.round(L * reach / 2))), w = 1.1 + t * 3.5; ctx.fillStyle = `rgba(232,232,226,${0.7 * (1 - t) ** 1.2})`; ctx.beginPath();
+        for (let i = 0; i <= n; i++) { const k = i / n * reach, wob = Math.sin(k * 9 + e.id) * t * 2.5, x = e.ax + (e.bx - e.ax) * k + nx * wob, y = e.ay + (e.by - e.ay) * k + ny * wob; ctx.moveTo(x + w, y); ctx.arc(x, y, w * (0.6 + 0.4 * k), 0, 7); }
+        ctx.fill(); continue; }
       if (e.kind === 'launch') { ctx.setLineDash([1, 1.5]); ctx.strokeStyle = 'rgba(255,240,200,.7)'; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); ctx.setLineDash([]); continue; }
       ctx.strokeStyle = e.team === 'blue' ? 'rgba(255,240,120,.9)' : 'rgba(255,120,80,.9)'; ctx.lineWidth = 0.4;
-      let ax=e.ax, ay=e.ay;
-      if (e.kind==='shot' && e.team!==team && !visible.has(e.source)) {
-        // Only the incoming end of an unidentified tracer is visible.
-        const d=Math.hypot(ax-e.bx,ay-e.by), len=Math.min(17,d*.38);
-        const a=Math.atan2(ay-e.by,ax-e.bx)+Math.sin(e.id*2.4)*.17;
-        ax=e.bx+len*Math.cos(a); ay=e.by+len*Math.sin(a);
-        ctx.strokeStyle=e.team==='blue'?'rgba(255,240,120,.68)':'rgba(255,140,88,.7)';
-        ctx.lineWidth=Math.max(.42,1.4/cam.zoom);
-      }
-      ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(e.bx,e.by); ctx.stroke();
+      // A hidden enemy's shot (Dec 17): only the last few metres of the round's flight show, so it points the way
+      // it came from without giving the shooter away.
+      let sx = e.ax, sy = e.ay;
+      if (e.team !== team && e.src != null && !visible.has(e.src)) { const L = Math.hypot(e.ax - e.bx, e.ay - e.by), k = Math.min(1, 18 / Math.max(1, L)); sx = e.bx + (e.ax - e.bx) * k; sy = e.by + (e.ay - e.by) * k; }
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(e.bx, e.by); ctx.stroke();
     }
+    // Where your side believes enemy fire is coming from (intel.js): a dashed ring with a question mark, fading as the
+    // report gets old. A rough area, not a position.
+    for (const a of (state.intel && state.intel[team]) || []) {
+      const age = state.time - a.t; if (age >= 40) continue;
+      const al = Math.max(0, 1 - age / 40);
+      ctx.save(); ctx.setLineDash([2.5, 2]); ctx.strokeStyle = `rgba(214,58,40,${0.85 * al})`; ctx.fillStyle = `rgba(214,58,40,${0.10 * al})`; ctx.lineWidth = Math.max(0.35, 1.6 / cam.zoom);
+      ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+      const fs = Math.max(3, Math.min(a.r * 0.9, 16 / cam.zoom)); ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = `rgba(214,58,40,${0.9 * al})`; ctx.fillText('?', a.x, a.y);
+      ctx.restore();
+    }
+    if (view.debug) drawDebug(state);
     // Orders for selected units.
     ctx.setLineDash([2, 2]); ctx.strokeStyle = 'rgba(42,92,184,.8)'; ctx.lineWidth = 0.5;
     for (const u of state.units) if (selected.has(u.id) && u.path.length && u.kind !== 'tank') { ctx.beginPath(); ctx.moveTo(u.x, u.y); for (const [x, y] of u.path) ctx.lineTo(x, y); ctx.stroke(); }
@@ -593,8 +603,8 @@ export function makeRenderer(canvas, map, assets = {}) {
       }
       if (u.kind === 'tank') { drawTank(u, sel); return; }
       if (u.kind === 'gun') { drawGun(u, sel); return; }
-      if (u.heli) { drawHeli(u, sel, state.units.filter(p => p.alive && p.ride === u.id).length, state.time); return; }
-      if (u.kind === 'truck') { drawTruck(u, sel, state.units.filter(p => p.alive && p.ride === u.id).length); return; }
+      if (u.heli) { drawHeli(u, sel, state.units.filter(p => p.alive && p.ride === u.id && !p.carried).length, state.time); return; }
+      if (u.kind === 'truck') { drawTruck(u, sel, state.units.filter(p => p.alive && p.ride === u.id && !p.carried).length); return; }
       if (u.mounted) return;   // riding in a truck
       ctx.globalAlpha = u.alive ? 1 : 0.6;
       ctx.fillStyle = u.alive ? COLOURS[u.team] : '#6b6b6b'; ctx.strokeStyle = sel ? '#ffd23a' : '#f4f2ea'; ctx.lineWidth = sel ? r * 0.4 : r * 0.25;
@@ -635,7 +645,7 @@ export function makeRenderer(canvas, map, assets = {}) {
         }
         continue;
       }
-      const a = 0.72 * Math.min(1, k.d * 1.3);
+      const a = 0.72 * Math.min(1, k.shell ? (2 * k.r * k.d) / 4 * 0.45 + 0.15 * k.fade : k.d * 1.3);   // a shell's cloud: as grey as it is thick through the middle, never quite gone until it fades
       for (let j = 0; j < 7; j++) { const ang = j * 1.0472 + k.x * 0.37, off = j ? k.r * 0.5 : 0, px = k.x + Math.cos(ang) * off, py = k.y + Math.sin(ang) * off, pr = k.r * (j ? 0.78 : 0.9);
         const g = ctx.createRadialGradient(px, py, 0, px, py, pr); g.addColorStop(0, `rgba(222,224,222,${a})`); g.addColorStop(0.6, `rgba(205,208,205,${a * 0.75})`); g.addColorStop(1, 'rgba(200,203,200,0)');
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, pr, 0, 7); ctx.fill(); } }
@@ -1020,8 +1030,19 @@ export function makeRenderer(canvas, map, assets = {}) {
   function drawInvasion(state, team) {
     const V = state.invasion, I = state.inv || { cur: 0 }; if (!V) return; const k = 1 / cam.zoom; ctx.lineJoin = 'round';
     const path = P => { ctx.beginPath(); P.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); };
+    // the edge point nearest the middle of the map: where the zone's name goes
+    const mid = [(map.bounds.minX + map.bounds.maxX) / 2, (map.bounds.minY + map.bounds.maxY) / 2], nearMiddle = Z => Z.reduce((b, p) => Math.hypot(p[0] - mid[0], p[1] - mid[1]) < Math.hypot(b[0] - mid[0], b[1] - mid[1]) ? p : b, Z[0]);
+    // Dec 17 (Yusuf): the no-player zone: nobody may go in. Dark red wash, solid red edge.
+    for (const Z of V.noPlayer || []) { path(Z); ctx.fillStyle = 'rgba(120,20,20,.28)'; ctx.fill(); ctx.strokeStyle = 'rgba(200,30,30,.95)'; ctx.lineWidth = 4 * k; ctx.stroke();
+      const at = nearMiddle(Z); ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      ctx.strokeText('NO-PLAYER ZONE', at[0], at[1] - 26 * k); ctx.fillStyle = 'rgba(170,20,20,1)'; ctx.fillText('NO-PLAYER ZONE', at[0], at[1] - 26 * k); }
+    // Dec 17 (Yusuf): south of the line only defenders may go. Red dashed edge and label, no wash.
+    for (const Z of V.noAttack || []) { const y = Z[0][1]; ctx.beginPath(); ctx.moveTo(Z[0][0], y); ctx.lineTo(Z[1][0], y); ctx.setLineDash([14 * k, 8 * k]); ctx.strokeStyle = 'rgba(192,57,43,.9)'; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]);
+      ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      const label = team === 'blue' ? 'DEFENDERS ONLY' : 'DEFENDERS ONLY · NO ENTRY FOR ATTACKERS', x = (map.bounds.minX + map.bounds.maxX) / 2;
+      ctx.strokeText(label, x, y + 8 * k); ctx.fillStyle = 'rgba(170,40,30,1)'; ctx.fillText(label, x, y + 8 * k); }
     for (const Z of V.noEntry || []) { path(Z); ctx.fillStyle = 'rgba(42,92,184,.10)'; ctx.fill(); ctx.setLineDash([14 * k, 8 * k]); ctx.strokeStyle = 'rgba(42,92,184,.9)'; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]);
-      const at = Z[Math.max(0, Math.floor((Z.length - 4) / 2))]; ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      const at = nearMiddle(Z); ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
       const label = team === 'blue' ? 'NO ENTRY FOR DEFENDERS' : 'DEFENDERS\' NO-ENTRY ZONE'; ctx.strokeText(label, at[0], at[1] - 8 * k); ctx.fillStyle = 'rgba(42,92,184,1)'; ctx.fillText(label, at[0], at[1] - 8 * k); }
     for (const o of V.objectives) {
       const taken = o.n - 1 < I.cur, now = o.n - 1 === I.cur, col = taken ? '192,57,43' : now ? '230,160,0' : '70,90,120';
@@ -1044,7 +1065,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x, b.y - 22 * k); ctx.stroke();   // flag
       ctx.fillStyle = `rgba(${col},1)`; ctx.beginPath(); ctx.moveTo(b.x, b.y - 22 * k); ctx.lineTo(b.x + 14 * k, b.y - 18 * k); ctx.lineTo(b.x, b.y - 14 * k); ctx.fill();
       ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
-      const label = `${side.warehouse ? 'ARMY BASE' : state.invasion && side.role==='attacker' ? 'MORECAMBE HQ' : 'SUPPLY BASE'}${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
+      const label = `${side.warehouse ? 'ARMY BASE' : state.invasion && side.role==='attacker' ? 'ATTACKER HQ' : 'SUPPLY BASE'}${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
       if (side.warehouse) {
         const {x,y,r} = side.warehouse;
         ctx.strokeStyle = '#704b10'; ctx.fillStyle = '#e8b14560'; ctx.lineWidth = 2*k;
@@ -1113,6 +1134,30 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.font = `bold ${11 * k}px system-ui`; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)'; const label = `RALLY POST ${q.n}`;
       ctx.strokeText(label, q.x, q.y + 6 * k); ctx.fillStyle = '#2a5cb8'; ctx.fillText(label, q.x, q.y + 6 * k);
     }
+  }
+  // AI debug overlay (Dec 17): each soldier's state and role (npc.js fsmStep), a dashed line to where he is going,
+  // and each computer squad's phase, which group moves and what it is attacking.
+  const FSM_COL = { broken: '#d02020', pinned: '#e07020', reload: '#b08000', cover: '#8a5cc0', relocate: '#2a8ac0', bound: '#1f7a30', move: '#3b6a3b', assault: '#c0306a', suppress: '#d04010', engage: '#d04010', hold: '#4a4a4a', idle: '#888' };
+  function drawDebug(state) {
+    const k = 1 / cam.zoom, fs = Math.max(0.9, 10 * k);
+    ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = Math.max(0.25, 1 * k);
+    for (const u of state.units) {
+      const f = u.fsm; if (!u.alive || !f || u.mounted || u.x < vb[0] - 20 || u.x > vb[2] + 20 || u.y < vb[1] - 20 || u.y > vb[3] + 20) continue;
+      const col = FSM_COL[f.s] || '#444';
+      if (f.dest && Math.hypot(f.dest[0] - u.x, f.dest[1] - u.y) > 2) { ctx.setLineDash([2 * k, 2 * k]); ctx.strokeStyle = col; ctx.globalAlpha = 0.7; ctx.beginPath(); ctx.moveTo(u.x, u.y); ctx.lineTo(f.dest[0], f.dest[1]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
+      if (cam.zoom < 1.3) continue;
+      ctx.font = `bold ${fs}px system-ui`; const t = f.s + (f.role ? ' · ' + f.role : '');
+      ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 3 * k; ctx.strokeText(t, u.x, u.y - 1.6); ctx.fillStyle = col; ctx.fillText(t, u.x, u.y - 1.6); ctx.lineWidth = Math.max(0.25, 1 * k);
+    }
+    for (const q of state.squads) {
+      const P = q.ai; if (!P || !P.phase) continue;
+      const mem = q.unitIds.map(id => state.units.find(u => u.id === id)).filter(u => u && u.alive); if (!mem.length) continue;
+      const cx = mem.reduce((a, u) => a + u.x, 0) / mem.length, cy = mem.reduce((a, u) => a + u.y, 0) / mem.length;
+      if (P.tgt) { ctx.setLineDash([4 * k, 3 * k]); ctx.strokeStyle = 'rgba(200,30,30,.6)'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(P.tgt.x, P.tgt.y); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(P.tgt.x, P.tgt.y, 3, 0, 7); ctx.stroke(); }
+      ctx.font = `bold ${fs * 1.15}px system-ui`; const t = `${q.name}: ${P.phase}${P.mover ? ' · team ' + P.mover + ' moves' : ''}${P.why ? ' · ' + P.why : ''}`;
+      ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 3 * k; ctx.strokeText(t, cx, cy - 6); ctx.fillStyle = '#7a1010'; ctx.fillText(t, cx, cy - 6); ctx.lineWidth = Math.max(0.25, 1 * k);
+    }
+    ctx.restore();
   }
   // Track marks across soft ground (sim/tracks.js): two ruts per vehicle, darker and wider for a tank, with tread
   // bars when zoomed right in.

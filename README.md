@@ -50,13 +50,7 @@ before sharing the code.
 
 ## How to play
 
-The six-minute preparation countdown starts automatically when the match opens. Attackers
-can deploy and plan immediately. Their orders take effect when preparation ends. Space toggles pause.
-
-Computer attackers vary their formation, spread out near the objective and can pass through houses
-with accessible doors. Troops prefer another route around recent friendly losses when one is available.
-The solo lobby lets you switch off computer HE artillery. When enabled, the computer buys a gun
-and can fire up to four shells per objective while its troops are clear of the target.
+The six-minute preparation countdown starts automatically when the match opens. Space toggles pause.
 
 ### Invasion (Dec 15)
 
@@ -97,12 +91,37 @@ Bay Gateway (A683) until it meets the old line near Slyne. The edge runs 40 m no
 open to defenders. Three objective 1 sites fell inside it and were dropped: Beaumont Gate Farm, Watery Lane estate
 and Lancaster and Morecambe College.
 
+**No-player zone and the river line (Dec 17, Yusuf's drawing IMG_0346).** A strip in the north-west, around the old
+Morecambe HQ and off the north and west edges, is now a **no-player zone** (dark red wash, solid red edge): no soldier or
+vehicle of either side may go in, and paths route round it. The attackers' Morecambe HQ moved out of it to the nearest
+road about 940 m south-east (54.0645, -2.8244), and the computer attackers also come in from roads on the zone's edge.
+The defenders' no-entry zone now covers everything north of the River Lune, so no objective is on the far side of the
+river. Six sites there were dropped: Hammerton Hall Farm and Beaumont College (objective 1), Skerton Allotments,
+St Luke's Skerton, Asda superstore and Our Lady's Catholic College (objective 2).
+
+**Shorter in the south, bases moved up, defenders-only area (Dec 17, Yusuf's drawing IMG_0347).** The map now ends at
+grid northing 1.4 km (`CROP.south` 1400), so the roundabout at Lancaster University is off the map. The army base and
+the supply warehouse moved up to the spots he marked, just east of the M6 near grid 043 020 and 044 020. South of a
+line at northing 2.25 km, right across the map, is **defenders only** (red dashed line): attackers who walk or drive up
+to it are stopped there, and attacker helicopters don't land south of it.
+
+**Attacker HQ and rally posts (Dec 17).** The attacking player places their own HQ: **Move HQ**, then tap a road in
+the blue zone (the defenders' no-entry zone, outside the no-player zone). It can be moved until play starts and is then
+fixed. The suggested "Deploy here" road pins are gone: **Place rally posts** puts up to 6 rally posts on any road in the
+blue zone, at any time, and troops bought at a post arrive in a column along the road there. Tap a post's flag to buy
+there or remove it. The computer attacker keeps the default HQ.
+
 **Solo play** offers three choices.
 
 - **Defend against the computer** puts the attacking computer in charge of its £100M budget.
-  It buys five squads and a tank before preparation ends. Squads move to the active objective
+  It buys infantry, support teams and a tank before preparation ends. Squads move to the active objective
   from the army base and northern roads. The tank slows down if it gets ahead of the infantry.
   The computer can buy another wave after losses and moves on after a capture.
+  Leave **Allow attacking computer HE missions** checked for L118 and mortar HE support.
+  Switch it off to keep mortar smoke support without computer HE missions.
+  Soldiers spread out on approach and can change route after a nearby friendly casualty.
+  Hearing a shot gives an estimated area to suppress. Identifying an infantry icon takes time.
+  Clusters of HE and smoke impacts add lingering haze.
 - **Attack the computer** starts with computer defenders assigned to the first objective and a
   reserve squad heading to the second. Survivors regroup at the next objective after a capture.
   Reinforcements come out of the normal defender budget.
@@ -198,6 +217,9 @@ Tap any unclaimed objective in the list to plan ahead, even while paused.
   Tick squads under **Troops to bring** to take them along: the trucks fetch them from the army base first (each squad
   rides in one truck, two in the cab and the rest in the back), and their seats come off the crates. They get out at
   the objective with the crates.
+  A **Chinook** can be ticked too (Dec 17, Yusuf): it flies straight to the army base (troops), the warehouse
+  (8 crates: 6 inside, 2 slung, and its 33 seats are separate) and the objective, landing on the nearest clear ground
+  each time. A mission of only Chinooks has no road route (a straight line is shown).
   Routes are hidden until you press **Logistics** in the top bar (they also show in an objective's Logistics tab). That
   button lists every mission: **Go to** sends it to another objective (a new route from the warehouse), **Show** frames
   its route, **Cancel** stops it where it is. The × in the objective's list also cancels it; a direct move order takes
@@ -207,23 +229,30 @@ Tap any unclaimed objective in the list to plan ahead, even while paused.
   on site), the ammunition (rounds carried and crates there) and the troops requested for posts and squad areas.
 - **Building:** every soldier inside the objective helps build from a crate there, engineers first; only combat
   engineers lay mines. When preparation ends, anyone assigned to a post or squad area drops the work and goes to it;
-  the idle soldiers and engineers finish the building.
+  the idle soldiers and engineers finish the building. Combat engineers always keep building, even when they hold a
+  squad area (Dec 17): while any build job in the objective has supplies, every engineer there works, and an engineer
+  squad with no job of its own joins one under way. With nothing left to build with, idle engineers go into the
+  nearest building in the objective and take cover instead of standing about outside.
 - **Starting supplies:** Objective 1 always starts with one crate of sandbags and one of barbed wire.
 - **Logistics** sends an idle general truck to collect a squad at the army base, a crate at the warehouse,
   or a remaining crate at another friendly objective. Pick the destination objective first, choose a pickup and
   truck, then press **Send truck**. The driver unloads and waits at the destination.
 
-Select a general logistics truck or Chinook on either side. **Go to** sends it to a base or
-objective to wait with its cargo and passengers. **Pick up troops** lists idle groups at the army
-base first. Choose a group and press **Collect**. Use **Drop off soldiers** to choose a destination
-or unload after parking. A carried 60 mm or 81 mm mortar takes one crate space in addition to
-its crew. Each crate uses six rear seats on a truck. Chinooks have separate cargo and passenger limits.
+For a pickup anywhere on the map, select one idle logistics truck or Chinook (either side, Dec 17). Under **Soldier transport**,
+press **Pick up troops**, choose a squad, team or mortar section and press **Collect**. Idle troops at the army base appear first.
+A mortar section rides with its mortar, which takes one crate space (six rear seats in a truck, one of the eight crate
+spaces in a Chinook); it is set up again where they get out.
+**Go to** (a dropdown on every truck and Chinook) sends them to wait at the army base, the supply warehouse or an
+objective (the attackers: their base and captured objectives). It replaces Deliver to map. The group waits while the truck drives to it.
+Press **Drop off soldiers** and tap a destination, either on the way to the pickup or once everyone
+has boarded. Without a destination, the truck waits with its passengers aboard. It unloads everyone
+at the chosen stop and keeps its crates. Each crate leaves six fewer seats out of 18.
 
 Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 
 | Section | Item | Cost | Men |
 |---|---|---|---|
-| Rifle | Rifle squad (Alpha + Bravo, as below) | £1.1M | 9 |
+| Rifle | Rifle squad (Alpha + Bravo, as below; the Alpha grenadier has an M320 grenade launcher: 1 HE, 4 smoke, 200 m) | £1.1M | 9 |
 | Rifle | Rifle squad, Bravo = **Carl Gustaf anti-tank team** (team leader, M3E1 84 mm gunner with 6 rounds out to 700 m, assistant gunner, M249) | £4.5M | 9 |
 | Rifle | **Weapons squad**: squad leader, two Javelin gunners (reusable launch unit, 2 missiles each, 2.5 km, one hit kills a tank) and a rifleman; Bravo = team leader, two M240 machine gunners (600 m) and two riflemen | £3M | 9 |
 | Rifle | Rifle squad, Bravo = **marksman team** (team leader, two snipers with M2010 rifles: very accurate, 900 m, see 450 m ahead; spotter with an M110A1) | £4.5M | 9 |
@@ -263,8 +292,7 @@ roads behind them.
 
 - **Anti-tank gunners** fire by themselves: at enemy vehicles they see first, otherwise at enemies holding a building
   (the round bursts inside: the men on that floor are hurt and pinned). Never with friends within 12 m of the target.
-  Javelin: one hit destroys a tank (a Carl Gustaf needs two from the front, fewer from the side); trucks go
-  with one hit. The red side has no vehicles yet, so for now they are mostly building-busters.
+  Trucks go with one hit. Tanks: see **Tank armour** under Combat model.
 - **Mortar sections** (60 / 81 mm) move like a squad (9 men, marked "M": section sergeant, squad leader, gunner,
   assistant gunner, 3 ammunition bearers, forward observer, radio operator). When they stop, the mortar is set up next to
   the gunner (8 s for the 60 mm, 12 s for the 81 mm; never inside a building) and takes fire missions exactly like a
@@ -387,6 +415,7 @@ number inside a building).
   - **Resupply**: choose each of the three crates in the three boxes beside it (any mix, or "— empty —"), then press
     Resupply. The truck drives to base, loads them into its free crate spaces (in that order) and returns to the
     starting point with them on board. Existing cargo stays on board.
+  - **Go to** sends the truck to wait at a base or an objective (Deliver to map was removed on Dec 17).
 - **Combat engineers: barbed wire and anti-tank mines** (Dec 14). Engineer crates can go anywhere a truck can drive.
   Select a combat engineer squad (or one of its teams) **within 30 m of a wire or mine crate** and **Place barbed wire**
   / **Place mines** appear in the panel. Press (touch) where the line starts and draw it on the map (up to 500 m; red
@@ -481,9 +510,6 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
 ## Combat model (Firefight-inspired)
 
 - Weapons: SMG (leader), LMG (gunner), rifles, each with its own rate of fire, range, damage, suppression and ammo.
-- **Spotting** takes time. Hearing a shot gives troops an estimated area to suppress. A partial
-  tracer shows incoming fire before the shooter is identified. Overhead impacts can shake soldiers
-  even when a roof protects them. Closely spaced HE and smoke impacts leave lingering haze.
 - **Return fire** works on both sides. Nearby squadmates share an approximate last contact for six seconds.
   Troops can interrupt a move, turn, fire back and resume their route. If the enemy disappears they may
   suppress the last reported area. This automatic response cannot wound an unseen soldier and stops
@@ -509,6 +535,83 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
   groups or beyond 300 m, and the coaxial M240 machine gun on the rest. Soldiers avoid wasting rifle rounds
   on armour. Stationary troops indoors are harder for a tank to spot until they move or fire.
 - **Cover:** hedges and trees reduce hits and suppression, buildings more so. Prone soldiers are harder to see over hedges.
+- **Hidden shooters and reported areas (Dec 17, sim/intel.js).** Each soldier has a concealment value (0 in the open,
+  0.7 in a building, up to 0.6 in a hedge or wood, more when prone). A still, hidden man can only be picked out from closer:
+  the normal view range times (1 - 0.7 x concealment); moving cancels most of that. His shots give him away at once in the open,
+  but a hidden man only after several shots (a muzzle-flash count that fades) and only to nearby watchers (a building:
+  about 110 m at most). Being shot at no longer tells a soldier who is firing: he gets an estimate (wrong by up to
+  45 m, worse with range and concealment, improving as the shots keep coming) and reports it to his side. The map shows
+  your side's reports as red dashed rings with a "?"; an unseen enemy's tracer shows only its last 18 m.
+- **Area fire:** a soldier with nobody in sight who is not moving fires a burst into a reported area he can see into
+  (2.5 s after it is first reported) every few seconds (2.4x slower than aimed fire), keeping 40% of his rounds.
+  It suppresses but never hits; reports last 25 s. Snipers, AT gunners and men on Watch hold back.
+- **Smoke shells and fog (Dec 17, Yusuf):** a smoke shell bursts into a small cloud (about 6 m x the weapon's smoke size)
+  too thick to see through, then slowly spreads to about 4.5 times as wide over a couple of minutes while thinning, so
+  one old cloud only dims the view; several shells together stay a fog. It lasts about 3 minutes, then fades. Thin
+  smoke shortens how far men pick out enemies and spoils aim through it. In smoke, a man who fires shows as a muzzle
+  flash for 1.5 s to watchers in clear air (so they can return direct fire), but men inside the smoke see nothing out
+  and can only fire into reported areas. Reports now also come from what men see: once an enemy ducks out of sight his
+  side keeps firing where he was. Area fire is faster (every 1.4x the aimed interval, 30% of rounds kept, reports
+  kept 40 s).
+- **Fire superiority (the computer's attack, Dec 17):** a squad only moves (bounds or goes in) when at most one of its
+  men has been shot at in the last 5 s and someone is suppressing the enemy (another squad, the base of fire, the
+  mortar in the last 40 s, or a smoke screen in the way). Until then it suppresses the nearest reported area itself.
+  After 75 s it moves anyway if fewer than a third are under fire. Across open ground it throws smoke grenades
+  towards the enemy first, then runs (hurry); bounds never end within 35 m of another squad; men 7 m apart. The
+  mortar's smoke now lands on the objective itself.
+- **Near misses (Dec 17):** a shell landing out to twice its suppression radius still suppresses (up to 30) and makes
+  men's aim 0.55x for 10 s (6 s further out). Smoke shells: see the next item.
+- **The computer's attack (sim/redai.js, Dec 17):** layered: a wave commander (buys, picks the objective) -> a squad
+  controller per squad -> group orders (the same squadMove / focus / smoke commands a player gives) -> each soldier's
+  state machine (sim/npc.js). Each squad gets its own line of approach and a staging point 230 m out, moves 7 m apart
+  and through houses, and has its own HMG team (not on Easy). Once in contact the squad splits into a support group and
+  a movement group (its two fire teams). The HMG (120-280 m out, a spot with a view of the target, on the squad's side)
+  and the support group (a firing position 90-185 m from the target) suppress the target: the reported enemy position
+  nearest the squad that it can see, else the building or ground it is going for. The movement group only moves while
+  that fire is going in (or smoke hides it): a bound of 35-65 m to the best free cover (houses, hedges, trees), off the
+  danger marks; then the groups swap (leapfrog). Shot at on the way, the movers stop, take cover and fire. Teams more
+  than 90 m apart close up; a team under 2 men joins the other and the whole squad moves under the HMG's or another
+  squad's fire. From 50 m the movers rush the target (a smoke screen first across open ground) and the support group
+  follows once they are in. Fallbacks: no bound possible -> the goal itself -> a new goal; a support group or HMG with
+  no view for 15 s finds another spot (closer each time); waiting 150 s with nobody shooting at them for 20 s, they move.
+  Where one of their men is shot dead the ground is marked for 4 minutes and later routes keep clear. A mortar section
+  fires HE on the objective and smoke in front of the squads. All numbers are my picks (AI in redai.js).
+- **Soldiers' state machines (sim/npc.js):** every soldier is in one state: broken, pinned, reload, cover, relocate,
+  bound, move, assault, suppress, engage, hold or idle, with a role (support, movement, assault, hmg, defend) and a
+  destination. Press **I** (or the button at the top of Instructions) for the AI debug overlay: each man's state, role
+  and a dashed line to where he is going, and each computer squad's phase, which team moves and what it is waiting for.
+- **Both sides (Dec 17):** a man who has stood still 1.5 s aims 30% better; every weapon has a magazine or belt and he
+  reloads when it runs dry (2.5-8 s, slower when suppressed); nobody fires when a friend is within 1.3 m of the line of
+  fire, and suppressive fire lifts when their own men reach the area; no two men are ever sent to the same spot.
+  Difficulty (first screen: Easy / Normal / Hard) changes the computer's aim (0.75 / 1 / 1.2), reaction time (1.5 / 1 /
+  0.7 x) and how often it thinks (3 / 2 / 1.5 s).
+- **Defenders (sim/nodes.js, Dec 17):** squads can hold a room (the part of a floor within 6 m of where you tap), a
+  floor, a building or the whole objective (Posts tab). Each floor has tagged nodes: window, door (ground floor) and
+  cover (inside, away from the windows). Men hold window and door nodes; under heavy fire (suppression 60+) one steps
+  back to a free cover node, and returns to a free window (the one facing the enemy first) after 5 s calm; with
+  nothing to shoot at for 8 s while his side knows where the enemy is, he moves to a free window facing that way (at
+  most every 12 s). A dead man's node is free for the others. They never leave their area unless ordered.
+  The computer's defence gives each squad a building (the weapons squad the top floor of the biggest).
+- **Tank armour (Dec 17, Yusuf):** which side a round strikes is judged by the hull (front: within 50 degrees of the
+  nose; rear: within 45 degrees of the tail; the rest is side). An anti-tank round, missile or tank shell on the front
+  glances off 70% of the time and bursts 15-45 m away off to one side (hurting men there); otherwise it does 0.6x its
+  usual damage. A side hit destroys the tank 75% of the time, a rear hit 90% (otherwise 1.3x / 1.6x damage, and the
+  tracks may go). Hit chance falls with range (to a quarter at the weapon's maximum) and falls again on a moving
+  vehicle (0.55x; the Javelin's seeker 0.75x). Tanks now fire their main gun at enemy vehicles with the same rules.
+  Rockets and missiles leave a smoke trail that drifts and fades over about 4 s.
+- **Shells by floor (Dec 17, Yusuf):** shells and mortar bombs suppress the top floor of a building 1.6x, a middle
+  floor 0.8x and the ground floor (with floors above it) 0.5x; men in the open 1.5x. Being shaken lasts longer too.
+- **Fixed HMG and sniper posts (Dec 17, Yusuf):** an HMG or sniper post marked in a building is moved to the nearest
+  window on that floor. The men at it can be seen and shot as usual, except while reloading (down behind the wall) or
+  when the fire on them is overwhelming (suppression 85+: they stop shooting and stay down until it falls to 45). Down
+  behind the wall nobody can see or shoot them. Shells landing round them cut their aim to 0.25x (others 0.55x).
+  Heavy machine guns on both sides suppress: area fire at the aimed rate keeping 15% of the belt, and each burst at a
+  man keeps everyone within 11 m of him down.
+- **Grenade launcher (Dec 17, Yusuf):** each rifle squad's Alpha grenadier has an M320 with 1 HE and 4 smoke
+  grenades, accurate (under 0.6 m + 1 cm per metre off) from 20 m (smoke 8 m) to 200 m. The Smoke order uses it for
+  spots beyond hand-throwing range (the ring shows 200 m for him). He fires the HE grenade by himself at enemies he
+  can see in a building (through the window) or bunched up. The computer's squads, with their hand smoke gone, fire
+  launcher smoke onto the defenders they are fighting. Resupply refills it.
 - Soldier sprites and weapon sounds come from the Firefight RUW mod (see Textures). Press **M** to mute.
 
 ## What the map data does
@@ -538,6 +641,10 @@ public/src/sim/detail.js   gardens and fences, terrace splitting, doors and wind
 public/src/sim/dem.js      elevation tiles -> height grid, sampling, contour lines
 public/src/sim/terrain.js  4 m grid: movement cost, A* on two layers (ground + bridge decks), doors, line of sight over hills, cover
 public/src/sim/game.js     authoritative simulation: state, commands, fixed-tick step
+public/src/sim/intel.js    concealment, muzzle flash, rough contact estimates, each side's reported enemy areas
+public/src/sim/redai.js    the computer's attack: waves, squad controller (support + movement groups, HMG), bounds, mortar
+public/src/sim/npc.js      difficulty, behaviour numbers, soldier state machines, reloading, steady aim, reservation
+public/src/sim/nodes.js    defender nodes (window, door, cover) and the cover / reoccupy / relocate rules
 public/src/net/local.js    in-page "server" running the sim
 public/src/net/online.js   two players: Link (room connection), HostServer, RemoteServer
 public/src/net/sync.js     state deltas: Encoder (host), applyDelta / smooth (other player)

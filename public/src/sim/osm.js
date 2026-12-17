@@ -20,7 +20,8 @@ export const FAR_BAND = 1500;
 // Dec 16 (Yusuf): 1 km off the west edge, 0.5 km off the east and 0.5 km off the north, then another 250 m off the
 // north and 500 m off the south (north = metres up from the full south edge, south = metres in from it;
 // the full rectangle is 9564.6 m tall).
-export const CROP = { west: 1500, north: 8814.6, east: 6500, south: 500 };   // metres from the full rectangle's west edge / south edge (Dec 15: 7 km east of grid 0)
+// Dec 17 (Yusuf, IMG_0347): the south edge moved up to grid northing 1.4 km, so the roundabout at Lancaster University is off the map.
+export const CROP = { west: 1500, north: 8814.6, east: 6500, south: 1400 };   // metres from the full rectangle's west edge / south edge (Dec 15: 7 km east of grid 0)
 
 const TILE = (b, nx, ny) => { const out = []; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) out.push({ south: b.south + (b.north - b.south) * j / ny, north: b.south + (b.north - b.south) * (j + 1) / ny, west: b.west + (b.east - b.west) * i / nx, east: b.west + (b.east - b.west) * (i + 1) / nx }); return out; };
 const BB = b => `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;

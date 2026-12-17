@@ -1,20 +1,20 @@
 // Game-only contact memory. The estimate is a snapshot, never a live enemy position.
 import { holdsFixedPost } from './field.js';
 import { findPath, T } from './terrain.js';
+import { estimate, report } from './intel.js';
+import { rng } from './game.js';
 
+// Dec 17: the position is a guess (intel.js estimate), worse the further and the better hidden the shooter, and it
+// goes to the whole side as a reported area.
 export function contact(s, u, source) {
   if (!u.alive || u.kind || u.mounted || u.team===source.team) return;
   const old=u.contact, fresh=!old || old.until<s.time;
-  const ready=fresh ? s.time+0.45+(u.id%7)*0.13 : old.ready;
+  const behind=(source.x-u.x)*Math.cos(u.facing)+(source.y-u.y)*Math.sin(u.facing)<0;
+  const ready=fresh ? s.time+0.45+(u.id%7)*0.13+(behind ? 0.7 : 0) : old.ready;
   const armour=source.kind==='tank';
-  // Different groups hear the same burst differently. Keep the error coherent
-  // within a burst so averaging repeated shots cannot pin down the shooter.
-  const d=Math.hypot(source.x-u.x,source.y-u.y);
-  const angle=(source.id*7+(u.squad??u.id)*13+Math.floor(s.time/4))*2.4;
-  const error=Math.min(22,d*.09);
-  u.contact={source:source.id,armour,ready,until:s.time+6,r:Math.min(22,8+d*.055),
-    x:Math.round((source.x+Math.cos(angle)*error)/4)*4,
-    y:Math.round((source.y+Math.sin(angle)*error)/4)*4};
+  const guess=estimate(s,()=>rng(s),u,source,!fresh && old.source===source.id ? old : null);
+  u.contact={source:source.id,armour,ready,until:s.time+6,...guess};
+  if (!armour) report(s,u.team,guess.x,guess.y,guess.r);
   if (armour) u.armourUntil=s.time+7;
   // A short pause lets a moving character turn. Continuous contact must not
   // restart that pause every frame or erase the player's movement order.
@@ -23,8 +23,9 @@ export function contact(s, u, source) {
 
 export function notifySquad(s,alive,u,source) {
   contact(s,u,source);
-  for (const v of alive) if (v!==u && v.team===u.team && !v.kind &&
-    Math.hypot(v.x-u.x,v.y-u.y)<(u.squad!=null && v.squad===u.squad?55:26)) contact(s,v,source);
+  if (u.squad==null) return;
+  for (const v of alive) if (v!==u && v.team===u.team && v.squad===u.squad &&
+    Math.hypot(v.x-u.x,v.y-u.y)<45) contact(s,v,source);
 }
 
 // Compare nearby participants with recent activity. The bonus fades on its own
@@ -60,7 +61,7 @@ export function react(s,t,u) {
     }
   }
   if (u.kind || u.hide || u.mounted || u.broken || u.shelter || u.work || u.pickup ||
-    u.board || u.runner || u.breach || u.station || u.rescue || u.patientOf || u.building!=null ||
+    u.board || u.runner || u.breach || u.station || u.rescue || u.patientOf || u.building!=null || u.area ||   // defenders stay inside their area
     u.layer || u.fetch || u.medic || u.order?.kind==='cross' || s.time<u.nextReaction) return;
   const armour=s.time<u.armourUntil;
   if (!armour && !(u.sup>=52 && u.contact?.until>s.time)) return;

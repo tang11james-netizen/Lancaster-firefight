@@ -9,6 +9,8 @@
 // Candidate outlines, the no-entry line and the Morecambe base were traced from Yusuf's screenshots (Dec 15), as
 // lat/lon so they stay put if the map area changes. Names are the real places there on OpenStreetMap.
 // Dec 16: Sainsbury's Morecambe (1) and Lancaster Retail Park (2) dropped: the smaller map no longer reaches them.
+// Dec 17 (Yusuf): every site across the Lune dropped (Hammerton Hall Farm, Beaumont College, Skerton Allotments;
+// St Luke's Skerton, Asda, Our Lady's Catholic College): the north bank is now in the defenders' no-entry zone.
 import { fitZone, inZone } from './zones.js';
 import { makeProjection } from './osm.js';
 
@@ -22,18 +24,12 @@ export const INVASION = { minutes: 120, hold: 10, income: 0.1, bonus: 20, prep: 
 
 export const CANDIDATES = [
   [   // objective 1
-    { name: "Hammerton Hall Farm", compound: "farm buildings off Hammerton Hall Lane", poly: [[54.06867,-2.80829],[54.06909,-2.80848],[54.06952,-2.80829],[54.06956,-2.80776],[54.06964,-2.80704],[54.06967,-2.80612],[54.06964,-2.80566],[54.06921,-2.8054],[54.06878,-2.8054],[54.06839,-2.8054],[54.06804,-2.8054],[54.06766,-2.80553],[54.06723,-2.80586],[54.06723,-2.80645],[54.06731,-2.80717],[54.06754,-2.80776],[54.06789,-2.80809],[54.06835,-2.80815]] },
     { name: "Lancaster Business Park", compound: "offices on Mannin Way, Caton Road", poly: [[54.06859,-2.78065],[54.0689,-2.78052],[54.06917,-2.77973],[54.06936,-2.77881],[54.06944,-2.77829],[54.06948,-2.77743],[54.06956,-2.77658],[54.06929,-2.77618],[54.06867,-2.77599],[54.06812,-2.77586],[54.06773,-2.77573],[54.06746,-2.77638],[54.06738,-2.77724],[54.06723,-2.77809],[54.06715,-2.77881],[54.06715,-2.7798],[54.06738,-2.78012],[54.06793,-2.78019]] },
-    { name: "Beaumont College", compound: "college campus, Hammerton Hall Lane", poly: [[54.06773,-2.80415],[54.068,-2.80415],[54.06843,-2.80402],[54.06878,-2.80362],[54.06894,-2.8029],[54.0689,-2.80211],[54.06878,-2.80172],[54.0682,-2.80172],[54.06785,-2.80172],[54.06754,-2.80159],[54.06723,-2.80159],[54.06676,-2.80159],[54.06653,-2.80192],[54.06645,-2.80257],[54.06645,-2.80356],[54.06653,-2.80402],[54.06696,-2.80428],[54.06738,-2.80422]] },
-    { name: "Skerton Allotments", compound: "allotments and houses, Stratford Close", poly: [[54.06478,-2.80822],[54.06502,-2.80796],[54.06525,-2.80776],[54.06552,-2.80737],[54.06548,-2.80704],[54.06537,-2.80658],[54.06529,-2.80618],[54.06517,-2.80579],[54.06494,-2.80533],[54.06475,-2.80546],[54.06447,-2.80572],[54.06432,-2.80599],[54.06412,-2.80632],[54.06405,-2.80671],[54.06409,-2.8071],[54.0642,-2.80763],[54.0644,-2.80796],[54.06459,-2.80829]] },
     { name: "Standfast and Barracks", compound: "textile works, Lansil Way off Caton Road", poly: [[54.06296,-2.79109],[54.06327,-2.79128],[54.06385,-2.79148],[54.06409,-2.79115],[54.06389,-2.7903],[54.06362,-2.78977],[54.06346,-2.78925],[54.06327,-2.78892],[54.06304,-2.78866],[54.06277,-2.78872],[54.06246,-2.78872],[54.06211,-2.78892],[54.06176,-2.78931],[54.06176,-2.78977],[54.0618,-2.79043],[54.06222,-2.79076],[54.06249,-2.79089],[54.06273,-2.79102]] },
   ],
   [   // objective 2
-    { name: "St Luke's, Skerton", compound: "Mainway flats and St Luke's Church", poly: [[54.05726,-2.79877],[54.05761,-2.79877],[54.05819,-2.79883],[54.05834,-2.79837],[54.05834,-2.79759],[54.05834,-2.79653],[54.0583,-2.79608],[54.0578,-2.79581],[54.05741,-2.79581],[54.05698,-2.79581],[54.0566,-2.79568],[54.05609,-2.79568],[54.0559,-2.79608],[54.05582,-2.79686],[54.05582,-2.79772],[54.05605,-2.79831],[54.05644,-2.79864],[54.05683,-2.79877]] },
     { name: "Alexandra Barracks", compound: "Lake Enterprise Park, Ladies Walk", poly: [[54.05675,-2.79345],[54.05687,-2.79332],[54.05702,-2.79319],[54.05722,-2.79299],[54.05745,-2.79273],[54.05776,-2.79207],[54.05776,-2.79155],[54.05733,-2.79141],[54.05691,-2.79174],[54.05671,-2.79187],[54.05656,-2.79207],[54.05644,-2.7922],[54.05629,-2.79233],[54.05586,-2.79266],[54.05563,-2.79312],[54.05574,-2.79371],[54.05609,-2.79398],[54.05652,-2.79365]] },
-    { name: "Asda superstore", compound: "supermarket and car park, Doris Henderson Way", poly: [[54.05617,-2.82909],[54.05652,-2.82857],[54.05675,-2.82817],[54.05702,-2.82765],[54.05695,-2.82719],[54.05675,-2.82666],[54.05667,-2.82634],[54.0566,-2.82562],[54.0564,-2.82456],[54.05601,-2.8243],[54.05582,-2.82555],[54.0557,-2.82614],[54.05555,-2.82653],[54.05547,-2.82693],[54.05539,-2.82739],[54.05528,-2.82811],[54.05551,-2.82864],[54.0559,-2.82903]] },
     { name: "HMP Lancaster Farms", compound: "prison compound, Moor Lane", poly: [[54.05477,-2.77316],[54.05543,-2.77303],[54.05621,-2.7729],[54.05679,-2.77257],[54.05664,-2.77126],[54.05648,-2.76969],[54.05632,-2.76844],[54.0559,-2.76824],[54.05516,-2.76837],[54.05446,-2.76851],[54.05396,-2.76851],[54.05318,-2.76857],[54.05272,-2.7689],[54.05264,-2.77015],[54.05256,-2.77166],[54.05303,-2.77238],[54.05361,-2.77297],[54.05419,-2.77316]] },
-    { name: "Our Lady's Catholic College", compound: "school buildings, Skerton", poly: [[54.05493,-2.80349],[54.05516,-2.80336],[54.05532,-2.80264],[54.05535,-2.80205],[54.05539,-2.80166],[54.05539,-2.80113],[54.05539,-2.80067],[54.05528,-2.80008],[54.05497,-2.79975],[54.05458,-2.79949],[54.05438,-2.79982],[54.05419,-2.80041],[54.05411,-2.801],[54.05403,-2.80146],[54.05403,-2.80192],[54.05403,-2.80238],[54.05427,-2.80277],[54.0545,-2.80316]] },
     { name: "Lancaster High School", compound: "school site, Crag Road", poly: [[54.05438,-2.78485],[54.05493,-2.78498],[54.05512,-2.78465],[54.05508,-2.78367],[54.05512,-2.78314],[54.0552,-2.78229],[54.05524,-2.78163],[54.05497,-2.78124],[54.05446,-2.78111],[54.05403,-2.78098],[54.05353,-2.78085],[54.0533,-2.78111],[54.05326,-2.78196],[54.05326,-2.78262],[54.05334,-2.78341],[54.05338,-2.78393],[54.05357,-2.78465],[54.05388,-2.78478]] },
     { name: "Far Moor hospital", compound: "hospital block, Far Moor Lane", poly: [[54.05345,-2.77645],[54.05376,-2.77645],[54.05427,-2.77651],[54.05442,-2.77618],[54.05442,-2.77546],[54.05438,-2.77454],[54.05423,-2.77422],[54.05392,-2.77395],[54.05357,-2.77395],[54.05322,-2.77395],[54.05291,-2.77389],[54.05244,-2.77389],[54.05217,-2.77422],[54.05225,-2.77487],[54.05233,-2.77553],[54.05248,-2.77612],[54.05272,-2.77645],[54.0531,-2.77645]] },
   ],
@@ -57,12 +53,21 @@ export const CANDIDATES = [
 ];
 // Dec 16 (Yusuf): the map lost its west 1 km, so the base moved inland to Torrisholme (Low Lane), about 1 km from the
 // Morecambe Bay shore; the no-entry line dips south round it. Before: Morecambe, 54.07454,-2.84941.
-export const ATTACKER_BASE = { lat: 54.07192, lon: -2.83147, area: [[54.0737,-2.8345],[54.0737,-2.8285],[54.0701,-2.8285],[54.0701,-2.8345]] };
+// Dec 17 (Yusuf, IMG_0346): that spot is now inside the no-player zone, so the base moved to the nearest road at least
+// 120 m outside it, about 940 m south-east (my pick). Before: 54.07192,-2.83147.
+export const ATTACKER_BASE = { lat: 54.06452, lon: -2.82435, area: [[54.0663,-2.8274],[54.0663,-2.8214],[54.0627,-2.8214],[54.0627,-2.8274]] };
 // Dec 16 night (Yusuf, IMG_0345): made bigger. Everything west of the West Coast Main Line and north of Morecambe Road
 // (A589), and east of the railway everything north of the Bay Gateway (A683) until it meets the old line near Slyne;
 // the earlier line (moved 500 m south the same evening) carries on east from there. Traced from the OSM lines, 40 m north
 // of both roads so the roads themselves stay open to the defenders.
-export const NO_ENTRY = [[[54.06714,-2.8753],[54.06714,-2.85204],[54.06778,-2.84929],[54.06868,-2.84485],[54.06841,-2.83996],[54.0647,-2.83996],[54.0647,-2.83522],[54.06369,-2.83224],[54.06295,-2.83079],[54.0624,-2.82967],[54.06161,-2.82794],[54.06051,-2.82602],[54.0598,-2.8246],[54.05934,-2.82338],[54.05845,-2.82151],[54.05775,-2.82009],[54.05705,-2.81864],[54.0563,-2.81705],[54.05605,-2.81558],[54.05608,-2.81441],[54.05616,-2.81282],[54.05629,-2.81013],[54.0572,-2.80915],[54.05817,-2.80939],[54.05923,-2.80976],[54.06034,-2.81026],[54.06062,-2.81039],[54.06141,-2.81079],[54.06247,-2.81135],[54.0635,-2.812],[54.06455,-2.81269],[54.06555,-2.81342],[54.06643,-2.81411],[54.06823,-2.81533],[54.06862,-2.81435],[54.0691,-2.81282],[54.06981,-2.81091],[54.07031,-2.80967],[54.07088,-2.80791],[54.07131,-2.80629],[54.07207,-2.80504],[54.07222,-2.80372],[54.07246,-2.80188],[54.0726,-2.8008],[54.07289,-2.79854],[54.07307,-2.79734],[54.07341,-2.7958],[54.0738,-2.79446],[54.0743,-2.79303],[54.07537,-2.78963],[54.07537,-2.77907],[54.07546,-2.77372],[54.07501,-2.7705],[54.07411,-2.7679],[54.07411,-2.72231],[54.11155,-2.72231],[54.11155,-2.8753]]];
+// Dec 17 (Yusuf, IMG_0346): bigger again: the whole north bank of the Lune, so no objectives are across the river any
+// more. Made from the Dec 16 zone, the two pieces he hatched in blue (west of the old line down to the river, and east
+// of the railway between the Bay Gateway and the river as far as the M6) and the map's north-bank mask (the Lune and
+// its tidal flats as the edge), merged into one outline on a 10 m grid. (The Dec 16 outline is in git history.)
+export const NO_ENTRY = [[[54.04906,-2.83686],[54.04919,-2.83724],[54.05444,-2.83724],[54.05457,-2.83747],[54.05457,-2.84955],[54.05448,-2.84971],[54.05448,-2.86225],[54.05439,-2.8624],[54.05439,-2.8748],[54.0543,-2.87495],[54.0543,-2.88749],[54.05421,-2.88765],[54.05417,-2.90042],[54.05819,-2.90034],[54.05819,-2.83747],[54.05833,-2.83724],[54.06448,-2.83724],[54.06461,-2.83747],[54.06466,-2.83999],[54.06828,-2.83999],[54.06841,-2.84022],[54.06841,-2.8416],[54.0685,-2.84175],[54.0685,-2.84313],[54.06859,-2.84328],[54.06859,-2.84512],[54.06841,-2.84573],[54.06841,-2.84619],[54.06805,-2.84772],[54.06787,-2.84909],[54.06705,-2.852],[54.0671,-2.87533],[54.11155,-2.87525],[54.1115,-2.72219],[54.07411,-2.72227],[54.07411,-2.7313],[54.07339,-2.73252],[54.0732,-2.73298],[54.0732,-2.73359],[54.07352,-2.73413],[54.07397,-2.73428],[54.07411,-2.73451],[54.07411,-2.76786],[54.07452,-2.76916],[54.07456,-2.76817],[54.07474,-2.76755],[54.07474,-2.76679],[54.07456,-2.76618],[54.07456,-2.76495],[54.07465,-2.7648],[54.07465,-2.76404],[54.0751,-2.76235],[54.07501,-2.7622],[54.07519,-2.76174],[54.07519,-2.76082],[54.07533,-2.76059],[54.07587,-2.76059],[54.07601,-2.76082],[54.07601,-2.76128],[54.07583,-2.7622],[54.07538,-2.76358],[54.07519,-2.76465],[54.07519,-2.76526],[54.0751,-2.76541],[54.07519,-2.76847],[54.0751,-2.76862],[54.0751,-2.77],[54.07501,-2.77015],[54.07492,-2.77199],[54.07411,-2.77429],[54.07212,-2.77842],[54.07185,-2.77933],[54.07176,-2.7801],[54.0714,-2.78117],[54.07112,-2.78285],[54.07094,-2.78331],[54.07058,-2.78515],[54.07004,-2.78714],[54.06959,-2.78836],[54.06855,-2.79012],[54.06809,-2.79043],[54.06746,-2.79119],[54.06705,-2.79188],[54.06674,-2.79272],[54.06647,-2.79287],[54.06601,-2.79348],[54.06439,-2.79471],[54.06348,-2.79486],[54.06294,-2.79517],[54.06231,-2.79517],[54.06185,-2.79547],[54.06158,-2.79532],[54.06131,-2.79578],[54.06095,-2.79517],[54.06041,-2.79486],[54.05941,-2.79394],[54.05887,-2.79394],[54.05878,-2.7941],[54.05797,-2.79425],[54.05688,-2.79501],[54.05634,-2.79609],[54.05589,-2.79624],[54.05489,-2.79716],[54.05426,-2.79807],[54.05399,-2.79823],[54.05304,-2.79999],[54.05268,-2.80121],[54.05268,-2.80228],[54.05277,-2.80259],[54.05426,-2.80435],[54.05485,-2.80534],[54.05557,-2.80794],[54.05557,-2.81054],[54.05539,-2.81146],[54.05539,-2.81223],[54.05412,-2.81666],[54.05412,-2.81697],[54.05385,-2.81758],[54.05376,-2.81834],[54.05331,-2.81972],[54.05322,-2.82064],[54.05204,-2.82615],[54.04996,-2.83288],[54.04978,-2.8341],[54.04906,-2.83686]]];
+// Dec 17 (Yusuf, IMG_0346): a no-player zone (his red hatching): nobody from either side may enter the north-west of
+// the map beyond this line (along the Bay Gateway, from the west edge to the M6). Units already in it may only leave.
+export const NO_PLAYER = [[[54.05748,-2.83685],[54.05793,-2.83599],[54.05875,-2.83492],[54.05979,-2.83384],[54.06093,-2.83277],[54.06163,-2.83169],[54.06256,-2.83062],[54.0634,-2.82955],[54.0643,-2.82847],[54.06489,-2.8274],[54.06551,-2.82632],[54.06606,-2.82525],[54.06653,-2.82418],[54.06694,-2.8231],[54.06698,-2.82203],[54.0673,-2.82096],[54.06773,-2.81988],[54.06789,-2.81881],[54.06787,-2.81773],[54.06802,-2.81666],[54.06823,-2.81559],[54.0685,-2.81451],[54.0687,-2.81344],[54.06919,-2.81237],[54.06935,-2.81129],[54.06976,-2.81022],[54.07023,-2.80914],[54.07108,-2.80807],[54.07138,-2.807],[54.07201,-2.80592],[54.07231,-2.80485],[54.0729,-2.80377],[54.0725,-2.8027],[54.07255,-2.80163],[54.0731,-2.80055],[54.07295,-2.79948],[54.07297,-2.79841],[54.07329,-2.79733],[54.07357,-2.79626],[54.07392,-2.79518],[54.074,-2.79411],[54.07458,-2.79304],[54.07504,-2.79196],[54.07524,-2.79089],[54.07556,-2.78982],[54.07584,-2.78874],[54.0762,-2.78767],[54.07651,-2.78659],[54.0767,-2.78552],[54.07662,-2.78445],[54.07671,-2.78337],[54.07667,-2.7823],[54.07694,-2.78122],[54.07696,-2.78015],[54.07712,-2.77908],[54.07726,-2.778],[54.07701,-2.77693],[54.07725,-2.77586],[54.07754,-2.77478],[54.07766,-2.77382],[54.07768,-2.77371],[54.10491,-2.77349],[54.10491,-2.90042],[54.05748,-2.90042]]];
 
 export function pointInPoly(x, y, P) {
   let c = false;
@@ -80,22 +85,39 @@ export const roleTeam = (state, role) => { for (const [t, s] of Object.entries(s
 
 // Picks the five objectives (rand() in [0, 1)) and puts them, and the no-entry zone, in map coordinates on the state.
 // state.invasion never changes after this (sent to the other player once); state.inv is what changes during the game.
+// Dec 17 (Yusuf, IMG_0347): "DEFENDERS ONLY" south of a line at grid northing 2.25 km, right across the map: the
+// attackers may not go there (the army base and supply warehouse are in it).
+export const DEFENDERS_ONLY_N = 2250;
 export function setupInvasion(state, map, rand, terrain, prep = INVASION.prep) {
   const proj = makeProjection(map.bbox), xy = P => P.map(([la, lo]) => proj.toXY(la, lo).map(r1));
   const objectives = CANDIDATES.map((list, k) => { const pick = Math.min(list.length - 1, Math.floor(rand() * list.length)), c = list[pick], poly = xy(c.poly), [cx, cy] = centre(poly);
     return { n: k + 1, pick, of: list.length, name: c.name, compound: c.compound, poly, x: r1(cx), y: r1(cy) }; });
-  state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), prep, limit: prep + INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
+  const B = map.bounds, yd = map.grid ? map.grid.y0 - DEFENDERS_ONLY_N : null;
+  const noAttack = B && yd != null && yd < B.maxY ? [[[B.minX - 50, yd], [B.maxX + 50, yd], [B.maxX + 50, B.maxY + 50], [B.minX - 50, B.maxY + 50]]] : [];
+  state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), noPlayer: NO_PLAYER.map(xy), noAttack, prep, limit: prep + INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
   if (terrain) for (const zone of objectives) fitZone(zone, terrain, state.invasion.noEntry);
+  if (terrain) closeCells(terrain, state.invasion.noPlayer);
   state.plans = objectives.map(() => ({ jobs: [], posts: [], areas: [] }));
   state.sandbags = []; state.traps=[]; state.shelters = [];
   state.inv = { cur: 0, rate: 0, hold: 0, def: 0, att: 0, taken: [] };
   return state.invasion;
 }
 
+// The no-player zone on the terrain grid (terrain.closed): paths never go into it (findPath), unless they start in it.
+export function closeCells(terrain, Z) {
+  const { w, h } = terrain, c = new Uint8Array(w * h); let any = false;
+  for (let j = 0; j < h; j++) { const y = terrain.cellCentre(0, j)[1];
+    for (const P of Z) { const xs = [];
+      for (let i = 0, k = P.length - 1; i < P.length; k = i++) { const [xi, yi] = P[i], [xk, yk] = P[k]; if ((yi > y) !== (yk > y)) xs.push(xi + (xk - xi) * (y - yi) / (yk - yi)); }
+      xs.sort((a, b) => a - b);
+      for (let q = 0; q + 1 < xs.length; q += 2) { const a = Math.max(0, terrain.toCell(xs[q], y)[0]), b = Math.min(w - 1, terrain.toCell(xs[q + 1], y)[0]); for (let i = a; i <= b; i++) { c[j * w + i] = 1; any = true; } } } }
+  terrain.closed = any ? c : null; terrain._closedFor = Z;
+}
 // A fast lookup for the no-entry zone on a 10 m grid over the map (built once per game context).
-export function noEntryTest(state, ctx) {
-  const Z = state.invasion && state.invasion.noEntry; if (!Z || !Z.length) return null;
-  if (ctx._noEntry && ctx._noEntry.src === Z) return ctx._noEntry.test;
+export function noEntryTest(state, ctx, key = 'noEntry') {
+  const Z = state.invasion && state.invasion[key]; if (!Z || !Z.length) return null;
+  const memo = '_' + key;
+  if (ctx[memo] && ctx[memo].src === Z) return ctx[memo].test;
   const B = ctx.map.bounds, cell = 10, w = Math.ceil((B.maxX - B.minX) / cell) + 1, h = Math.ceil((B.maxY - B.minY) / cell) + 1, g = new Uint8Array(w * h);
   for (let j = 0; j < h; j++) { const y = B.minY + (j + 0.5) * cell;
     for (const P of Z) { const xs = [];
@@ -108,25 +130,30 @@ export function noEntryTest(state, ctx) {
     for (let dj = -1; dj <= 1 && !e[j * w + i]; dj++) for (let di = -1; di <= 1; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < w && b < h && g[b * w + a] !== v) { e[j * w + i] = 1; break; } } }
   const exact = (x, y) => Z.some(P => pointInPoly(x, y, P));
   const test = (x, y) => { const i = Math.floor((x - B.minX) / cell), j = Math.floor((y - B.minY) / cell); if (i < 0 || j < 0 || i >= w || j >= h) return exact(x, y); const k = j * w + i; return e[k] ? exact(x, y) : g[k] === 1; };
-  ctx._noEntry = { src: Z, test };
+  ctx[memo] = { src: Z, test };
   return test;
 }
 export const inNoEntry = (state, ctx, x, y) => { const t = noEntryTest(state, ctx); return !!t && t(x, y); };
+// Dec 17 (Yusuf): nobody, attacker or defender, may go into the no-player zone (the defenders' zone covers it too).
+export const inNoAttack = (state, ctx, x, y) => { const t = noEntryTest(state, ctx, 'noAttack'); return !!t && t(x, y); };
+export const inNoPlayer = (state, ctx, x, y) => { const t = noEntryTest(state, ctx, 'noPlayer'); return !!t && t(x, y); };
 
 // Before the units move: where every defender stands. After: anyone who stepped into the no-entry zone goes back and stops.
 export function noEntryBefore(state, ctx) {
   if (!state.invasion) return null;
-  const def = roleTeam(state, 'defender'), out = new Map();
-  for (const u of state.units) if (u.alive && u.team === def && !u.mounted && !(u.alt > 0)) out.set(u.id, [u.x,u.y,u.layer,u.floor,u.building,u.path?.[0]]);
+  const out = new Map();   // defenders: the no-entry zone; everyone (Dec 17): the no-player zone
+  for (const u of state.units) if (u.alive && !u.mounted && !(u.alt > 0)) out.set(u.id, [u.x,u.y,u.layer,u.floor,u.building,u.path?.[0]]);
   return out;
 }
 export function noEntryAfter(state, ctx, before) {
-  if (!before) return; const test = noEntryTest(state, ctx), I = state.inv;
-  if (!test) return;
-  for (const u of state.units) { const p = before.get(u.id); if (!p || !u.alive || u.mounted) continue;
-    if ((u.x !== p[0] || u.y !== p[1]) && test(u.x, u.y) && !test(p[0], p[1])) {
+  if (!before) return; const def = roleTeam(state, 'defender'), test = noEntryTest(state, ctx), np = noEntryTest(state, ctx, 'noPlayer'), na = noEntryTest(state, ctx, 'noAttack'), I = state.inv;
+  if (!test && !np && !na) return;
+  const att = na ? (x, y) => na(x, y) || (!!np && np(x, y)) : np;   // attackers: the no-player zone and the defenders-only area
+  for (const u of state.units) { const p = before.get(u.id); if (!p || !u.alive || u.mounted || (u.x === p[0] && u.y === p[1])) continue;
+    const t = u.team === def ? test : att; if (!t) continue;
+    if (t(u.x, u.y) && !t(p[0], p[1])) { const south = u.team !== def && !!na && na(u.x, u.y);
       u.x = p[0]; u.y = p[1]; u.path = []; u.order = null; if (u.speed) u.speed = 0;
-      if (!I.warned || state.time - I.warned > 8) { I.warned = state.time; state.log.push({ t: state.time, msg: `${u.name} stopped: defenders may not enter the no-entry zone` }); }
+      if (!I.warned || state.time - I.warned > 8) { I.warned = state.time; state.log.push({ t: state.time, msg: u.team === def ? `${u.name} stopped: defenders may not enter the no-entry zone` : (south ? `${u.name} stopped: only defenders may go south of the line` : `${u.name} stopped: nobody may enter the no-player zone`) }); }
     } }
 }
 

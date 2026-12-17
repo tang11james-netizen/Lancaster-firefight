@@ -5,7 +5,7 @@ import { firstObjectiveSetup, setupGround } from './sim/setup.js';
 import { lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft, TRUCK } from './sim/game.js';
 import { inZone } from './sim/zones.js';
 import { areaSquad, areaLabel } from './sim/areas.js';
-import { missionLoads, crateRoom, seatTroops } from './sim/missions.js';
+import { missionLoads, crateRoom, seatTroops, missionCraft, freeSeats } from './sim/missions.js';
 
 const $ = id => document.getElementById(id);
 const store = { traps:'Tank traps', wire:'Barbed wire', mines:'Mines', sandbags:'Sandbags' };
@@ -111,8 +111,8 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     if (!rows.length) box.textContent=empty;
   }
   function missionPicker(s) {
-    const trucks=s.units.filter(t=>idleTruck(s,t,team));
-    checkList($('missionTrucks'),trucks.map(t=>[t.id,t.name+' · '+crateRoom(s,t)+' crates or '+(TRUCK.seats+TRUCK.front-t.loads.length*TRUCK.crateSeats)+' seats']),'No idle logistics truck. Buy one at the army base.',new Set(picked()));
+    const trucks=s.units.filter(t=>missionCraft(s,t,team));
+    checkList($('missionTrucks'),trucks.map(t=>[t.id,t.name+' · '+crateRoom(s,t)+(t.heli ? ' crates and '+freeSeats(s,t)+' seats' : ' crates or '+(TRUCK.seats+TRUCK.front-t.loads.length*TRUCK.crateSeats)+' seats')]),'No idle logistics truck or Chinook. Buy one at the army base.',new Set(picked()));
     const waiting=atBase(s,team), alive=q=>q.unitIds.filter(id=>s.units.some(u=>u.id===id && u.alive)).length;
     checkList($('missionTroops'),waiting.map(q=>[q.id,q.name+' · '+alive(q)+' men']),'No troops waiting at the army base.',new Set(pickedTroops()));
     const chosen=picked().map(id=>s.units.find(u=>u.id===id)).filter(Boolean), {plan,left}=seatTroops(s,chosen,pickedTroops(),team,zone);
@@ -121,7 +121,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     const loads=missionLoads(s,zone,slots), count={};
     for (const l of loads) { const t=loadText(l); count[t]=(count[t]||0)+1; }
     const riders=chosen.reduce((a,v)=>a+menIn(v),0);
-    $('missionLoad').textContent=!chosen.length ? 'Tick the trucks to send. They fill up with what this objective needs.'
+    $('missionLoad').textContent=!chosen.length ? 'Tick the trucks (or Chinook) to send. They fill up with what this objective needs.'
       : (slots ? 'Will load: '+Object.entries(count).map(([t,n])=>n>1?n+' × '+t:t).join(', ') : 'No room for crates')+(riders ? ' · '+riders+' soldiers ride along' : '')+(left.length ? ' · No seats for '+left.join(', ') : '');
   }
   function update() {
@@ -189,7 +189,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       const where=q=>{ for (const [k,p] of s.plans.entries()) { const a=p.areas?.find(a=>a.squad===q.id); if (a) return ' · Obj '+(k+1)+' '+areaLabel(a); } return ''; };
       options($('areaSquad'),squads.map(q=>[q.id,q.name+where(q)]),'No rifle squads yet');
       const pick=!!$('areaSquad').value;
-      $('areaFloor').disabled=!pick || room.building==null; $('areaBuilding').disabled=!pick || room.building==null; $('areaObjective').disabled=!pick;
+      $('areaFloor').disabled=!pick || room.building==null; $('areaBuilding').disabled=!pick || room.building==null; $('areaObjective').disabled=!pick; $('areaRoom').disabled=!pick || room.building==null;
       $('areaFloor').textContent=room.building==null ? 'Defend a floor' : 'Defend '+(room.floor ? 'floor '+room.floor : 'ground floor');
       for (const a of z.areas || []) {
         const q=s.squads.find(g=>g.id===a.squad);
@@ -238,6 +238,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     command({action:'area',squad,scope,building:room.building,floor:room.floor});
     hint('Squad assigned. Arriving men spread out and face outwards. Any direct order to the squad ends it.');
   };
+  $('areaRoom').onclick=()=>{ if (!+$('areaSquad').value || posts.view().building==null) return hint('Choose a building first.'); posts.pickRoom(); };
   $('areaFloor').onclick=()=>assign('floor'); $('areaBuilding').onclick=()=>assign('building'); $('areaObjective').onclick=()=>assign('objective');
   $('areaSquad').onchange=()=>update();
   for (const b of panel.querySelectorAll('[data-recruit]')) b.onclick = () => send({ type:'buy',at:'base',item:b.dataset.recruit });

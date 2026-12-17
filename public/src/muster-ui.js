@@ -1,6 +1,6 @@
 // Both sides use the same on-map shop with different deployment locations.
-import { attacking, openingDeployment, openingPins, roadPin, captured, baseAt, supplySites } from './sim/attack.js';
-import { inNoEntry } from './sim/invasion.js';
+import { attacking, openingDeployment, roadPin, captured, baseAt, supplySites } from './sim/attack.js';
+import { inNoEntry, inNoPlayer } from './sim/invasion.js';
 import { firstObjectiveSetup } from './sim/setup.js';
 import { idleTruck } from './sim/operations.js';
 import { supplyOptions, options } from './planner.js';
@@ -16,17 +16,11 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
   const on = () => !!musterOf(st(), team);
   const attack = attacking(st(),team), ctx = {map,terrain};
   const initial = () => attack && openingDeployment(st());
-  const suggestions = initial() ? openingPins(st(),ctx).map((p,i) =>
-    ({...p,id:'road-'+i,road:true,name:'Deploy here'})) : [];
-  let custom = null, site = -1, previousCount = 0, warning = '';
-  function musterPoints(s) {
-    const pts = mPoints(s,team);
-    if (initial()) {
-      if (custom) pts.push(custom);
-      for (const q of suggestions) if (!custom || Math.hypot(q.x-custom.x,q.y-custom.y)*R.cam.zoom>125) pts.push(q);
-    }
-    return pts;
-  }
+  // Dec 17 (Yusuf): the attackers place their own HQ (until play starts) and rally posts anywhere in the blue zone;
+  // no more suggested deployment pins on the map.
+  let site = -1, previousCount = 0, warning = '';
+  const musterPoints = s => mPoints(s,team);
+  const blueZone = (x,y) => inNoEntry(st(),ctx,x,y) && !inNoPlayer(st(),ctx,x,y);
   const musterLeft = s => mLeft(s, team), musterBought = (s, id) => mBought(s, id, team);   // this page's side
   let placing = false, at = null, bridge = null;
   const el = $('muster'), card = $('bridgeCard');
@@ -34,7 +28,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
   // --- the deploy panel ---
   const sections = [...new Set(CATALOGUE.map(c => c.section))];
   el.innerHTML = `<header><b>Deploy</b> <span class="money">Money <b id="mLeft"></b></span><button id="mFold" title="Hide or show">▾</button></header>
-    <div class="body"><div class="row"><button id="mPlace"></button><button id="mFirst" hidden>Deploy at Objective 1</button><button id="mQuick">Quick start at the base</button></div>
+    <div class="body"><div class="row"><button id="mHQ" hidden></button><button id="mPlace"></button><button id="mFirst" hidden>Deploy at Objective 1</button><button id="mQuick">Quick start at the base</button></div>
     <p id="mHint"></p>
     <div id="mForward" hidden>
       <label>Captured objective<select id="mSite"></select></label>
@@ -68,23 +62,26 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
   options($('mStock'),supplyOptions());
   function attackerPanel(s) {
     const start=initial(), cur=s.inv.cur;
-    if (!start && placing==='road') placing=false;
+    if (!start && placing==='hq') placing=false;
     if (cur!==previousCount) {
       site=cur-1; previousCount=cur; placing=false; warning='';
     }
     const base=baseAt(s,site);
     if (placing==='base' && base) { placing=false; at=base.id; warning=''; }
-    const pick=$('mPlace');
-    pick.disabled=false; pick.classList.toggle('on', placing==='road');
-    pick.textContent = start ? placing==='road' ? 'Cancel road pick' : 'Pick another road' : 'Morecambe HQ';
+    const posts=musterOf(s,team).posts.filter(q=>q.zone==null).length, pick=$('mPlace'), hq=$('mHQ');
+    pick.textContent = placing===true ? 'Done placing posts' : `Place rally posts (${posts} of ${RALLY.max})`;
+    pick.classList.toggle('on', placing===true); pick.disabled = placing!==true && posts>=RALLY.max;
+    hq.hidden = !start; hq.textContent = placing==='hq' ? 'Cancel HQ move' : 'Move HQ'; hq.classList.toggle('on', placing==='hq');
     $('mQuick').hidden = !start || s.units.some(u=>u.team===team);
     $('mQuick').textContent = 'Quick start here';
     $('mForward').hidden = !cur;
-    $('mHint').textContent = warning || (placing==='base' ? 'Tap a road inside the shaded area, up to 100 m from the objective.'
-      : placing==='road' ? 'Tap a road in the blue protected area to move the deployment pin.'
-      : start ? 'Tap Deploy here on a protected road. You can split your force between roads until play starts.'
+    const T = touch() ? 'Tap' : 'Click';
+    $('mHint').textContent = warning || (placing==='base' ? T+' a road inside the shaded area, up to 100 m from the objective.'
+      : placing==='hq' ? T+' a road in the blue zone to put your HQ there.'
+      : placing ? `${T} a road in the blue zone to put a rally post there (${RALLY.max - posts} left).`
+      : start ? `Put your HQ (Move HQ) and rally posts anywhere on the roads of the blue zone, then ${T.toLowerCase()} a flag to buy troops there. The HQ is fixed once play starts.`
       : cur ? 'Choose a captured objective for reinforcements. Trucks collect supplies at the objective.'
-      : 'Capture an objective to unlock a new army base and supply pickup.');
+      : `${T} the HQ or a rally post to buy troops there. Rally posts can go anywhere in the blue zone. Capture an objective to unlock a forward army base.`);
     if (!cur) return;
     const sites=supplySites(s,team);
     options($('mSite'),sites.map(q=>[q.zone,(q.zone+1)+' · '+q.name]),'No pickup');
@@ -120,7 +117,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
         : 'Deploy up to 50 soldiers at Objective 1. Defences need engineers and supplies from the warehouse.';
     }
     $('mShop').hidden = !p;
-    if (p) { $('mAt').textContent = p.name; $('mRemove').hidden = attack || !!p.base;
+    if (p) { $('mAt').textContent = p.name; $('mRemove').hidden = !!p.base || p.zone != null;
       for (const it of el.querySelectorAll('.item')) { const c = CATALOGUE.find(x => x.id === it.dataset.id), n = musterBought(st(), c.id), b = it.querySelector('button');
         b.disabled = n >= MAX_EACH || c.cost > left + 1e-9; it.querySelector('em').textContent = n ? `(${n} on the map${n >= MAX_EACH ? ', the most allowed at once' : ''})` : ''; } }
   };
@@ -158,23 +155,27 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
   $('mPlace').onclick = () => {
     if (attack) {
       cancelFocus(); warning=''; at=null;
-      if (initial()) {
-        placing=placing==='road' ? false : 'road';
-        if (placing && !inNoEntry(st(),ctx,R.cam.x,R.cam.y)) focus(custom || suggestions[0] || st().sides[team].base,0.8);
-      } else { placing=false; at='base'; focus(point(),1); $('mSupply').open=false; }
-      update(); return;
+      placing = placing===true ? false : true;
+      if (placing && !blueZone(R.cam.x,R.cam.y)) focus(st().sides[team].base,0.8);
+      $('mSupply').open=false; update(); return;
     }
     if (team === 'blue' && st().invasion) {
       at = 'base'; const p = point(); R.cam.x = p.x; R.cam.y = p.y; R.cam.zoom = 1; update(); return;
     }
     placing = !placing; if (placing) at = null; update(); };
+  $('mHQ').onclick = () => {
+    cancelFocus(); warning=''; at=null;
+    placing = placing==='hq' ? false : 'hq';
+    if (placing) focus(st().sides[team].base,0.8);
+    update();
+  };
   function buy(p,item) {
     if (!p) return;
     const location = p.road ? {at:'road', x:p.x,y:p.y} : {at:p.id};
     send({type:'buy',item,...location});
   }
   $('mQuick').onclick = () => {
-    const p = point() || (initial() && (custom || suggestions[0])) || musterPoints(st())[0];
+    const p = point() || musterPoints(st())[0];
     if (!p) return;
     for (const [id,n] of Object.entries(DEFAULT_ARMY)) for (let k=0;k<n;k++) buy(p,id);
     at=p.id; placing=false; setTimeout(update,50);
@@ -201,24 +202,22 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
     return best; };
   const tap = (wx, wy, sx, sy) => {
     if (on()) {
-      if (attack && placing) {
-        const p=roadPin(st(),ctx,wx,wy,placing==='base' ? site : null);
-        if (!p) {
-          warning=placing==='base' ? 'Choose a road in the shaded area within 100 m of the objective.' : 'Choose a road inside the blue protected area.';
-          update(); return true;
-        }
-        warning='';
-        if (placing==='base') send({type:'armyBase',zone:site,x:wx,y:wy});
-        else { custom={...p,id:'chosen',road:true,name:'Deploy here'}; at=custom.id; placing=false; }
-        reveal(); update(); return true;
+      if (attack && placing==='base') {
+        if (!roadPin(st(),ctx,wx,wy,site)) { warning='Choose a road in the shaded area within 100 m of the objective.'; update(); return true; }
+        warning=''; send({type:'armyBase',zone:site,x:wx,y:wy}); reveal(); update(); return true;
       }
+      if (attack && placing==='hq') {
+        if (!blueZone(wx,wy)) { warning='Choose a road inside the blue zone.'; update(); return true; }
+        warning=''; send({type:'placeHQ',x:wx,y:wy}); placing=false; at='base'; reveal(); setTimeout(update,50); return true;
+      }
+      if (attack && placing===true && !blueZone(wx,wy)) { warning='Rally posts go on a road inside the blue zone.'; update(); return true; }
       const q = pointAt(sx, sy);
       if (q) {
         at=q.id; placing=false; reveal(); warning='';
         if (q.zone!=null) site=q.zone;
         $('mSupply').open=false; update(); return true;
       }
-      if (placing) { send({ type: 'rallyPost', x: wx, y: wy }); setTimeout(() => { if (musterOf(st(), team).posts.length >= RALLY.max) placing = false; update(); }, 50); return true; }
+      if (placing) { warning=''; send({ type: 'rallyPost', x: wx, y: wy }); setTimeout(() => { if (musterOf(st(), team).posts.filter(q => q.zone == null).length >= RALLY.max) placing = false; update(); }, 50); return true; }
     }
     const b = bridgeAt(map, wx, wy, Math.max(3, 10 / R.cam.zoom));
     if (b) { showBridge(bridge && bridge.id === b.id ? null : b); return true; }
@@ -233,7 +232,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
     area:placing==='base' ? st().invasion.objectives[site] : null,
     pickups:attack ? supplySites(st(),team) : [] } : null, bridge: bridge ? bridge.lines : null });
   update();
-  if (initial() && suggestions.length) focus(suggestions[0],Math.max(0.75,Math.min(1.15,innerWidth/1320)));
+  if (initial() && st().sides[team]?.base) focus(st().sides[team].base,Math.max(0.75,Math.min(1.15,innerWidth/1320)));
   const fold = () => { el.classList.add('folded'); $('mFold').textContent='▸'; };
   return { tap, flagAt, view, update, fold, objective, cancelPlacement, placing: () => placing && on() };
 }

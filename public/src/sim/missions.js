@@ -6,16 +6,29 @@
 import { findPath } from './terrain.js';
 import { inZone } from './zones.js';
 import { roleTeam } from './invasion.js';
-import { ENG, TRUCK, makeLoad, loadText, rearSeats, rearTaken, seatsTaken, ridersOf, supplyBase, driveVia, dropCrate, driveDestination, nearestVehicleSpot, boardTruck, unloadTruck } from './game.js';
+import { ENG, TRUCK, makeLoad, loadText, rearSeats, rearTaken, seatsTaken, ridersOf, supplyBase, driveVia, dropCrate, driveDestination, nearestVehicleSpot, boardTruck, unloadTruck, freeCrates } from './game.js';
+import { HELI, aloft } from './air.js';
 import { DEFENDER_LIMIT, defenderCount } from './capacity.js';
 import { idleTruck, objectiveNeeds, parkingSpot, atBase } from './operations.js';
 
 const say = (s, msg) => s.log.push({ t: s.time, msg });
 const unit = (s, id) => s.units.find(u => u.id === id);
 const r1 = v => Math.round(v * 10) / 10;
-export const crateRoom = (s, v, extraMen = 0) => Math.max(0, Math.floor((rearSeats(v) - Math.max(0, seatsTaken(s, v) + extraMen - TRUCK.front)) / TRUCK.crateSeats));
+// A Chinook's crates hang in their own space (6 inside, 2 slung): its seats are separate.
+export const crateRoom = (s, v, extraMen = 0) => v.heli ? Math.max(0, freeCrates(s, v)) : Math.max(0, Math.floor((rearSeats(v) - Math.max(0, seatsTaken(s, v) + extraMen - TRUCK.front)) / TRUCK.crateSeats));
 const menOf = (s, q) => q.unitIds.map(id => unit(s, id)).filter(u => u && u.alive && !u.broken && !u.kind && !u.ride);
-const freeSeats = (s, v) => TRUCK.seats + TRUCK.front - v.loads.length * TRUCK.crateSeats - seatsTaken(s, v);
+export const freeSeats = (s, v) => v.heli ? HELI.seats - seatsTaken(s, v) : TRUCK.seats + TRUCK.front - v.loads.length * TRUCK.crateSeats - seatsTaken(s, v);
+// Dec 17 (Yusuf): a Chinook can be sent on a supply mission too. It flies straight from point to point (no route) and
+// lands on the clear ground nearest each stop.
+export const missionCraft = (s, v, team) => idleTruck(s, v, team) || (!!v?.heli && v.alive && v.team === team && !v.run && !v.trip && !v.convoy && !v.order && !aloft(v) && !seatsTaken(s, v));
+// Send a truck (by road, through the route points) or a Chinook (straight there) to (x, y).
+function go(s, ctx, v, x, y, via) {
+  if (!v.heli) return driveVia(s, ctx, v, x, y, via);
+  const M = v.convoy; if (M.dest && M.dest[0] === x && M.dest[1] === y && (v.order || aloft(v))) return true;
+  M.dest = [x, y]; return driveVia(s, ctx, v, x, y, []);
+}
+// Has it got there: a truck within r m; a Chinook landed at the spot it was sent to for (x, y).
+const reached = (v, x, y, r) => v.heli ? !aloft(v) && !v.order && !!v.asked && Math.hypot(v.asked[0] - x, v.asked[1] - y) < 1 : Math.hypot(v.x - x, v.y - y) <= r;
 // Troops to take along (Dec 16, Yusuf): squads waiting at the army base, each put in one truck with room for all of it;
 // the seats they take come off that truck's crates. Returns { truckId: [squad ids] } and the squads left behind.
 export function seatTroops(s, trucks, squadIds, team, zone) {
@@ -73,13 +86,13 @@ function makeRoute(s, ctx, from, to) {
 export function createMission(s, ctx, cmd) {
   const team = cmd.team, o = s.invasion?.objectives[cmd.zone];
   if (!o || team !== roleTeam(s, 'defender') || cmd.zone < s.inv.cur || !o.drop) return;
-  const trucks = [...new Set(cmd.trucks || [])].map(id => unit(s, id)).filter(v => idleTruck(s, v, team));
-  if (!trucks.length) return say(s, 'Choose at least one idle logistics truck');
+  const trucks = [...new Set(cmd.trucks || [])].map(id => unit(s, id)).filter(v => missionCraft(s, v, team));
+  if (!trucks.length) return say(s, 'Choose at least one idle logistics truck or Chinook');
   const from = supplyBase(s, team); if (!from) return;
-  const park = parkingSpot(s, ctx, trucks[0], o);
-  const points = makeRoute(s, ctx, from, park); if (!points) return say(s, 'No road from the warehouse to ' + o.name);
-  const m = { id: s.nextId++, team, zone: cmd.zone, name: 'Supply mission to ' + o.name, from: { x: r1(from.x), y: r1(from.y) }, to: { x: park.x, y: park.y }, points, trucks: trucks.map(v => v.id) };
-  m.line = routeLine(s, ctx, m.from, m.points, m.to); if (!m.line) return say(s, 'No road from the warehouse to ' + o.name);
+  const park = parkingSpot(s, ctx, trucks[0], o), air = trucks.every(v => v.heli);
+  const points = air ? [] : makeRoute(s, ctx, from, park); if (!points) return say(s, 'No road from the warehouse to ' + o.name);
+  const m = { id: s.nextId++, team, zone: cmd.zone, name: 'Supply mission to ' + o.name, from: { x: r1(from.x), y: r1(from.y) }, to: { x: park.x, y: park.y }, points, trucks: trucks.map(v => v.id), ...(air ? { air: true } : {}) };
+  m.line = air ? [[m.from.x, m.from.y], [m.to.x, m.to.y]] : routeLine(s, ctx, m.from, m.points, m.to); if (!m.line) return say(s, 'No road from the warehouse to ' + o.name);
   const { plan: troops, left } = seatTroops(s, trucks, cmd.squads, team, cmd.zone);
   const men = v => (troops[v.id] || []).reduce((a, id) => a + menOf(s, s.squads.find(q => q.id === id)).length, 0);
   const plan = missionLoads(s, cmd.zone, trucks.reduce((a, v) => a + crateRoom(s, v, men(v)), 0));
@@ -90,7 +103,8 @@ export function createMission(s, ctx, cmd) {
     v.order = null; v.path = [];
   }
   (s.missions ||= []).push(m);
-  say(s, m.name + ': ' + trucks.length + ' truck' + (trucks.length > 1 ? 's' : '') + (Object.keys(troops).length ? ' collecting troops, then to the warehouse' : ' heading to the warehouse'));
+  const word = v => v.heli ? 'Chinook' : 'truck', kinds = [...new Set(trucks.map(word))];
+  say(s, m.name + ': ' + trucks.length + ' ' + kinds.map(k => k + (trucks.filter(v => word(v) === k).length > 1 ? 's' : '')).join(' and ') + (Object.keys(troops).length ? ' collecting troops, then to the warehouse' : ' heading to the warehouse'));
 }
 
 // cmd { type: 'missionRoute', mission, index, x, y }: move one route point. Kept only if the whole route still works.
@@ -110,10 +124,10 @@ export function missionDest(s, ctx, cmd) {
   const m = s.missions?.find(q => q.id === cmd.mission && q.team === cmd.team), o = s.invasion?.objectives[cmd.zone];
   if (!m || !o || !o.drop || cmd.zone < s.inv.cur || cmd.zone === m.zone) return;
   const first = m.trucks.map(id => unit(s, id)).find(v => v?.alive && v.convoy?.id === m.id); if (!first) return;
-  const park = parkingSpot(s, ctx, first, o), points = makeRoute(s, ctx, m.from, park);
+  const park = parkingSpot(s, ctx, first, o), points = m.air ? [] : makeRoute(s, ctx, m.from, park);
   if (!points) return say(s, 'No road from the warehouse to ' + o.name);
   Object.assign(m, { zone: cmd.zone, name: 'Supply mission to ' + o.name, to: { x: park.x, y: park.y }, points });
-  m.line = routeLine(s, ctx, m.from, m.points, m.to);
+  m.line = m.air ? [[m.from.x, m.from.y], [m.to.x, m.to.y]] : routeLine(s, ctx, m.from, m.points, m.to);
   for (const id of m.trucks) { const v = unit(s, id); if (!v?.alive || v.convoy?.id !== m.id) continue;
     if (v.convoy.phase === 'parking' || v.convoy.phase === 'unloading') v.convoy.phase = 'onRoute';
     if (v.convoy.phase === 'onRoute') followRoute(s, ctx, v, m); }
@@ -128,6 +142,7 @@ export function cancelMission(s, cmd) {
 
 // The route points still ahead of a truck (nearer the objective than it is).
 function followRoute(s, ctx, v, m) {
+  if (v.heli) return go(s, ctx, v, m.to.x, m.to.y, []);
   const left = Math.hypot(v.x - m.to.x, v.y - m.to.y), ahead = m.points.filter(p => Math.hypot(p[0] - m.to.x, p[1] - m.to.y) < left - 5);
   return driveVia(s, ctx, v, m.to.x, m.to.y, ahead);
 }
@@ -142,12 +157,12 @@ export function missionStep(s, ctx, v, dt) {
     const qs = M.squads.map(id => s.squads.find(q => q.id === id)).filter(Boolean), mem = qs.flatMap(q => menOf(s, q));
     if (!mem.length) { M.phase = 'toWarehouse'; return; }
     const cx = mem.reduce((a, u) => a + u.x, 0) / mem.length, cy = mem.reduce((a, u) => a + u.y, 0) / mem.length;
-    if (Math.hypot(v.x - cx, v.y - cy) <= 35 && (v.speed || 0) < 0.5) {
+    const spot = v.heli ? (M.dest || [r1(cx), r1(cy)]) : nearestVehicleSpot(ctx.terrain, cx, cy, 80, true) || [cx, cy];
+    if (v.heli ? reached(v, spot[0], spot[1]) : Math.hypot(v.x - cx, v.y - cy) <= 35 && (v.speed || 0) < 0.5) {
       boardTruck(s, ctx, { truck: v.id, team: v.team }, qs.map(q => [String(q.id), q]));
       M.phase = 'boarding'; M.t = 120; return;
     }
-    const spot = nearestVehicleSpot(ctx.terrain, cx, cy, 80, true) || [cx, cy];
-    if (!driveVia(s, ctx, v, spot[0], spot[1], [])) { M.phase = 'toWarehouse'; say(s, v.name + " · can't reach the troops at the army base"); }
+    if (!go(s, ctx, v, spot[0], spot[1], [])) { M.phase = 'toWarehouse'; say(s, v.name + " · can't reach the troops at the army base"); }
     return;
   }
   if (M.phase === 'boarding') {
@@ -158,8 +173,8 @@ export function missionStep(s, ctx, v, dt) {
     M.phase = 'toWarehouse'; return;
   }
   if (M.phase === 'toWarehouse') {
-    if (Math.hypot(v.x - m.from.x, v.y - m.from.y) <= 45) { M.phase = 'loading'; M.t = TRUCK.load; return; }
-    if (!driveVia(s, ctx, v, m.from.x, m.from.y, [])) return end("can't reach the warehouse");
+    if (reached(v, m.from.x, m.from.y, 45)) { M.phase = 'loading'; M.t = TRUCK.load; return; }
+    if (!go(s, ctx, v, m.from.x, m.from.y, [])) return end("can't reach the warehouse");
     return;
   }
   if (M.phase === 'loading') {
@@ -172,6 +187,7 @@ export function missionStep(s, ctx, v, dt) {
     return;
   }
   if (M.phase === 'onRoute') {
+    if (v.heli) { if (reached(v, m.to.x, m.to.y)) { M.phase = 'unloading'; M.t = TRUCK.unload; return; } if (!followRoute(s, ctx, v, m)) return end('nowhere to land at ' + o.name); return; }
     if (inZone(o, v.x, v.y) && Math.hypot(v.x - m.to.x, v.y - m.to.y) < 60) {
       M.park = parkingSpot(s, ctx, v, o); M.phase = 'parking';
       if (Math.hypot(v.x - M.park.x, v.y - M.park.y) > 3 && driveVia(s, ctx, v, M.park.x, M.park.y, [])) return;

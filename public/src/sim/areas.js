@@ -3,9 +3,12 @@
 // can: men along the outside walls (where the windows are) facing out, spread apart, floors shared out in turn.
 // The host owns the assignments. A squad holds one area at a time; any direct order to the squad ends it.
 import { T } from './terrain.js';
+import { inPrep } from './invasion.js';
 import { inZone } from './zones.js';
+import { floorNodes, areaNodes, nodeStep } from './nodes.js';
 
-export const AREA_SCOPES = ['floor', 'building', 'objective'];
+export const AREA_SCOPES = ['room', 'floor', 'building', 'objective'];
+export const ROOM = 6;   // a room: the part of a floor within this many metres of the spot chosen (my pick; the map has no inner walls)
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const byId = (s, id) => s.units.find(u => u.id === id);
 export const areaSquad = (s, q, team) => !!q && q.team === team && !q.kind && typeof q.type === 'string' && q.type.startsWith('rifle');
@@ -13,7 +16,8 @@ const men = (s, q) => q.unitIds.map(id => byId(s, id)).filter(u => u && u.alive 
 
 // Where a squad's area is, in words: "Floor 1, building", "Whole building", "Whole objective".
 export function areaLabel(a) {
-  return a.scope === 'objective' ? 'Whole objective' : a.scope === 'building' ? 'Whole building' : (a.floor ? 'Floor ' + a.floor : 'Ground floor');
+  const fl = a.floor ? 'floor ' + a.floor : 'ground floor';
+  return a.scope === 'objective' ? 'Whole objective' : a.scope === 'building' ? 'Whole building' : a.scope === 'room' ? 'Room, ' + fl : (a.floor ? 'Floor ' + a.floor : 'Ground floor');
 }
 
 export function areaCommand(s, ctx, z, o, cmd) {
@@ -26,9 +30,13 @@ export function areaCommand(s, ctx, z, o, cmd) {
     const b = ctx.map.buildings[cmd.building];
     if (!b || !buildingCells(ctx.terrain, o, cmd.building).length) return s.log.push({ t: s.time, msg: 'Choose a building inside the objective' });
     area.building = cmd.building;
-    if (cmd.scope === 'floor') {
+    if (cmd.scope === 'floor' || cmd.scope === 'room') {
       if (!Number.isInteger(cmd.floor) || cmd.floor < 0 || cmd.floor >= (b.levels || 1)) return;
       area.floor = cmd.floor;
+    }
+    if (cmd.scope === 'room') {
+      if (!Number.isFinite(cmd.x) || !Number.isFinite(cmd.y) || ctx.terrain.building[ctx.terrain.at(cmd.x, cmd.y)] !== cmd.building) return s.log.push({ t: s.time, msg: 'Tap inside the building to choose the room' });
+      Object.assign(area, { x: Math.round(cmd.x * 10) / 10, y: Math.round(cmd.y * 10) / 10, r: ROOM });
     }
   }
   dropArea(s, q.id);
@@ -41,7 +49,7 @@ export function dropArea(s, squad) {
   for (const z of s.plans || []) if (z.areas) z.areas = z.areas.filter(a => a.squad !== squad);
   for (const u of s.units) if (u.squad === squad && u.area) {
     if (u.order && u.order.area) { u.order = null; u.path = []; }
-    u.area = null;
+    u.area = null; u.node = null;
   }
 }
 
@@ -70,6 +78,9 @@ const zoneBuildings = (t, o) => {
   return [...ids];
 };
 
+// The buildings of an objective big enough to hold men, biggest first.
+export const objectiveBuildings = (ctx, o) => zoneBuildings(ctx.terrain, o).map(id => ({ id, n: buildingCells(ctx.terrain, o, id).length })).filter(b => b.n >= 2).sort((a, b) => b.n - a.n).map(b => b.id);
+
 // n points from a list, spread as far apart as possible (farthest-point sampling from the first).
 function spread(list, n) {
   if (!list.length || n <= 0) return [];
@@ -81,8 +92,12 @@ function spread(list, n) {
   return out;
 }
 const centre = poly => ({ x: poly.reduce((a, p) => a + p[0], 0) / poly.length, y: poly.reduce((a, p) => a + p[1], 0) / poly.length });
-function onFloor(ctx, o, id, floor, n) {
-  const cells = buildingCells(ctx.terrain, o, id), edge = cells.filter(c => c.edge), c = centre(ctx.map.buildings[id].poly);
+function onFloor(ctx, o, id, floor, n, room = null) {
+  // window and door nodes first (nodes.js), then the outside wall
+  const inRoom = p => !room || Math.hypot(p.x - room.x, p.y - room.y) <= room.r;
+  const nodes = floorNodes(ctx, id, floor).filter(p => p.tag !== 'cover' && inRoom(p) && inZone(o, p.x, p.y));
+  if (nodes.length >= Math.min(n, 2)) { const pick = spread(nodes, n); while (pick.length < n) pick.push(...spread(floorNodes(ctx, id, floor).filter(p => inRoom(p)), n - pick.length)); return pick.slice(0, n).map(p => ({ x: p.x, y: p.y, building: id, floor, face: p.face ?? 0 })); }
+  const cells = buildingCells(ctx.terrain, o, id).filter(inRoom), edge = cells.filter(c => c.edge), c = centre(ctx.map.buildings[id].poly);
   return spread(edge.length ? edge : cells, n).map(p => ({ x: p.x, y: p.y, building: id, floor, face: Math.atan2(p.y - c.y, p.x - c.x) }));
 }
 function inBuilding(ctx, o, id, n) {
@@ -105,6 +120,7 @@ function inObjective(ctx, o, n) {
 export function areaSpots(ctx, o, a, n) {
   if (a.scope === 'objective') return inObjective(ctx, o, n);
   if (a.scope === 'building') return inBuilding(ctx, o, a.building, n);
+  if (a.scope === 'room') return onFloor(ctx, o, a.building, a.floor, n, a);
   return onFloor(ctx, o, a.building, a.floor, n);
 }
 
@@ -119,10 +135,14 @@ export function runAreas(s, ctx, index, o, z, walk) {
     if (!list.length) continue;
     list.sort((x, y) => x.id - y.id);
     if (!a.spots || a.n !== list.length) { a.spots = areaSpots(ctx, o, a, list.length).map(p => ({ ...p, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, face: Math.round(p.face * 100) / 100 })); a.n = list.length; }
+    const nodes = areaNodes(ctx, a, () => zoneBuildings(ctx.terrain, o).filter(b => buildingCells(ctx.terrain, o, b).length >= 2)).filter(n => inZone(o, n.x, n.y));
     list.forEach((u, i) => {
-      const p = a.spots[i % Math.max(1, a.spots.length)]; if (!p) return;
+      let p = a.spots[i % Math.max(1, a.spots.length)]; if (!p) return;
       u.area = { zone: index, id: a.id };
       if (!free(u) || (u.order && !u.order.area)) return;
+      // once he is on his spot (or has moved between nodes), his own state machine picks his node (nodes.js)
+      const arrived = u.node || (u.building === p.building && (u.floor || 0) === p.floor && distance(u, p) < 1.5);
+      if (arrived && !inPrep(s)) { const n = nodeStep(s, ctx, u, nodes, list); if (n) p = n; }
       const here = u.building === p.building && (u.floor || 0) === p.floor && distance(u, p) < 1.2;
       if (here) { if (!u.order && Number.isFinite(p.face) && !u.targetId && !(u.contact?.until>s.time)) u.facing = p.face; return; }
       if (u.order && u.order.area && Math.hypot(u.order.x - p.x, u.order.y - p.y) < 0.5) return;   // on his way

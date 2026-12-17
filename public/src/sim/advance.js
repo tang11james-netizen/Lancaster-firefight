@@ -22,9 +22,9 @@ export function routeCosts(s,t,team) {
 }
 
 // Reserve only soft space. The next soldier prefers a parallel route where possible.
-export function spreadRoute(t,costs,u,goal) {
+export function spreadRoute(t,costs,u,goal,avoid) {
   const path=findPath(t,u.x,u.y,goal.x,goal.y,[u.building,goal.building],
-    {team:u.team,startLayer:u.layer,urban:true,avoid:costs,raw:true});
+    {team:u.team,startLayer:u.layer,through:true,avoid,lanes:costs,raw:true});
   if (!path) return null;
   let x=u.x,y=u.y;
   for(const [px,py,layer] of path) {

@@ -100,9 +100,21 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   while (s.time < s.invasion.prep) step(s,ctx);
   const red = s.units.filter(u=>u.team==='red');
   assert(red.length > 30 && red.some(u=>u.kind==='tank'), 'first wave bought: '+red.length);
-  assert(s.log.some(l=>/arrived at Morecambe HQ/.test(l.msg)) && s.log.some(l=>/arrived at the north edge/.test(l.msg)));
+  assert(s.log.some(l=>/arrived at HQ/.test(l.msg)) && s.log.some(l=>/arrived at the north edge/.test(l.msg)));
+  // Dec 17 (Yusuf): spread out on their own lines of approach, a base of fire, a mortar on the objective
+  for (let i=0;i<20*400;i++) step(s,ctx);
+  // Dec 17 (Yusuf): every rifle squad has its own HMG team, and splits into a support group and a movement group
+  const inf = s.squads.filter(q=>q.team==='red' && q.ai && q.ai.zone===0 && !q.kind && q.type!=='hmg_team');
+  const hmgs = s.squads.filter(q=>q.team==='red' && q.type==='hmg_team');
+  assert(inf.length >= 5 && hmgs.length >= 5 && inf.filter(q=>hmgs.some(h=>h.id===q.hmg)).length >= 5, 'an HMG team for each squad');
+  assert(inf.every(q=>q.ai.mover==='A' || q.ai.mover==='B'), 'support and movement groups');
+  const pts = inf.map(q=>[q.ai.sx,q.ai.sy]);
+  const nn = pts.map(p=>Math.min(...pts.filter(q=>q!==p).map(q=>Math.hypot(p[0]-q[0],p[1]-q[1]))));
+  assert(nn.filter(d=>d>=40).length >= nn.length-1, 'their staging points are spread out: '+nn.map(Math.round));
+  assert(s.squads.some(q=>q.team==='red' && q.kind==='mortar'), 'a mortar section came with the first wave');
   for (let i=0;i<20*900 && !s.inv.cur;i++) step(s,ctx);
-  assert(s.shellSpend.red > 0, 'computer fired HE at the first objective');
+  assert(s.ai.fireZone===0 && s.shellSpend.red>0,'computer ordered HE gun support');
+  assert(s.log.some(l=>/Mortar.*fire mission/.test(l.msg)), 'the computer fired mortar missions on the objective');
   assert(s.inv.cur === 1, 'the AI took the undefended Objective 1 ('+o.name+')');
   console.log('attacking AI: %d men from %d road entries and the base, Objective 1 taken %d s after preparation', red.length, entries.length, Math.round(s.time - s.invasion.prep));
 }

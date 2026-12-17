@@ -316,9 +316,10 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(!groupOf(st, '1A').unitIds.some(id => groupOf(st, '1B').unitIds.includes(id)), 'Alpha and Bravo are different men');
   const roles = k => groupOf(st, k).unitIds.map(id => st.units.find(u => u.id === id).role);
   console.log('Alpha:', roles('1A').join(', '), '| Bravo:', roles('1B').join(', '));
-  assert.deepEqual(roles('1A'), ['Squad Leader', 'Team Leader', 'Automatic Rifleman', 'Rifleman', 'Rifleman (marksman)']);
+  assert.deepEqual(roles('1A'), ['Squad Leader', 'Team Leader', 'Automatic Rifleman', 'Grenadier', 'Rifleman (marksman)']);
   assert.deepEqual(roles('1B'), ['Team Leader', 'Automatic Rifleman', 'Rifleman', 'Rifleman']);
-  assert.equal(st.units.filter(u=>u.squad===1 && u.role==='Rifleman' && u.weapon==='carbine').length,3);
+  assert.equal(st.units.filter(u=>u.squad===1 && u.role==='Rifleman' && u.weapon==='carbine').length,2);
+  { const g = st.units.filter(u => u.squad === 1 && u.role === 'Grenadier'); assert.equal(g.length, 1, 'one grenadier per rifle squad'); assert.equal(g[0].glHe, 1); assert.equal(g[0].glSmoke, 4); }
   assert(st.units.filter(u => u.squad === 1 && u.role === 'Automatic Rifleman').every(u => u.weapon === 'm249'), 'automatic riflemen carry the M249');
   const c = st.units.filter(u => u.squad === 1);
   const centre = us => [us.reduce((a, u) => a + u.x, 0) / us.length, us.reduce((a, u) => a + u.y, 0) / us.length];
@@ -1054,7 +1055,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const IV = await import('../public/src/sim/invasion.js');
   const st = createGame(map, terrain, { seed: 11, muster: true, prep: 0 }), V = st.invasion;
   assert(V && V.objectives.length === 5, 'five objectives'); V.objectives.forEach((o, k) => { assert.equal(o.n, k + 1); assert(o.pick >= 0 && o.pick < IV.CANDIDATES[k].length && o.name && o.compound && o.poly.length >= 3); });
-  const picks = new Set(); for (let s = 1; s <= 40; s++) picks.add(createGame(map, terrain, { seed: s, muster: true, prep: 0 }).invasion.objectives[0].pick); assert(picks.size >= 4, 'objective 1 is picked at random');
+  const picks = new Set(); for (let s = 1; s <= 40; s++) picks.add(createGame(map, terrain, { seed: s, muster: true, prep: 0 }).invasion.objectives[0].pick); assert(picks.size === IV.CANDIDATES[0].length && picks.size >= 2, 'objective 1 is picked at random');
   assert.equal(createGame(map, terrain, { seed: 3 }).invasion, undefined, 'only in the Invasion games (muster), not the old tests');
   st.paused = false; const send = c => applyCommand(st, ctx, { team: 'blue', ...c });
   const roads = map.roads.filter(r => !r.bridge && !r.foot && !r.area && r.width >= 4), spot = roads[0].line[Math.floor(roads[0].line.length / 2)];
@@ -1163,6 +1164,7 @@ assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.
   assert.equal(h.loads.length,8);
   assert.equal(h.loads.at(-1).n,7);
   assert(!st.crates.includes(crate),'a partial crate can only be loaded once');
+  for (const q of sq) for (const id of q.unitIds) Object.assign(st.units.find(u => u.id === id), { x: -1e6, y: -1e6, order: null, path: [] });   // the riflemen it dropped off have spread out: out of this test
   const red = st.units.find(u => u.team === 'red' && u.alive && !u.kind);
   Object.assign(red, { x: h.x + Math.cos(h.facing + Math.PI / 2) * 150, y: h.y + Math.sin(h.facing + Math.PI / 2) * 150, building: null, floor: 0, layer: 0, hp: 100 });
   const gR = st.units.find(u => u.vehicle === h.id && u.door === 1), gL = st.units.find(u => u.vehicle === h.id && u.door === -1), aR = gR.ammo, aL = gL.ammo;

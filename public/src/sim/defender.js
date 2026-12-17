@@ -1,6 +1,7 @@
 // Solo defence uses the same purchases and objective assignments as the player.
 // A reserve squad travels to the next zone while the others hold the active one.
 import { roleTeam } from './invasion.js';
+import { objectiveBuildings } from './areas.js';
 
 const roster=['rifle_wpn','rifle_cg','rifle_mk','rifle'];
 function buy(s,ctx,send,item,at) {
@@ -26,9 +27,18 @@ export function defenderStep(s,ctx,send) {
   }
   const squads=s.squads.filter(q=>q.team===cpu.team && q.type?.startsWith('rifle') &&
     q.unitIds.some(id=>live.has(id)));
+  // Dec 17 (Yusuf): squads get a building each (biggest first); the weapons squad takes the top floor of the
+  // biggest one (the best view); with more squads than buildings the rest hold the whole objective.
+  const o=s.invasion.objectives[cur], blds=o ? objectiveBuildings(ctx,o) : [];
+  let k=0;
   for (const [i,q] of squads.entries()) {
     const zone=i===3 && s.plans[cur+1]?cur+1:cur;
     if (s.plans[zone].areas?.some(a=>a.squad===q.id)) continue;
-    send(s,ctx,{type:'plan',action:'area',scope:'objective',zone,squad:q.id,team:cpu.team});
+    let order={scope:'objective'};
+    if (zone===cur && blds.length) {
+      const b=blds[k++ % blds.length], levels=Math.max(1,ctx.map.buildings[b].levels||1);
+      order=q.type==='rifle_wpn' && levels>1 ? {scope:'floor',building:b,floor:levels-1} : k<=blds.length ? {scope:'building',building:b} : {scope:'objective'};
+    }
+    send(s,ctx,{type:'plan',action:'area',...order,zone,squad:q.id,team:cpu.team});
   }
 }
