@@ -101,7 +101,16 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   const red = s.units.filter(u=>u.team==='red');
   assert(red.length > 30 && red.some(u=>u.kind==='tank'), 'first wave bought: '+red.length);
   assert(s.log.some(l=>/arrived at Morecambe HQ/.test(l.msg)) && s.log.some(l=>/arrived at the north edge/.test(l.msg)));
+  // Dec 17 (Yusuf): spread out on their own lines of approach, a base of fire, a mortar on the objective
+  for (let i=0;i<20*400;i++) step(s,ctx);
+  const inf = s.squads.filter(q=>q.team==='red' && q.ai && q.ai.role);
+  assert(inf.some(q=>q.ai.role==='support') && inf.filter(q=>q.ai.role==='assault').length >= 3, 'assault squads and a base of fire');
+  const pts = inf.map(q=>[q.ai.sx,q.ai.sy]);
+  const nn = pts.map(p=>Math.min(...pts.filter(q=>q!==p).map(q=>Math.hypot(p[0]-q[0],p[1]-q[1]))));
+  assert(nn.filter(d=>d>=40).length >= nn.length-1, 'their staging points are spread out: '+nn.map(Math.round));
+  assert(s.squads.some(q=>q.team==='red' && q.kind==='mortar'), 'a mortar section came with the first wave');
   for (let i=0;i<20*900 && !s.inv.cur;i++) step(s,ctx);
+  assert(s.log.some(l=>/Mortar.*fire mission/.test(l.msg)), 'the computer fired mortar missions on the objective');
   assert(s.inv.cur === 1, 'the AI took the undefended Objective 1 ('+o.name+')');
   console.log('attacking AI: %d men from %d road entries and the base, Objective 1 taken %d s after preparation', red.length, entries.length, Math.round(s.time - s.invasion.prep));
 }

@@ -1,14 +1,19 @@
 // Game-only contact memory. The estimate is a snapshot, never a live enemy position.
 import { holdsFixedPost } from './field.js';
 import { findPath, T } from './terrain.js';
+import { estimate, report } from './intel.js';
+import { rng } from './game.js';
 
+// Dec 17: the position is a guess (intel.js estimate), worse the further and the better hidden the shooter, and it
+// goes to the whole side as a reported area.
 export function contact(s, u, source) {
   if (!u.alive || u.kind || u.mounted || u.team===source.team) return;
   const old=u.contact, fresh=!old || old.until<s.time;
   const ready=fresh ? s.time+0.45+(u.id%7)*0.13 : old.ready;
   const armour=source.kind==='tank';
-  u.contact={source:source.id,armour,ready,until:s.time+6,r:12,
-    x:Math.round(source.x/8)*8,y:Math.round(source.y/8)*8};
+  const guess=estimate(s,()=>rng(s),u,source,!fresh && old.source===source.id ? old : null);
+  u.contact={source:source.id,armour,ready,until:s.time+6,...guess};
+  if (!armour) report(s,u.team,guess.x,guess.y,guess.r);
   if (armour) u.armourUntil=s.time+7;
   // A short pause lets a moving character turn. Continuous contact must not
   // restart that pause every frame or erase the player's movement order.
