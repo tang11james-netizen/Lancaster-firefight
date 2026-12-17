@@ -72,11 +72,22 @@ export function aiEntries(s, ctx) {
     const path = o && findPath(terrain, x, y, o.drop?.x ?? o.x, o.drop?.y ?? o.y, [], { vehicle: true }); if (!path) return;
     let d = 0, p = [x, y]; for (const q of path) { d += Math.hypot(q[0] - p[0], q[1] - p[1]); p = q; if (d >= AI.edgeIn) break; }
     out.push({ id: 'north-' + out.length, ex: Math.round(x), ey: Math.round(y), x: Math.round(p[0] * 10) / 10, y: Math.round(p[1] * 10) / 10 }); };
+  const closed = terrain.closed;
   for (let x = B.minX + 30; x < B.maxX - 30; x += 4) {
-    const i = terrain.at(x, B.minY + 6), road = i >= 0 && terrain.carRoad[i] && !(terrain.deckId && terrain.deckId[i] >= 0);
+    const i = terrain.at(x, B.minY + 6), road = i >= 0 && terrain.carRoad[i] && !(terrain.deckId && terrain.deckId[i] >= 0) && !(closed && closed[i]);
     if (road) run.push(x); else flush();
   }
   flush();
+  // Dec 17 (Yusuf): roads coming out of the no-player zone (its edge stands in for the map edge there).
+  if (closed) { const { w, h } = terrain, edge = [];
+    for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) { const k = j * w + i; if (closed[k] || !terrain.carRoad[k] || (terrain.deckId && terrain.deckId[k] >= 0)) continue;
+      if (closed[k - 1] || closed[k + 1] || closed[k - w] || closed[k + w]) edge.push(terrain.cellCentre(i, j)); }
+    const groups = []; for (const p of edge) { const g = groups.find(q => Math.hypot(q[0][0] - p[0], q[0][1] - p[1]) < 60); if (g) g.push(p); else groups.push([p]); }
+    for (const g of groups) { const [x, y] = g[g.length >> 1];
+      if (out.some(e => Math.hypot(e.ex - x, e.ey - y) < 300)) continue;
+      const path = o && findPath(terrain, x, y, o.drop?.x ?? o.x, o.drop?.y ?? o.y, [], { vehicle: true }); if (!path) continue;
+      let d = 0, p = [x, y]; for (const q of path) { d += Math.hypot(q[0] - p[0], q[1] - p[1]); p = q; if (d >= AI.edgeIn) break; }
+      out.push({ id: 'edge-' + out.length, ex: Math.round(x), ey: Math.round(y), x: Math.round(p[0] * 10) / 10, y: Math.round(p[1] * 10) / 10 }); } }
   if (s.ai) s.ai.entries = out;
   return out;
 }

@@ -1,7 +1,7 @@
 // Authoritative game simulation. No DOM, no rendering: the same module can run in a
 // Node/WebSocket server later. All game state is plain JSON (serialisable snapshot);
 // players change it only by sending commands through applyCommand().
-import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, roleTeam, ATTACKER_BASE, frozen, inPrep } from './invasion.js';
+import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, inNoPlayer, closeCells, roleTeam, ATTACKER_BASE, frozen, inPrep } from './invasion.js';
 import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
 import { luneCrossings } from './bridges.js';
 import { syncTraps, syncBarriers, ownWireCell, BAG_COST, trapCell, T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable, roadCentre } from './terrain.js';
@@ -201,7 +201,10 @@ export const isVehicle = u => u && (u.kind === 'tank' || u.kind === 'gun' || u.k
 // A truck that is shot up (ambushed) is lost with its load.
 // Yusuf (Dec 15, Invasion): the attackers' base is in Morecambe (the area he drew in red, west edge of the map), the
 // defenders' at Lancaster University (south edge). Before that (Dec 14) the defenders' base was on the A6 at Slyne.
-export const BASES = { defender: { lat: 54.0095, lon: -2.7870, name: 'Army base' }, attacker: { lat: ATTACKER_BASE.lat, lon: ATTACKER_BASE.lon, name: 'Attacker supply base (Morecambe)' } };
+// Dec 17 (Yusuf, IMG_0347): the map's south edge moved up past the university roundabout, so the army base and the
+// supply warehouse moved up to the spots he marked (snapped to the nearest road).
+export const WAREHOUSE = { lat: 54.01686, lon: -2.79253, name: 'Supply warehouse' };
+export const BASES = { defender: { lat: 54.01654, lon: -2.79391, name: 'Army base' }, attacker: { lat: ATTACKER_BASE.lat, lon: ATTACKER_BASE.lon, name: 'Attacker supply base (Morecambe)' } };
 // The M1083 MTV (Medium Tactical Vehicle) cargo truck: shell pallets for the guns, and up to `seats` soldiers (two rifle
 // squads, my pick) who climb in and get out where it stops.
 // Dec 16 (Yusuf): one fixed driver, and two front seats for passengers as well as the 18 in the back.
@@ -729,10 +732,12 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
     if (aiOn) setupAI(state);
     const side = state.sides[roleTeam(state, 'defender')], b = side.base;
     if (b) {
-      const road = roadChain(terrain, b.x, b.y, b.x, b.y - 400, 340);
-      const [x,y] = road.at(Math.min(260, road.length));
-      const p = nearestVehicleSpot(terrain, x, y, 50, true);
-      if (p) side.warehouse = { x: p[0], y: p[1], r: SUPPLY.baseR, name: 'Supply warehouse' };
+      let w = placeBase(map, terrain, proj, WAREHOUSE);
+      if (!w || Math.hypot(w.x - b.x, w.y - b.y) < 50) {   // (other maps: 260 m up the road from the base)
+        const road = roadChain(terrain, b.x, b.y, b.x, b.y - 400, 340), [x,y] = road.at(Math.min(260, road.length)), p = nearestVehicleSpot(terrain, x, y, 50, true);
+        w = p && { x: p[0], y: p[1] };
+      }
+      if (w) side.warehouse = { x: w.x, y: w.y, r: SUPPLY.baseR, name: 'Supply warehouse' };
     }
     // Dec 16 (Yusuf): every game starts with one crate of sandbags and one of barbed wire at Objective 1 (only there).
     const o1 = state.invasion.objectives[0], team = roleTeam(state, 'defender');
@@ -751,7 +756,7 @@ export const RALLY = { max: 6, snap: 40, apart: 40, gap: 6 };
 const newMuster = (team, money) => ({ team, posts: [], spent: 0, money, next: 1 });
 export const musterOf = (state, team = 'blue') => (state.musters && state.musters[team]) || null;
 export const musterPoints = (state, team = 'blue') => { const m = musterOf(state, team); if (!m) return []; const b = state.sides && state.sides[m.team] && state.sides[m.team].base;
-  return [...(b ? [{ id: 'base', name: attacking(state,team) ? 'Morecambe HQ' : state.sides[team].warehouse ? 'Army base' : 'Supply base', x: b.x, y: b.y, base: true }] : []), ...m.posts]; };
+  return [...(b ? [{ id: 'base', name: attacking(state,team) ? 'HQ' : state.sides[team].warehouse ? 'Army base' : 'Supply base', x: b.x, y: b.y, base: true }] : []), ...m.posts]; };
 // Invasion includes income, purchases and capture bonuses. Other scenarios use a fixed opening balance.
 export function fundsLeft(state, team) {
   const purse = musterOf(state, team);
@@ -779,18 +784,32 @@ function applyMuster(state, ctx, cmd) {
     m.posts.push({ ...p, id:'army-'+n, n, name:'Army base '+n, zone:cmd.zone });
     return say('Army base '+n+' ready. Collect supplies at the objective.');
   }
-  if (state.invasion && cmd.type !== 'buy') return;
+  // Dec 17 (Yusuf): in Invasion the attackers choose where their HQ goes (until play starts) and put rally posts
+  // anywhere in the blue zone (the defenders' no-entry zone), instead of fixed deployment pins.
+  const attackerZone = (x, y) => inNoEntry(state, ctx, x, y) && !inNoPlayer(state, ctx, x, y);
+  if (state.invasion && cmd.type !== 'buy' && !(attacking(state, m.team) && ['rallyPost', 'removePost', 'placeHQ'].includes(cmd.type))) return;
+  if (cmd.type === 'placeHQ') {
+    const b = state.sides[m.team]?.base;
+    if (!b || !Number.isFinite(cmd.x) || !Number.isFinite(cmd.y) || !openingDeployment(state)) return;
+    const sp = nearestVehicleSpot(terrain, cmd.x, cmd.y, RALLY.snap, true); if (!sp) return say('The HQ has to be on a road');
+    if (!attackerZone(sp[0], sp[1])) return say('Put the HQ on a road in the blue zone');
+    if (m.posts.some(q => q.zone == null && Math.hypot(q.x - sp[0], q.y - sp[1]) < RALLY.apart)) return say('Too close to a rally post');
+    b.x = sp[0]; b.y = sp[1];
+    return say('HQ placed');
+  }
   if (cmd.type === 'rallyPost') {
     if (!Number.isFinite(cmd.x) || !Number.isFinite(cmd.y)) return;
-    if (m.posts.length >= RALLY.max) { say(`All ${RALLY.max} rally posts are placed`); return; }
+    if (m.posts.filter(q => q.zone == null).length >= RALLY.max) { say(`All ${RALLY.max} rally posts are placed`); return; }
     const sp = nearestVehicleSpot(terrain, cmd.x, cmd.y, RALLY.snap, true); if (!sp) { say('A rally post has to be on a road'); return; }
     if (m.team === roleTeam(state, 'defender') && inNoEntry(state, ctx, sp[0], sp[1])) { say('Not in the defenders\' no-entry zone'); return; }
+    if (state.invasion && attacking(state, m.team) && !attackerZone(sp[0], sp[1])) { say('Rally posts go on a road in the blue zone'); return; }
+    if (inNoPlayer(state, ctx, sp[0], sp[1])) { say('Not in the no-player zone'); return; }
     if (musterPoints(state, m.team).some(q => Math.hypot(q.x - sp[0], q.y - sp[1]) < RALLY.apart)) { say('Too close to another rally post'); return; }
     let n = 1; while (m.posts.some(q => q.n === n)) n++;
     m.posts.push({ id: 'post-' + m.next++, n, name: `Rally post ${n}`, x: sp[0], y: sp[1] }); m.posts.sort((a, b) => a.n - b.n);
     say(`Rally post ${n} placed`); return;
   }
-  if (cmd.type === 'removePost') { const q = m.posts.find(p => p.id === cmd.id); if (q) { m.posts = m.posts.filter(p => p !== q); say(`${q.name} removed`); } return; }
+  if (cmd.type === 'removePost') { const q = m.posts.find(p => p.id === cmd.id && p.zone == null); if (q) { m.posts = m.posts.filter(p => p !== q); say(`${q.name} removed`); } return; }
   // buy one of a catalogue item at a point
   const c = CATALOGUE.find(x => x.id === cmd.item);
   let pt = musterPoints(state, m.team).find(q => q.id === cmd.at);
@@ -805,7 +824,7 @@ function applyMuster(state, ctx, cmd) {
     pt={x:p.x,y:p.y,name:o.name};
   }
   const initial = attacking(state,m.team) && openingDeployment(state) &&
-    (cmd.at === 'road' || (pt?.base && inNoEntry(state,ctx,pt.x,pt.y)));
+    (cmd.at === 'road' || (pt && pt.zone == null && inNoEntry(state,ctx,pt.x,pt.y)));
   if (initial && cmd.at === 'road') {
     const pin = roadPin(state,ctx,cmd.x,cmd.y);
     if (!pin) return say('Choose a road in the protected starting area');
@@ -822,7 +841,8 @@ function applyMuster(state, ctx, cmd) {
   const base = musterPoints(state, m.team).find(q => q.base), foe = Object.entries(state.sides || {}).find(([t]) => t !== m.team), fb = foe && foe[1].base;
   const away = base && fb ? (() => { const d = Math.hypot(base.x - fb.x, base.y - fb.y) || 1; return [pt.x + (base.x - fb.x) / d * 2000, pt.y + (base.y - fb.y) / d * 2000]; })() : [pt.x, pt.y + 2000];
   const rear = pt.entry ? [pt.entry.ex, pt.entry.ey] : pt.base || !base || Math.hypot(base.x - pt.x, base.y - pt.y) < 150 ? away : [base.x, base.y];   // the defenders' rear: back towards their base (at the base: away from the enemy's)
-  const protectedRoad = initial ? (x,y) => inNoEntry(state,ctx,x,y) : null;
+  const protectedRoad = initial ? (x,y) => inNoEntry(state,ctx,x,y) && !inNoPlayer(state,ctx,x,y)
+    : state.invasion ? (x,y) => !inNoPlayer(state,ctx,x,y) : null;   // Dec 17: never a column into the no-player zone
   const col = setup ? null : roadChain(terrain, pt.x, pt.y, rear[0], rear[1], 800, protectedRoad);
   const firstSq = state.squads.length, firstUnit = state.units.length;
   const before = { nextId:state.nextId, rng:state.rng, counters:{...state.counters[m.team]} };
@@ -989,7 +1009,7 @@ export function applyCommand(state, ctx, cmd) {
     }
     state.paused = !!cmd.paused; return;
   }
-  if (cmd.type === 'armyBase' || cmd.type === 'rallyPost' || cmd.type === 'removePost' || cmd.type === 'buy') { applyMuster(state, ctx, { ...cmd, replacement:false }); return; }
+  if (cmd.type === 'armyBase' || cmd.type === 'rallyPost' || cmd.type === 'removePost' || cmd.type === 'placeHQ' || cmd.type === 'buy') { applyMuster(state, ctx, { ...cmd, replacement:false }); return; }
   // Groups: cmd.groups (["1", "1A", ...]) or the older cmd.squadIds ([1, ...]); only your own.
   const keys = (cmd.groups || (cmd.squadIds || []).map(String)).filter(k => groupOf(state, k) && groupOwner(state, k) === cmd.team);
   const groups = keys.map(k => [k, groupOf(state, k)]);
@@ -1568,6 +1588,7 @@ export function step(state, ctx, dt = TICK) {
   const prep=inPrep(state);
   syncTraps(terrain,state.traps); syncBarriers(terrain, state);
   state.time += dt; state.tick++;
+  { const Z = state.invasion?.noPlayer || null; if (ctx.terrain._closedFor !== Z) { if (Z) closeCells(ctx.terrain, Z); else { ctx.terrain.closed = null; ctx.terrain._closedFor = null; } } }   // the no-player zone on this terrain (a reloaded or different game)
   const ne = noEntryBefore(state, ctx);   // Invasion: defenders are kept out of the no-entry zone
   for (const u of state.units) {
     if (!u.alive) continue;
@@ -2739,7 +2760,15 @@ function engineerStep(state, ctx, u, dt) {
   return true;
 }
 function finishJob(state, g) {
-  const job = g.job; if (!job) return; const laid = job.tasks.filter(t => t.s === 2).length;
+  const job = g.job; if (!job) return;
+  if (job.shared != null) { g.job = null; return; }   // a squad that joined someone else's job (Dec 17): just stops
+  if (job.planId) {   // others still on the same job: hand it over to one of them
+    const keyOf = (sq, t) => t ? `${sq.id}${t.key}` : String(sq.id);
+    for (const sq of state.squads) for (const h of [sq, ...(sq.teams || [])]) { if (h === g || !h.job || h.job.tasks !== job.tasks) continue;
+      if (!state.units.some(u => u.alive && u.work && u.work.key === keyOf(sq, h === sq ? null : h))) continue;
+      delete h.job.shared; const plan = state.plans.flatMap(z => z.jobs).find(j => j.id === job.planId); if (plan) plan.squad = sq.id; g.job = null; return; }
+  }
+  const laid = job.tasks.filter(t => t.s === 2).length;
   state.log.push({ t: state.time, msg: job.what === 'traps' ? g.name+' built '+laid+' tank trap'+(laid===1?'':'s') : job.what === 'shelter' ? g.name+' built '+laid+' indirect fire shelter'+(laid===1?'':'s') : job.what === 'sandbags' ? g.name + ' finished ' + laid + ' sandbag sections' : job.what === 'wire' ? `${g.name}: barbed wire laid (${laid} of ${job.tasks.length} lengths)` : `${g.name}: ${laid} of ${job.tasks.length} anti-tank mines laid` });
   if (job.planId) {
     const plan = state.plans.flatMap(z => z.jobs).find(j => j.id === job.planId);

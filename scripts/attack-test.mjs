@@ -3,7 +3,7 @@ import { makeFixture, FIXTURE_BBOX } from '../test/fixture.mjs';
 import { osmToGameMap } from '../public/src/sim/osm.js';
 import { buildTerrain } from '../public/src/sim/terrain.js';
 import { inNoEntry, invasionStep } from '../public/src/sim/invasion.js';
-import { baseAt, roadPin, supplySites, withinBaseArea } from '../public/src/sim/attack.js';
+import { baseAt, roadPin, supplySites, withinBaseArea, openingDeployment } from '../public/src/sim/attack.js';
 import { applyCommand, createGame, step, supplyBase, fundsLeft, musterBought } from '../public/src/sim/game.js';
 import { inZone } from '../public/src/sim/zones.js';
 
@@ -89,3 +89,42 @@ run(60);
 assert.equal(v.loads.length,3);
 assert.equal(v.loads[2].ammo,'wire');
 console.log('Opening deployment, forward bases, direct pickups and resupply OK');
+{ // Dec 17 (Yusuf): the attackers place their HQ and rally posts anywhere on the roads of the blue zone
+  const g=createGame(map,terrain,{muster:true,prep:0,redArmy:{}});
+  const c=(type,f={})=>applyCommand(g,ctx,{team:'red',type,...f});
+  g.invasion.noEntry=[box(start.x,start.y,115)];
+  const spot=near(start.x+60,start.y), other=near(start.x-60,start.y);
+  c('placeHQ',{...centre});
+  assert(Math.hypot(g.sides.red.base.x-centre.x,g.sides.red.base.y-centre.y)>1,'not outside the blue zone');
+  c('placeHQ',{...spot});
+  assert.equal(Math.round(g.sides.red.base.x),Math.round(spot.x),'HQ moved');
+  applyCommand(g,ctx,{team:'blue',type:'placeHQ',...other});
+  assert.equal(Math.round(g.sides.red.base.x),Math.round(spot.x),'the defender cannot move it');
+  c('rallyPost',{...centre}); assert.equal(g.musters.red.posts.length,0,'no rally post outside the blue zone');
+  c('rallyPost',{...other}); assert.equal(g.musters.red.posts.length,1);
+  const post=g.musters.red.posts[0];
+  c('buy',{at:post.id,item:'rifle'});
+  const men=g.units.filter(u=>u.team==='red');
+  assert(men.length && men.every(u=>inNoEntry(g,ctx,u.x,u.y)),'bought at the rally post, column in the blue zone');
+  assert(men.some(u=>Math.hypot(u.x-post.x,u.y-post.y)<30));
+  c('pause',{paused:false}); for(let i=0;i<20;i++) step(g,ctx);
+  const hq={x:g.sides.red.base.x,y:g.sides.red.base.y};
+  assert(!openingDeployment(g)); c('placeHQ',{...other}); assert.equal(g.sides.red.base.x,hq.x,'the HQ is fixed once play starts');
+  c('removePost',{id:post.id}); assert.equal(g.musters.red.posts.length,0);
+  console.log('Attacker HQ and rally posts placed in the blue zone OK');
+}
+{ // Dec 17 (Yusuf): south of the "defenders only" line the attackers can't go; defenders can
+  const g=createGame(map,terrain,{muster:true,prep:0,redArmy:{}});
+  g.invasion.noEntry=[box(start.x,start.y,115)];
+  const line=start.y+60; g.invasion.noAttack=[[[-5000,line],[5000,line],[5000,9000],[-5000,9000]]];
+  applyCommand(g,ctx,{team:'red',type:'buy',at:'road',item:'rifle',...start});
+  applyCommand(g,ctx,{team:'red',type:'pause',paused:false});
+  const red=g.units.filter(u=>u.team==='red'&&!u.kind);
+  const sq=g.squads.find(q=>q.team==='red');
+  applyCommand(g,ctx,{team:'red',type:'move',unitIds:red.map(u=>u.id),x:start.x,y:line+80});
+  for(let i=0;i<20*60;i++) step(g,ctx);
+  assert(red.every(u=>u.y<line),'attackers stop at the defenders-only line');
+  assert(red.some(u=>u.y>line-15),'they did walk up to it');
+  assert(g.log.some(l=>/only defenders/.test(l.msg)));
+  console.log('Defenders-only line holds attackers back OK');
+}

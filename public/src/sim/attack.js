@@ -1,6 +1,6 @@
 // Shared by the map and the host. Coordinates are game metres.
 import { CELL, vehPassable } from './terrain.js';
-import { inNoEntry, roleTeam, inPrep } from './invasion.js';
+import { inNoEntry, inNoPlayer, roleTeam, inPrep } from './invasion.js';
 import { inZone } from './zones.js';
 
 export const BASE_RADIUS = 100;
@@ -31,7 +31,7 @@ export function roadPin(s, ctx, x, y, zone = null) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   if (zone === null ? !openingDeployment(s) : !captured(s,zone)) return null;
   const t = ctx.terrain, [cx,cy] = t.toCell(x,y);
-  const allowed = zone === null ? (a,b) => inNoEntry(s,ctx,a,b)
+  const allowed = zone === null ? (a,b) => inNoEntry(s,ctx,a,b) && !inNoPlayer(s,ctx,a,b)
     : (a,b) => withinBaseArea(s.invasion.objectives[zone],a,b);
   if (!t.inside(cx,cy) || !allowed(x,y)) return null;
   const radius = 18, n = Math.ceil(radius/CELL);
@@ -53,7 +53,7 @@ export function openingPins(s,ctx) {
     .sort((a,b)=>b.width-a.width);
   const B = ctx.map.bounds, edge = (x,y) => B && Math.min(x-B.minX, B.maxX-x, y-B.minY, B.maxY-y) < 400;   // room for a column
   for (const road of roads) for (const [x,y] of road.line) {
-    if (!inNoEntry(s,ctx,x,y) || edge(x,y) || distance({x,y},home)<220 || pins.some(p=>distance(p,{x,y})<440)) continue;
+    if (!inNoEntry(s,ctx,x,y) || inNoPlayer(s,ctx,x,y) || edge(x,y) || distance({x,y},home)<220 || pins.some(p=>distance(p,{x,y})<440)) continue;
     const p = roadPin(s,ctx,x,y);
     if (p) pins.push(p);
   }

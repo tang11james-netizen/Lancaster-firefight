@@ -1030,8 +1030,19 @@ export function makeRenderer(canvas, map, assets = {}) {
   function drawInvasion(state, team) {
     const V = state.invasion, I = state.inv || { cur: 0 }; if (!V) return; const k = 1 / cam.zoom; ctx.lineJoin = 'round';
     const path = P => { ctx.beginPath(); P.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); };
+    // the edge point nearest the middle of the map: where the zone's name goes
+    const mid = [(map.bounds.minX + map.bounds.maxX) / 2, (map.bounds.minY + map.bounds.maxY) / 2], nearMiddle = Z => Z.reduce((b, p) => Math.hypot(p[0] - mid[0], p[1] - mid[1]) < Math.hypot(b[0] - mid[0], b[1] - mid[1]) ? p : b, Z[0]);
+    // Dec 17 (Yusuf): the no-player zone: nobody may go in. Dark red wash, solid red edge.
+    for (const Z of V.noPlayer || []) { path(Z); ctx.fillStyle = 'rgba(120,20,20,.28)'; ctx.fill(); ctx.strokeStyle = 'rgba(200,30,30,.95)'; ctx.lineWidth = 4 * k; ctx.stroke();
+      const at = nearMiddle(Z); ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      ctx.strokeText('NO-PLAYER ZONE', at[0], at[1] - 26 * k); ctx.fillStyle = 'rgba(170,20,20,1)'; ctx.fillText('NO-PLAYER ZONE', at[0], at[1] - 26 * k); }
+    // Dec 17 (Yusuf): south of the line only defenders may go. Red dashed edge and label, no wash.
+    for (const Z of V.noAttack || []) { const y = Z[0][1]; ctx.beginPath(); ctx.moveTo(Z[0][0], y); ctx.lineTo(Z[1][0], y); ctx.setLineDash([14 * k, 8 * k]); ctx.strokeStyle = 'rgba(192,57,43,.9)'; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]);
+      ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      const label = team === 'blue' ? 'DEFENDERS ONLY' : 'DEFENDERS ONLY · NO ENTRY FOR ATTACKERS', x = (map.bounds.minX + map.bounds.maxX) / 2;
+      ctx.strokeText(label, x, y + 8 * k); ctx.fillStyle = 'rgba(170,40,30,1)'; ctx.fillText(label, x, y + 8 * k); }
     for (const Z of V.noEntry || []) { path(Z); ctx.fillStyle = 'rgba(42,92,184,.10)'; ctx.fill(); ctx.setLineDash([14 * k, 8 * k]); ctx.strokeStyle = 'rgba(42,92,184,.9)'; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]);
-      const at = Z[Math.max(0, Math.floor((Z.length - 4) / 2))]; ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      const at = nearMiddle(Z); ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
       const label = team === 'blue' ? 'NO ENTRY FOR DEFENDERS' : 'DEFENDERS\' NO-ENTRY ZONE'; ctx.strokeText(label, at[0], at[1] - 8 * k); ctx.fillStyle = 'rgba(42,92,184,1)'; ctx.fillText(label, at[0], at[1] - 8 * k); }
     for (const o of V.objectives) {
       const taken = o.n - 1 < I.cur, now = o.n - 1 === I.cur, col = taken ? '192,57,43' : now ? '230,160,0' : '70,90,120';
@@ -1054,7 +1065,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x, b.y - 22 * k); ctx.stroke();   // flag
       ctx.fillStyle = `rgba(${col},1)`; ctx.beginPath(); ctx.moveTo(b.x, b.y - 22 * k); ctx.lineTo(b.x + 14 * k, b.y - 18 * k); ctx.lineTo(b.x, b.y - 14 * k); ctx.fill();
       ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
-      const label = `${side.warehouse ? 'ARMY BASE' : state.invasion && side.role==='attacker' ? 'MORECAMBE HQ' : 'SUPPLY BASE'}${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
+      const label = `${side.warehouse ? 'ARMY BASE' : state.invasion && side.role==='attacker' ? 'ATTACKER HQ' : 'SUPPLY BASE'}${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
       if (side.warehouse) {
         const {x,y,r} = side.warehouse;
         ctx.strokeStyle = '#704b10'; ctx.fillStyle = '#e8b14560'; ctx.lineWidth = 2*k;
