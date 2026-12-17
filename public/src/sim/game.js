@@ -1198,11 +1198,32 @@ export function unloadTruck(state, ctx, groups) {
       continue;
     }
     rs.forEach((p,k)=>{ const {x,y}=positions[k]; p.mounted = false; p.ride = null; p.x = x; p.y = y; p.layer = v.layer || 0; p.facing = f + Math.PI; p.order = null; p.path = []; });
-    for (const q of state.squads) if (q.unitIds.some(id => rs.some(p => p.id === id))) { q.x = q.y = null; for (const t of q.teams || []) t.x = t.y = null; }
+    const out = state.squads.filter(q => q.unitIds.some(id => rs.some(p => p.id === id)));
+    for (const q of out) { q.x = q.y = null; for (const t of q.teams || []) t.x = t.y = null; }
     state.log.push({ t: state.time, msg: `${v.name}: ${rs.length} men out` });
+    spreadOut(state, ctx, v, out, rs);
   }
 }
 
+// Men who get out of a truck or helicopter don't stand about by it: each squad fans out away from the vehicle
+// (behind it, then to the sides) in a wide line, going into a house when the line lands on one.
+export const DROP = { out: 18, spacing: 5, fan: [0, 0.9, -0.9, 1.6, -1.6, 2.4, -2.4] };
+function spreadOut(state, ctx, v, squads, rs) {
+  const back = (v.facing || 0) + Math.PI, out = new Set(rs.map(p => p.id)), keys = [];
+  for (const q of squads) { if (q.kind === 'mortar' || q.kind === 'gun' || q.kind === 'truck' || q.kind === 'tank') continue;
+    const mem = q.unitIds.map(id => state.units.find(u => u.id === id)).filter(u => u && u.alive);
+    // the whole squad got out: move it as one; only a fire team: move just that team
+    if (mem.every(u => out.has(u.id))) keys.push([q, String(q.id)]);
+    else for (const f of ['A', 'B']) if (mem.some(u => out.has(u.id) && u.fireteam === f) && groupOf(state, q.id + f)) keys.push([q, q.id + f]); }
+  keys.forEach(([q, key], k) => {
+    const g = groupOf(state, key), a = back + DROP.fan[k % DROP.fan.length], r = DROP.out + 8 * Math.floor(k / DROP.fan.length);
+    const [x, y] = nearestPassable(ctx.terrain, v.x + Math.cos(a) * r, v.y + Math.sin(a) * r);
+    for (const id of g.unitIds) { const u = state.units.find(w => w.id === id); if (u && u.pickup === v.id) u.pickup = null; }   // they're out: not a cancelled pickup
+    const keep = [g.formation, g.spacing, g.mode];   // the group's own formation settings stay for its next order
+    applyCommand(state, ctx, { type: 'squadMove', team: q.team, groups: [key], x, y, facing: a, formation: 'line', spacing: Math.max(DROP.spacing, g.spacing || SPACING) });
+    [g.formation, g.spacing, g.mode] = keep;
+  });
+}
 // A move can end on a road deck. Spawn and supply searches still need ground.
 export function driveDestination(terrain, x, y) {
   const i = terrain.at(x, y);

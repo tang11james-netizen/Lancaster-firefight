@@ -11,15 +11,21 @@
 <body>
 <canvas id="map"></canvas>
 <div id="topbar">
-  <b>Lancaster Firefight</b>
+  <b class="brand">Lancaster Firefight</b>
   <button id="pauseBtn">Pause (Space)</button>
   <span id="clock">0:00</span><strong id="funds"></strong>
-  <span id="speed">Speed: <button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button></span>
-  <button id="contoursBtn">Contours (C)</button>
-  <button id="gridBtn" class="on">Grid (G)</button>
+  <span id="speed"><span class="lbl">Speed: </span><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button></span>
   <button id="soundBtn">Sound: on (M)</button>
   <button id="logiBtn" hidden>Logistics</button>
+  <span id="touchBar"><button id="tAll">Select all</button><button id="tForm">Formation</button><button id="tNone">Deselect</button><button id="tStop">Stop</button></span>
+  <div id="muster" hidden></div>
+  <div id="invasion" hidden>
+    <button id="toggleObjectives" aria-expanded="true" aria-controls="objectiveDetails">Objectives <span aria-hidden="true">−</span></button>
+    <span class="clockLeft"><span id="invasionClock" class="clock"></span> left</span>
+    <div id="objectiveDetails"></div>
+  </div>
   <span id="status"></span>
+  <div id="helpSlot"></div>
 </div>
 <div id="panel">
   <div id="missionBar" hidden>
@@ -69,10 +75,6 @@
   <div id="engCtl" hidden>Engineers: <button id="wireBtn" hidden>Place barbed wire</button><button id="minesBtn" hidden>Place mines</button> <small id="engState"></small></div>
   <div id="boardCtl" hidden>Truck: <button id="boardBtn">Get in a truck (B)</button> <small id="boardState"></small></div>
   <div id="unloadCtl" hidden><button id="unloadBtn">Let them out (U)</button> <small id="rideState"></small></div>
-  <div id="floorCtl" hidden>
-    <button id="floorDown">▼ Floor down (Q)</button>
-    <button id="floorUp">▲ Floor up (E)</button>
-  </div>
   <button id="stopBtn" hidden>Stop (X)</button>
 </div>
 <div id="help">
@@ -102,16 +104,9 @@
     Zoom in to see doors (brown) and windows (blue). Soldiers enter buildings by the doors, climb garden and railway fences slowly, and can only get on or off a bridge at its ends.
   </div>
 </div>
-<div id="touchBar">
-  <button id="tAll">Select all</button><button id="tForm">Formation</button><button id="tNone">Deselect</button>
-  <button id="tUp">▲ Floor</button><button id="tDown">▼ Floor</button>
-  <button id="tContours">Contours</button><button id="tGrid" class="on">Grid</button><button id="tSound">Sound on</button>
-  <button id="tStop">Stop</button><button id="tPause">Pause / Go</button>
-</div>
 <div id="touchHelp"><b>Touch:</b> tap a soldier (or a team pin when zoomed out) to select his squad, tap him again for his fire team. To move them, touch and hold where they should go, then drag to face the formation and let go (tapping the map just lets go of them). The band stays: drag its middle, arrow or ends. Panel: Sneak / Normal / Hurry, and Watch or Suppress an area or Throw smoke (then tap the area). Tap a house to see its windows. Tank: drag a dot on its route to bend it; tap a big dot to remove it; red means impossible. Tap All guns to select your guns together and choose an area. Drag to widen it. Use Go to to send a truck or Chinook to wait at a base or an objective. Infantry crates refill troops within 100 m. Use Send runner for distant squads. Use Break wall to cross a shared wall on the same floor. Engineers near a wire or mine crate: Place barbed wire / Place mines, then draw the line with one finger. One finger drags the map, two fingers zoom.</div>
 <div id="tooltip" hidden></div>
 <div id="cursorInfo">Grid —</div>
-<div id="muster" hidden></div>
 <aside id="planner" hidden aria-label="Objective plans">
   <header><strong id="planTitle"></strong><button id="closePlan" aria-label="Close plans">×</button></header>
   <nav><button data-tab="deploy" hidden>Deploy</button><button data-tab="build">Defences</button><button data-tab="posts">Posts</button><button data-tab="logistics">Logistics</button></nav>
@@ -164,11 +159,6 @@
 <div id="logiPanel" hidden><strong>Supply missions</strong><div id="logiList"></div></div>
 <div id="bridgeCard" hidden></div>
 <div id="net" hidden></div>
-<div id="invasion" hidden>
-  <button id="toggleObjectives" aria-expanded="true" aria-controls="objectiveDetails">Objectives <span aria-hidden="true">−</span></button>
-  <span id="invasionClock" class="clock"></span> left
-  <div id="objectiveDetails"></div>
-</div>
 <div id="log"></div>
 <div id="loading">Loading Lancaster map data…</div>
 <div id="attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL). Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Mapzen/AWS Terrain Tiles</a> (SRTM and other sources)</div>

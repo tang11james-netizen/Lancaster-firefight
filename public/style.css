@@ -1,7 +1,6 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #c9c4b4; font: 13px/1.4 system-ui, sans-serif; color: #222; }
 canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
-#topbar, #panel, #help, #log, #attribution, #tooltip, #loading, #cursorInfo { position: fixed; background: rgba(250,248,240,.92); border: 1px solid #8a8470; border-radius: 4px; padding: 6px 10px; }
-#topbar { top: 8px; left: 8px; display: flex; gap: 12px; align-items: center; }
+#panel, #log, #attribution, #tooltip, #loading, #cursorInfo { position: fixed; background: rgba(250,248,240,.92); border: 1px solid #8a8470; border-radius: 4px; padding: 6px 10px; }
 #topbar button, #panel button { font: inherit; padding: 2px 8px; cursor: pointer; }
 #speed button.on, #topbar button.on, #touchBar button.on { background: #44607a; color: #fff; }
 #status { font-weight: bold; }
@@ -9,10 +8,8 @@ canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
 #panel .u { display: flex; justify-content: space-between; gap: 8px; }
 #panel .hp { display: inline-block; width: 50px; height: 6px; background: #ddd; vertical-align: middle; }
 #panel .hp i { display: block; height: 100%; background: #3a8a3a; }
-#floorCtl { margin-top: 6px; display: flex; gap: 6px; }
-#floorCtl[hidden], #stopBtn[hidden] { display: none; }
+#stopBtn[hidden] { display: none; }
 #stopBtn { margin-top: 6px; }
-#help { top: 8px; right: 8px; max-width: 330px; font-size: 12px; }
 .legend i { display: inline-block; width: 10px; height: 10px; margin: 0 3px 0 8px; vertical-align: middle; }
 .legend i.b { background: #8d7f6e; } .legend i.h { background: #3f7a2c; } .legend i.t { background: #2e6b2e; border-radius: 50%; }
 #log { bottom: 8px; right: 8px; max-width: 320px; font-size: 12px; max-height: 120px; overflow: hidden; }
@@ -23,20 +20,6 @@ canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
 #loading[hidden] { display: none; }
 
 canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
-#touchBar, #touchHelp { display: none; }
-@media (pointer: coarse) {
-  #help { display: none; }
-  #touchBar { display: flex; position: fixed; bottom: 8px; right: 8px; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; }
-  #touchBar button { font: inherit; font-size: 16px; padding: 12px 14px; border-radius: 8px; border: 1px solid #5d5a4a; background: #fbf9f1; }
-  #touchBar button:active { background: #ffd23a; }
-  #touchHelp { display: block; position: fixed; top: 120px; right: 8px; max-width: 360px; font-size: 12px; background: rgba(250,248,240,.92); border: 1px solid #8a8470; border-radius: 4px; padding: 6px 10px; }
-  #topbar button { font-size: 15px; padding: 8px 12px; }
-  #speed button { padding: 8px 12px; }
-  #panel { bottom: 8px; left: 8px; }
-  #attribution { top: 66px; bottom: auto; right: 8px; left: auto; transform: none; max-width: 40vw; font-size: 10px; }
-  #log { bottom: 170px; }
-}
-
 .key { margin-top: 4px; line-height: 1.9; font-size: 11px; }
 .key i { display: inline-block; width: 11px; height: 11px; margin: 0 3px 0 6px; vertical-align: middle; border-radius: 2px; }
 
@@ -46,12 +29,11 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #teamCtl { margin-top: 6px; font-size: 12px; }
 #formCtl > div { margin-top: 4px; }
 .ft { display: inline-block; width: 14px; height: 14px; line-height: 14px; text-align: center; border-radius: 50%; background: #2a5cb8; color: #fff; font-style: normal; font-size: 10px; font-weight: bold; }
-@media (pointer: coarse) { #cursorInfo { bottom: 136px; } }
 
 .ud { color: #555; font-size: 11px; margin: -1px 0 3px 20px; }
 #panel .u { margin-top: 1px; }
 #moveCtl, #focusCtl { margin-top: 6px; font-size: 12px; }
-#focusHint { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); background: #2a5cb8; color: #fff; padding: 6px 12px; border-radius: 4px; font-size: 14px; }
+#focusHint { position: fixed; top: calc(var(--bar, 44px) + 8px); left: 50%; transform: translateX(-50%); background: #2a5cb8; color: #fff; padding: 6px 12px; border-radius: 4px; font-size: 14px; }
 
 /* The first screen: play alone, or two players online */
 #lobby { position: fixed; inset: 0; z-index: 60; background: #3a3d31; display: flex; align-items: center; justify-content: center; }
@@ -72,12 +54,8 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #net[hidden] { display: none; }
 #net .bad { color: #a3301f; }
 /* On-map deployment panel */
-#muster { position: fixed; top: 52px; left: 8px; z-index: 20; width: min(380px, 92vw); max-height: calc(100vh - 250px); display: flex; flex-direction: column; background: rgba(250,248,240,.96); border: 1px solid #8a8470; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.2); }
 #muster[hidden] { display: none; }
-#muster header { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-bottom: 1px solid #ddd6c2; }
-#muster header .money { flex: 1; }
 #muster.folded .body { display: none; }
-#muster .body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 6px 10px; }
 #muster button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #8a8470; background: #fff; cursor: pointer; }
 #muster button.on { background: #2a5cb8; color: #fff; border-color: #2a5cb8; }
 #muster button:disabled { opacity: .4; cursor: default; }
@@ -91,7 +69,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #muster .item .cost { color: #3b5a2b; margin-left: 6px; white-space: nowrap; }
 #muster .item small { grid-column: 1; color: #555; font-size: 11px; }
 #muster .item button { grid-row: span 2; grid-column: 2; min-width: 60px; min-height: 38px; }
-#bridgeCard { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 21; background: #faf8f0; border: 1px solid #8a8470; border-radius: 6px; padding: 8px 34px 8px 12px; font-size: 13px; box-shadow: 0 3px 12px rgba(0,0,0,.25); max-width: min(360px, 90vw); }
+#bridgeCard { position: fixed; top: calc(var(--bar, 44px) + 8px); left: 50%; transform: translateX(-50%); z-index: 21; background: #faf8f0; border: 1px solid #8a8470; border-radius: 6px; padding: 8px 34px 8px 12px; font-size: 13px; box-shadow: 0 3px 12px rgba(0,0,0,.25); max-width: min(360px, 90vw); }
 #bridgeCard[hidden] { display: none; }
 #bridgeCard b { font-size: 15px; }
 #bridgeCard .x { position: absolute; top: 4px; right: 4px; font: inherit; font-size: 18px; border: 0; background: none; cursor: pointer; width: 28px; height: 28px; }
@@ -110,24 +88,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 .fold-btn { display: block; margin: 0 0 4px auto; font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 6px; border: 1px solid #8a8470; background: #fff; cursor: pointer; }
 .folded .fold-body { display: none; }
 .folded .fold-btn { margin: 0; }
-#help.folded, #touchHelp.folded { padding: 4px; }
 @media (pointer: coarse) { .fold-btn { font-size: 15px; padding: 8px 12px; } }
-/* Invasion: the clock and the objectives (top centre) */
-#invasion { position: fixed; top: 52px; left: 396px; z-index: 6; background: rgba(250,248,240,.94); border: 1px solid #8a8470; border-radius: 6px; padding: 5px 10px; font-size: 13px; max-width: min(560px, calc(100vw - 420px)); text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
-#invasion[hidden] { display: none; }
-#invasion .clock { font-weight: 700; font-variant-numeric: tabular-nums; }
-#invasion .clock.low { color: #a3301f; }
-#invasion .objs { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
-#invasion .objs button { font: inherit; font-size: 12px; padding: 3px 7px; border-radius: 10px; border: 1px solid #8a8470; background: #fff; cursor: pointer; }
-#invasion .objs button.now { background: #e6a000; border-color: #b07a00; color: #fff; font-weight: 700; }
-#invasion .objs button.taken { background: #c0392b; border-color: #8e2a20; color: #fff; text-decoration: line-through; }
-@media (pointer: coarse) { #invasion { font-size: 14px; } #invasion .objs button { font-size: 13px; padding: 6px 9px; } }
-
-#toggleObjectives { cursor: pointer; min-height: 32px; border: 1px solid #8a8470; border-radius: 5px; background: #fff; color: inherit; font: inherit; font-weight: 600; margin-right: 5px; padding: 3px 10px; }
-#toggleObjectives span { display: inline-block; width: 1em; font-size: 16px; }
-#objectiveDetails { margin-top: 4px; }
-@media (pointer: coarse) { #toggleObjectives { min-height: 44px; } }
-@media (max-width: 680px) { #invasion { left: auto; right: 6px; max-width: calc(100vw - 36px); } }
 #refillType { font: inherit; max-width: 100%; padding: 5px; border-radius: 4px; color: #26303a; background: white; }
 #supplyState { display: block; margin-top: 5px; }
 @media (pointer: coarse) { #supplyCtl > button, #refillType { min-height: 42px; margin: 2px 0; } }
@@ -139,31 +100,15 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #panel { max-height: calc(100vh - 100px); overflow-y: auto; }
 @media (pointer: coarse) {
   #fieldCtl button, #resupplyMenu button { min-height: 34px; }
-  #topbar { gap: 6px; font-size: 12px; }
 }
 
-/* Keep the balance and clock on one line. Touch already has these controls below the map. */
-#topbar { max-width: calc(100vw - 38px); white-space: nowrap; }
-#status { overflow: hidden; text-overflow: ellipsis; }
 #cursorInfo { pointer-events: none; }
-@media (pointer: coarse) {
-  #topbar { padding: 2px 10px; gap: 12px; }
-  #topbar > button { display: none; }
-  #speed button { font-size: 14px; padding: 6px 12px; }
-  #touchHelp { top: 218px; max-height: calc(100vh - 410px); overflow: auto; }
-  #attribution { top: 44px; }
-  #touchBar { max-width: calc(100vw - 410px); }
-}
-@media (max-width: 860px) {
-  #topbar > b, #status { display: none; }
-  #touchBar { max-width: 45vw; }
-}
 
 /* Objective planning uses the deployment panel's side of the map. */
 .planning :is(#muster, #panel, #touchBar, #touchHelp, #help, #bridgeCard, #tooltip) { display: none !important; }
 #planner {
-  position: fixed; z-index: 22; inset: 54px auto auto 8px;
-  width: min(352px, 38vw); max-height: calc(100dvh - 84px); overflow: auto;
+  position: fixed; z-index: 22; inset: calc(var(--bar, 44px) + 6px) auto auto 8px;
+  width: min(352px, 38vw); max-height: calc(100dvh - var(--bar, 44px) - 30px); overflow: auto;
   box-sizing: border-box; padding: 12px; border: 1px solid #878979; border-radius: 9px;
   background: #faf9f2f7; color: #233739; box-shadow: 0 3px 15px #17201124;
 }
@@ -188,7 +133,6 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 @media (max-width: 820px) {
   #planner { width: min(325px, 44vw); }
   #planner nav { flex-wrap:wrap; }
-  .planning #invasion { left: 46vw; right: 6px; width:auto; max-width:none; }
 }
 
 .planning #topbar > #pauseBtn { display:inline-block; font-size:13px; padding:6px; }
@@ -209,10 +153,6 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #mBase, #mCollect { width:100%; }
 #mCollectStatus { margin-top:6px; font-size:13px; }
 #net:not([hidden]) { top:auto; bottom:8px; left:8px; pointer-events:none; }
-@media (max-width:860px) {
-  .attacking #muster { width:42vw; max-height:calc(100dvh - 148px); }
-  .attacking #invasion { left:calc(42vw + 20px); right:6px; max-width:none; }
-}
 
 #missionBar { position:sticky; top:0; padding:3px 0 5px; background:#faf9f2; }
 #panel #missionBar button, #panel #artyCtl button { min-height:34px; margin:2px; border:1px solid #939485; border-radius:5px; cursor:pointer; }
@@ -269,3 +209,56 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #airCrate { min-width:0; flex:1; font:inherit; }
 #airPickup { white-space:nowrap; }
 @media (pointer:coarse) { #airPickup, #airCrate { min-height:42px; } }
+
+/* One banner across the top (Dec 17): game controls, deploy, objectives and instructions. Deploy and the
+   instructions drop down below it; the objectives fill a second row of the banner. */
+#topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 25; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 4px 10px; background: rgba(250,248,240,.96); border-bottom: 1px solid #8a8470; box-shadow: 0 2px 8px rgba(0,0,0,.15); white-space: nowrap; }
+#topbar button { font: inherit; padding: 3px 9px; cursor: pointer; border: 1px solid #8a8470; border-radius: 5px; background: #fff; color: inherit; }
+#topbar button:disabled { opacity: .45; cursor: default; }
+#topbar [hidden] { display: none !important; }
+#speed button { border-radius: 0; margin-left: -1px; }
+#speed button:first-of-type { border-radius: 5px 0 0 5px; } #speed button:last-of-type { border-radius: 0 5px 5px 0; }
+#touchBar { display: none; gap: 6px; }
+#status { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: bold; }
+#helpSlot { margin-left: auto; display: flex; gap: 6px; }
+#help, #touchHelp { font-size: 12px; }
+#touchHelp { display: none; }
+#helpSlot .fold-btn { margin: 0; font-size: inherit; }
+#helpSlot .fold-body, #muster .body { position: absolute; top: 100%; margin-top: 6px; z-index: 26; white-space: normal; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  background: rgba(250,248,240,.97); border: 1px solid #8a8470; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.2); padding: 6px 10px; }
+#helpSlot .fold-body { right: 8px; width: min(360px, 60vw); max-height: calc(100dvh - var(--bar, 44px) - 60px); }
+#muster .body { left: 8px; width: min(380px, 92vw); max-height: calc(100dvh - var(--bar, 44px) - 220px); }
+#muster header { display: flex; gap: 8px; align-items: center; padding-left: 10px; border-left: 1px solid #cbc6b2; }
+#muster header .money { color: #3b5a2b; }
+#invasion { display: contents; }
+#invasion .clockLeft { padding-left: 10px; border-left: 1px solid #cbc6b2; }
+#invasion .clock { font-weight: 700; font-variant-numeric: tabular-nums; }
+#invasion .clock.low { color: #a3301f; }
+#toggleObjectives { font-weight: 600; }
+#toggleObjectives span { display: inline-block; width: 1em; }
+#objectiveDetails { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; white-space: normal; text-align: center; padding: 3px 0 1px; border-top: 1px solid #e2ddcb; }
+#invasion .objs { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; }
+#invasion .objs button { font-size: 12px; padding: 2px 8px; border-radius: 10px; }
+#invasion .objs button.now { background: #e6a000; border-color: #b07a00; color: #fff; font-weight: 700; }
+#invasion .objs button.taken { background: #c0392b; border-color: #8e2a20; color: #fff; text-decoration: line-through; }
+#attribution { font-size: 10px; max-width: min(420px, calc(100vw - 720px)); white-space: normal; text-align: center; }
+@media (pointer: coarse) {
+  #topbar { font-size: 14px; gap: 6px 8px; padding: 5px 8px; }
+  #topbar button { padding: 9px 12px; border-radius: 8px; }
+  #speed button { padding: 9px 12px; }
+  #touchBar { display: flex; }
+  #touchBar button:active { background: #ffd23a; }
+  #help { display: none; }
+  #touchHelp { display: block; }
+  #invasion .objs button { font-size: 13px; padding: 6px 10px; }
+}
+@media (max-width: 980px) { #topbar > .brand, #status { display: none; } }
+#objectiveDetails { order: 1; }
+#status { flex: 1 1 0; }
+#topbar:has(#muster:not([hidden])) #funds { display: none; }   /* the Deploy section shows the money */
+@media (pointer: coarse) {
+  #topbar > .brand, #speed .lbl { display: none; }
+  #topbar button, #speed button { padding: 8px 10px; }
+}
+#panel { max-height: calc(100dvh - var(--bar, 44px) - 24px); }
