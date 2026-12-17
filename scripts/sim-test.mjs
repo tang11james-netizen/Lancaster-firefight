@@ -1163,6 +1163,7 @@ assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.
   assert.equal(h.loads.length,8);
   assert.equal(h.loads.at(-1).n,7);
   assert(!st.crates.includes(crate),'a partial crate can only be loaded once');
+  for (const q of sq) for (const id of q.unitIds) Object.assign(st.units.find(u => u.id === id), { x: -1e6, y: -1e6, order: null, path: [] });   // the riflemen it dropped off have spread out: out of this test
   const red = st.units.find(u => u.team === 'red' && u.alive && !u.kind);
   Object.assign(red, { x: h.x + Math.cos(h.facing + Math.PI / 2) * 150, y: h.y + Math.sin(h.facing + Math.PI / 2) * 150, building: null, floor: 0, layer: 0, hp: 100 });
   const gR = st.units.find(u => u.vehicle === h.id && u.door === 1), gL = st.units.find(u => u.vehicle === h.id && u.door === -1), aR = gR.ammo, aL = gL.ammo;

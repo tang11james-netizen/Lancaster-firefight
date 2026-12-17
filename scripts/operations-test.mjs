@@ -369,7 +369,8 @@ for (const item of ['truck','tank']) {
   run(s,180);
   assert(idleTruck(s,v,'blue'),JSON.stringify(s.log.slice(-6)));
   assert.equal(v.loads.length,1);
-  assert(men.every(u=>!u.pickup && !u.mounted && !u.ride && Math.hypot(u.x-dest.x,u.y-dest.y)<20),JSON.stringify(s.log.slice(-6)));
+  assert(men.every(u=>!u.pickup && !u.mounted && !u.ride && Math.hypot(u.x-dest.x,u.y-dest.y)<45),JSON.stringify(men.map(u=>Math.round(Math.hypot(u.x-dest.x,u.y-dest.y)))));
+  { const d=men.map(a=>Math.min(...men.filter(b=>b!==a).map(b=>Math.hypot(a.x-b.x,a.y-b.y)))); assert(Math.min(...d)>2.5,"dropped-off men spread out: "+d.map(Math.round)); }
 }
 {
   const s=start(), v=buy(s,'truck')[0], men=buy(s,'rifle');
@@ -384,7 +385,7 @@ for (const item of ['truck','tank']) {
   send(s,'dropSoldiers',{truck:v.id,x:70,y:-25});
   run(s,150);
   assert(idleTruck(s,v,'blue') && v.loads.length===2);
-  assert(riders.every(u=>!u.ride && Math.hypot(u.x-70,u.y+25)<20));
+  assert(riders.every(u=>!u.ride && Math.hypot(u.x-70,u.y+25)<45));
 }
 {
   const s=start(), v=buy(s,'truck')[0], men=buy(s,'rifle');

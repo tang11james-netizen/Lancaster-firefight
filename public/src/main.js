@@ -19,6 +19,9 @@ import { loadDemInBrowser } from './sim/dem.js';
 
 let TEAM = 'blue';   // the side this page plays: blue defends, red attacks (two-player games)
 const $ = id => document.getElementById(id);
+const TOUCH = matchMedia('(pointer: coarse)').matches, KEYS = k => TOUCH ? '' : k;   // keyboard hints only where there is a keyboard
+// Everything that stays on screen lives in one banner across the top; panels that drop down from it start below it.
+new ResizeObserver(() => document.documentElement.style.setProperty('--bar', $('topbar').offsetHeight + 'px')).observe($('topbar'));
 const CACHE_KEY = 'lancaster-map-v5';
 const MAP_FORMAT = 7;   // bump when osmToGameMap's output changes
 
@@ -140,11 +143,9 @@ async function start() {
 
   const selected = new Set(); const seenDead = new Set();
   let contours = !!map.dem;   // contour lines + light hill shading on by default
-  const setContours = on => { if (!map.dem) { $('contoursBtn').textContent = 'No elevation data'; return; } contours = on; $('contoursBtn').classList.toggle('on', on); $('tContours').classList.toggle('on', on); };
+  const setContours = on => { if (map.dem) contours = on; };   // C key (the buttons went when the top bar became one banner)
   let grid = true;   // map grid: 1 km squares numbered along the screen edges, finer lines when zoomed in
-  const setGrid = on => { grid = on; $('gridBtn').classList.toggle('on', on); $('tGrid').classList.toggle('on', on); };
-  if (map.dem) { $('contoursBtn').classList.add('on'); $('tContours').classList.add('on'); }
-  if (!map.dem) { $('contoursBtn').disabled = true; $('tContours').disabled = true; $('contoursBtn').title = 'Elevation download failed (flat ground)'; }
+  const setGrid = on => { grid = on; };   // G key
   // --- Sound: Firefight weapon sounds, decoded once, played with distance falloff ---
   let audio = null, muted = false; const buffers = {}; const played = new Set(); let playing = 0;
   const voices = new Set();
@@ -200,7 +201,8 @@ async function start() {
       if (!e.hit && buffers.flyby && Math.random() < 0.25) { const f = audio.createBufferSource(), fg = audio.createGain(); f.buffer = buffers.flyby; fg.gain.value = vol * 0.3; f.connect(fg).connect(audio.destination); f.start(audio.currentTime + 0.05); }
     }
   }
-  const toggleMute = () => { muted = !muted; $('soundBtn').textContent = muted ? 'Sound: off (M)' : 'Sound: on (M)'; $('tSound').textContent = muted ? 'Sound off' : 'Sound on'; };
+  const soundLabel = () => { $('soundBtn').textContent = (muted ? 'Sound: off' : 'Sound: on') + KEYS(' (M)'); };
+  const toggleMute = () => { muted = !muted; soundLabel(); }; soundLabel();
   let visible = new Set(), visT = 0, hoverBuilding = null, house = null, drag = null, box = null;
   const tapHouse = (wx, wy) => { const b = buildingAt(terrain, wx, wy); house = b != null && b !== house ? b : null; };   // tap a house: show its windows (tap again / elsewhere: hide)
   const keys = new Set();
@@ -243,8 +245,11 @@ async function start() {
   const LATERAL = f => f === 'line' || f === 'arrow';
   const markerOf = (key, over = {}) => {
     const g = groupOf(st_(), key); if (!g) return null; const n = g.unitIds.filter(alive).length; if (!n) return null;
-    const fb = failed.get(key) || {}, x = over.x ?? fb.x ?? g.x, y = over.y ?? fb.y ?? g.y; if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    const facing = over.facing ?? fb.facing ?? g.facing ?? 0, S = over.spacing ?? g.spacing ?? SPACING, f = g.formation;
+    const fb = failed.get(key) || {}; let x = over.x ?? fb.x ?? g.x, y = over.y ?? fb.y ?? g.y, face0 = g.facing;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {   // no order yet (just bought, just out of a truck): the marker sits where they stand
+      const mem = g.unitIds.map(id => st_().units.find(u => u.id === id)).filter(u => u && u.alive); if (!mem.length || mem.some(u => u.ride || u.mounted)) return null;
+      x = mem.reduce((a, u) => a + u.x, 0) / mem.length; y = mem.reduce((a, u) => a + u.y, 0) / mem.length; face0 = face0 ?? mem[0].facing; }
+    const facing = over.facing ?? fb.facing ?? face0 ?? 0, S = over.spacing ?? g.spacing ?? SPACING, f = g.formation;
     if (isVehicle(g)) { const hv = g.kind === 'truck' && st_().units.find(u => u.id === g.unitIds[0])?.heli, t = (hv ? null : driveDestination(terrain, x, y)) || [x, y], vlen = g.kind === 'gun' ? GUN.len : hv ? HELI.len : g.kind === 'truck' ? TRUCK.len : TANK.len, L = vlen / 2 + Math.max(4, 34 / R.cam.zoom);   // a vehicle: where it will stop, and an arrow
       return { key, x, y, facing, spacing: S, formation: f, n, k: 1, tank: true, vlen, vwid: g.kind === 'gun' ? GUN.wid : hv ? HELI.rotor * 2 : g.kind === 'truck' ? TRUCK.wid : TANK.wid, bad: !over.x && failed.has(key), slots: [[x, y]], targets: [t], buildings: [], band: [], ends: [], arrow: [x + Math.cos(facing) * L, y + Math.sin(facing) * L] }; }
     const pl = planFormation(terrain, f, n, x, y, facing, S);
@@ -644,9 +649,7 @@ async function start() {
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
   $('pauseBtn').onclick = togglePause;
-  $('gridBtn').onclick = () => setGrid(!grid); $('tGrid').onclick = () => setGrid(!grid);
-  $('contoursBtn').onclick = () => setContours(!contours); $('tContours').onclick = () => setContours(!contours);
-  $('soundBtn').onclick = toggleMute; $('tSound').onclick = toggleMute;
+  $('soundBtn').onclick = toggleMute;
   $('tAll').onclick = selectAll;
   $('tNone').onclick = () => { endFocus(); selGroups.clear(); syncSel(); updatePanel(); };
   const FORMS = Object.keys(FORMATIONS);
@@ -722,10 +725,7 @@ async function start() {
   document.querySelectorAll('#artyCtl button[data-rounds]').forEach(b => b.onclick = () => { artyRounds = +b.dataset.rounds; updatePanel(); if (focusPlace === 'fire') startFocus('fire'); });
   document.querySelectorAll('#teamCtl button').forEach(b => b.onclick = () => { const k = selKeys()[0]; if (!k) return; const sid = String(parseInt(k, 10)); selectKey(sid + b.dataset.team); syncSel(); updatePanel(); });
   document.querySelectorAll('#formCtl button').forEach(b => b.onclick = () => setFormation(b.dataset.form));
-  $('tUp').onclick = () => floor(+1); $('tDown').onclick = () => floor(-1);
   $('tStop').onclick = stop;
-  $('tPause').onclick = togglePause;
-  $('floorUp').onclick = () => floor(+1); $('floorDown').onclick = () => floor(-1);
   $('stopBtn').onclick = stop;
   document.querySelectorAll('#speed button').forEach(b => b.onclick = () => {
     server.speed = +b.dataset.speed; document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', x === b));
@@ -911,7 +911,6 @@ async function start() {
       return `<div class="u" title="${W.name}"><span>${u.fireteam ? `<i class="ft">${u.fireteam}</i> ` : ''}${u.name} <small style="color:#666">${u.role || ''}</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
         + `<div class="ud">${short} ${u.ammo} · ${u.frags} frag · ${u.smoke} smoke · ${doing2}${where ? ' · ' + where : ''}${stress}</div>`;
     }).join('') : 'No squad selected. Click a soldier to select his section; click him again for just his fire team.';
-    $('floorCtl').hidden = !sel.some(u => u.building != null && u.alive);
     $('stopBtn').hidden = !sel.length;
   }
 
@@ -945,7 +944,7 @@ async function start() {
     if ((panelT -= dt) <= 0) { updatePanel(); M.update(); plans.update(); updateInvasion(st); panelT = 0.2; }
     const m = Math.floor(st.time / 60), s = Math.floor(st.time % 60);
     $('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
-    $('pauseBtn').textContent = st.paused ? 'Resume (Space)' : 'Pause (Space)';
+    $('pauseBtn').textContent = (st.paused ? 'Resume' : 'Pause') + KEYS(' (Space)');
     document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', +x.dataset.speed === server.speed));
     $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory' : 'Defeat') + (st.winReason ? `: ${st.winReason}` : st.winner === TEAM ? ': area cleared' : '') : st.paused ? (M.view().rally && !mine().length ? TEAM === 'red' ? 'PAUSED · Choose a deployment pin' : firstObjectiveSetup(st,TEAM,0) ? 'PAUSED · Deploy at Objective 1 or the army base' : 'PAUSED · Buy at the army base, then resume' : 'PAUSED: give orders, then press Space') : `Enemies spotted: ${liveVisible.size}`;
     if (st.log.length !== lastLog) { lastLog = st.log.length; $('log').innerHTML = st.log.slice(-5).map(l => `${Math.floor(l.t / 60)}:${String(Math.floor(l.t % 60)).padStart(2, '0')} ${l.msg}`).join('<br>'); }
@@ -956,7 +955,7 @@ async function start() {
 }
 // The instructions (desktop: top right; touch: under the attribution) fold down to one small button, remembered.
 function foldable(id, title) {
-  const el = $(id); if (!el) return;
+  const el = $(id); if (!el) return; $('helpSlot').append(el);
   const body = document.createElement('div'); body.className = 'fold-body'; while (el.firstChild) body.appendChild(el.firstChild);
   const btn = document.createElement('button'); btn.className = 'fold-btn'; el.append(btn, body);
   const key = 'lf-fold-' + id, set = f => { el.classList.toggle('folded', f); btn.textContent = f ? title + ' ▸' : 'Hide ' + title.toLowerCase() + ' ▾'; try { localStorage.setItem(key, f ? '1' : '0'); } catch {} };
