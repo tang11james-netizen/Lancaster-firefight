@@ -50,7 +50,13 @@ before sharing the code.
 
 ## How to play
 
-The game starts **paused**. Give orders, then press Space.
+The six-minute preparation countdown starts automatically when the match opens. Attackers
+can deploy and plan immediately. Their orders take effect when preparation ends. Space toggles pause.
+
+Computer attackers vary their formation, spread out near the objective and can pass through houses
+with accessible doors. Troops prefer another route around recent friendly losses when one is available.
+The solo lobby lets you switch off computer HE artillery. When enabled, the computer buys a gun
+and can fire up to four shells per objective while its troops are clear of the target.
 
 ### Invasion (Dec 15)
 
@@ -207,11 +213,11 @@ Tap any unclaimed objective in the list to plan ahead, even while paused.
   or a remaining crate at another friendly objective. Pick the destination objective first, choose a pickup and
   truck, then press **Send truck**. The driver unloads and waits at the destination.
 
-For a pickup anywhere on the map, select one idle defender logistics truck. Under **Soldier transport**,
-choose a squad or team and press **Pick up soldiers**. The group waits while the truck drives to it.
-Press **Drop off soldiers** and tap a destination, either on the way to the pickup or once everyone
-has boarded. Without a destination, the truck waits with its passengers aboard. It unloads everyone
-at the chosen stop and keeps its crates. Each crate leaves six fewer seats out of 18.
+Select a general logistics truck or Chinook on either side. **Go to** sends it to a base or
+objective to wait with its cargo and passengers. **Pick up troops** lists idle groups at the army
+base first. Choose a group and press **Collect**. Use **Drop off soldiers** to choose a destination
+or unload after parking. A carried 60 mm or 81 mm mortar takes one crate space in addition to
+its crew. Each crate uses six rear seats on a truck. Chinooks have separate cargo and passenger limits.
 
 Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 
@@ -381,8 +387,6 @@ number inside a building).
   - **Resupply**: choose each of the three crates in the three boxes beside it (any mix, or "— empty —"), then press
     Resupply. The truck drives to base, loads them into its free crate spaces (in that order) and returns to the
     starting point with them on board. Existing cargo stays on board.
-  - **Deliver to map (L)** takes one crate to the point you choose. If needed, the truck visits
-    base first and can exchange one crate there when full. Moving or stopping cancels the trip.
 - **Combat engineers: barbed wire and anti-tank mines** (Dec 14). Engineer crates can go anywhere a truck can drive.
   Select a combat engineer squad (or one of its teams) **within 30 m of a wire or mine crate** and **Place barbed wire**
   / **Place mines** appear in the panel. Press (touch) where the line starts and draw it on the map (up to 500 m; red
@@ -477,6 +481,9 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
 ## Combat model (Firefight-inspired)
 
 - Weapons: SMG (leader), LMG (gunner), rifles, each with its own rate of fire, range, damage, suppression and ammo.
+- **Spotting** takes time. Hearing a shot gives troops an estimated area to suppress. A partial
+  tracer shows incoming fire before the shooter is identified. Overhead impacts can shake soldiers
+  even when a roof protects them. Closely spaced HE and smoke impacts leave lingering haze.
 - **Return fire** works on both sides. Nearby squadmates share an approximate last contact for six seconds.
   Troops can interrupt a move, turn, fire back and resume their route. If the enemy disappears they may
   suppress the last reported area. This automatic response cannot wound an unseen soldier and stops

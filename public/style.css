@@ -138,7 +138,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #selection { max-height: 40vh; overflow-y: auto; }
 #panel { max-height: calc(100vh - 100px); overflow-y: auto; }
 @media (pointer: coarse) {
-  #fieldCtl button, #resupplyMenu button { min-height: 34px; }
+  #fieldCtl button { min-height: 34px; }
   #topbar { gap: 6px; font-size: 12px; }
 }
 
@@ -269,3 +269,9 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #airCrate { min-width:0; flex:1; font:inherit; }
 #airPickup { white-space:nowrap; }
 @media (pointer:coarse) { #airPickup, #airCrate { min-height:42px; } }
+#lobby .cpuOption { display:flex; align-items:center; gap:8px; margin:0 0 9px; line-height:1.35; }
+#computerHE { width:18px; height:18px; accent-color:#234f59; flex:none; }
+#passengerCtl #goTo { width:44%; max-width:165px; margin-right:4px; background:white; }
+#pickupOptions:not([hidden]) { display:flex; align-items:center; gap:5px; }
+#pickupOptions select { min-width:0; flex:1; }
+#passengerCtl button[aria-expanded=true] { background:#163943; }

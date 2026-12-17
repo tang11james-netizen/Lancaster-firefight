@@ -232,7 +232,7 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   // would be a shorter path between two wings of the same building.
   let cost = opts.indoor!=null ? (i => type[i]===T.BUILDING && building[i]===opts.indoor ? 1 : Infinity)
     : veh ? (i => { const v = vehSpeedAt(terrain,i); return v ? VEH_SPEED.car / v : Infinity; })
-    : (i => type[i] === T.BUILDING ? (seeking || allow.has(building[i]) ? 1.3 : Infinity) : COST[type[i]]);
+    : (i => type[i] === T.BUILDING ? (seeking || allow.has(building[i]) ? 1.3 : opts.urban && hasDoor?.[building[i]] ? 1.12 : Infinity) : COST[type[i]]);
   // Own wire is a wall and sandbags are slow going for soldiers on foot. A man standing in his own wire can still step
   // out of it (the start cell is never tested).
   const team = opts.team !== undefined ? opts.team : terrain.walker, bit = !veh && opts.indoor == null && TEAM_BIT[team] && terrain.wireCells ? TEAM_BIT[team] : 0;
@@ -241,6 +241,10 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
     cost = i => { const c = base(i); if (c === Infinity) return c;
       if (bit && (terrain.wireCells.get(i) & bit)) return Infinity;
       return bags && bags.has(i) ? c * BAG_COST : c; }; }
+  if (opts.avoid?.size && !veh) {
+    const base=cost;
+    cost=i=>base(i)+(opts.avoid.get(i)||0);
+  }
   const deckOK = d => opts.indoor==null && (!veh || (terrain.deckVeh && terrain.deckVeh[d] && !trapCell(terrain,deckCells[d],1)));
   // Sent onto a lineside fence (a tap right on it): go to the nearest spot beside it, on the near side.
   if (!veh && type[tcy * w + tcx] === T.RAILFENCE && !(deckId && deckId[tcy * w + tcx] >= 0)) { let best = null, bd = Infinity;

@@ -92,7 +92,7 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
 // Dec 16 (Yusuf): defending alone, the attacking AI buys after preparation at its base and on roads over the north
 // edge, then goes for Objective 1 (here undefended, so it takes it).
 {
-  const s = createGame(map,t,{muster:true, ai:true, seed:7}); s.paused = false;
+  const s = createGame(map,t,{muster:true, ai:true, seed:7}); assert(!s.paused);
   const { aiEntries } = await import('../public/src/sim/redai.js');
   const entries = aiEntries(s,ctx), o = s.invasion.objectives[0];
   assert(entries.length >= 3 && entries.every(e => e.y > map.bounds.minY + 20), 'roads in over the north edge');
@@ -102,6 +102,7 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   assert(red.length > 30 && red.some(u=>u.kind==='tank'), 'first wave bought: '+red.length);
   assert(s.log.some(l=>/arrived at Morecambe HQ/.test(l.msg)) && s.log.some(l=>/arrived at the north edge/.test(l.msg)));
   for (let i=0;i<20*900 && !s.inv.cur;i++) step(s,ctx);
+  assert(s.shellSpend.red > 0, 'computer fired HE at the first objective');
   assert(s.inv.cur === 1, 'the AI took the undefended Objective 1 ('+o.name+')');
   console.log('attacking AI: %d men from %d road entries and the base, Objective 1 taken %d s after preparation', red.length, entries.length, Math.round(s.time - s.invasion.prep));
 }
@@ -111,7 +112,7 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   assert.equal(s.plans[0].areas.length,3);
   assert.equal(s.plans[1].areas.length,1);
   assert(s.musters.blue.money<80 && s.musters.red.money===100,'computer pays for its own troops');
-  s.paused=false;
+  assert(!s.paused, 'preparation starts immediately');
   for (let i=0;i<20*22;i++) step(s,ctx);
   assert(s.units.some(u=>u.area && u.building!=null),'computer takes up indoor positions');
   s.inv.cur=1;

@@ -441,7 +441,16 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.fillStyle = `rgba(200,200,195,${0.6 * (1 - t)})`; ctx.beginPath(); ctx.arc(e.ax + Math.cos(d) * (2 + t * 5) * k, e.ay + Math.sin(d) * (2 + t * 5) * k, (2 + t * 4) * k, 0, 7); ctx.fill(); continue; }
       if (e.kind === 'launch') { ctx.setLineDash([1, 1.5]); ctx.strokeStyle = 'rgba(255,240,200,.7)'; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); ctx.setLineDash([]); continue; }
       ctx.strokeStyle = e.team === 'blue' ? 'rgba(255,240,120,.9)' : 'rgba(255,120,80,.9)'; ctx.lineWidth = 0.4;
-      ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke();
+      let ax=e.ax, ay=e.ay;
+      if (e.kind==='shot' && e.team!==team && !visible.has(e.source)) {
+        // Only the incoming end of an unidentified tracer is visible.
+        const d=Math.hypot(ax-e.bx,ay-e.by), len=Math.min(17,d*.38);
+        const a=Math.atan2(ay-e.by,ax-e.bx)+Math.sin(e.id*2.4)*.17;
+        ax=e.bx+len*Math.cos(a); ay=e.by+len*Math.sin(a);
+        ctx.strokeStyle=e.team==='blue'?'rgba(255,240,120,.68)':'rgba(255,140,88,.7)';
+        ctx.lineWidth=Math.max(.42,1.4/cam.zoom);
+      }
+      ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(e.bx,e.by); ctx.stroke();
     }
     // Orders for selected units.
     ctx.setLineDash([2, 2]); ctx.strokeStyle = 'rgba(42,92,184,.8)'; ctx.lineWidth = 0.5;

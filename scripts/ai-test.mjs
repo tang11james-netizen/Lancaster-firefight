@@ -3,7 +3,7 @@ import { makeFixture, FIXTURE_BBOX } from '../test/fixture.mjs';
 import { osmToGameMap } from '../public/src/sim/osm.js';
 import { buildTerrain, T } from '../public/src/sim/terrain.js';
 import { updatePressure, contact } from '../public/src/sim/reactions.js';
-import { createGame, step, applyCommand, WEAPONS, notices } from '../public/src/sim/game.js';
+import { createGame, step, applyCommand, WEAPONS, visibleEnemies, notices } from '../public/src/sim/game.js';
 
 const map=osmToGameMap(makeFixture(),FIXTURE_BBOX);
 for (const key of ['buildings','hedges','woods','trees','water','rivers','fences','railFences']) map[key]=[];
@@ -104,3 +104,20 @@ for(const team of ['blue','red']) {
   for(const team of ['blue','red']) assert(hits[team] && misses[team]);
 }
 console.log('Return fire, imperfect accuracy, contact memory, vehicle reactions and pressure OK');
+{
+  const [s,observer,shooter]=encounter();
+  observer.facing=shooter.facing=Math.PI;
+  for (let i=0;i<60 && !(shooter.lastShot>0);i++) step(s,ctx);
+  assert(shooter.lastShot>0 && observer.contact);
+  assert(!visibleEnemies(s,terrain,'blue').has(shooter.id),'hearing incoming fire does not identify the shooter');
+  run(s,4);
+  assert(observer.lastShot>0,'response after contact');
+}
+{
+  const [s,walker,enemy]=encounter();
+  enemy.x=385; enemy.ammo=0;
+  send(s,'blue','move',{unitIds:[walker.id],x:62,y:0});
+  s.units.push({...walker,id:999,alive:false,x:0,y:0});
+  run(s,2);
+  assert(walker.divertedUntil>s.time && walker.path.some(([,y])=>Math.abs(y)>6),'the next soldier detours around a recent loss');
+}

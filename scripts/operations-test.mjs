@@ -458,3 +458,40 @@ for (const item of ['truck','tank']) {
 console.log('50-defender limit, reinforcements and point traps with physical crate delivery OK');
 console.log('Floor posts, individual kits, reserves, medic rescues and vehicle barriers OK');
 console.log('120-minute clock, capture, posts, reserves, blueprint erasure, passenger trips, transfers and crew replacement OK');
+
+for (const item of ['truck','chinook']) {
+  const s=start(), v=buy(s,item)[0], crew=buy(s,item==='truck'?'m224':'m252');
+  const gun=crew.find(u=>u.carried), group=String(gun.squad);
+  const pickup={truck:v.id,group}, groups=[String(v.squad)];
+  v.loads=Array.from({length:v.heli?8:1},()=>G.makeLoad('wire'));
+  send(s,'pickupSoldiers',pickup);
+  assert(!v.trip,'reserve the mortar cargo space in addition to all seats');
+  v.loads.pop();
+  send(s,'pickupSoldiers',pickup);
+  assert(v.trip,'pickup accepted for '+item);
+  assert.equal(G.mortarSlots(s,v),1);
+  run(s,120);
+  assert.equal(G.ridersOf(s,v).length,9,JSON.stringify(s.log.slice(-4)));
+  assert.equal(G.freeCrates(s,v),0);
+  assert(!v.trip && gun.mounted && gun.deploy==='carried');
+  send(s,'goTo',{truck:v.id,destination:'zone-1',team:'red'});
+  assert(!v.order);
+  send(s,'goTo',{truck:v.id,destination:'zone-1'});
+  assert(v.order);
+  run(s,140);
+  assert(!v.trip && !v.run && !v.order && !v.alt && v.x>80, 'idle after travelling');
+  assert.equal(G.ridersOf(s,v).length,9);
+  assert.equal(v.loads.length,v.heli?7:0);
+  assert(Math.hypot(v.x-gun.x,v.y-gun.y)<1);
+  send(s,'unload',{groups});
+  run(s,35);
+  assert.equal(G.mortarSlots(s,v),0);
+  assert(!gun.mounted && gun.deploy==='ready','mortar emplaced after unloading');
+  send(s,'goTo',{truck:v.id,destination:'base'});
+  run(s,140);
+  assert(!v.order && v.x<-75);
+  send(s,'board',{groups:[group],truck:v.id});
+  run(s,290);
+  assert.equal(G.ridersOf(s,v).length,9,'manual mortar boarding');
+}
+console.log('Parking, troop collection, carried mortars and separate cargo limits OK');
