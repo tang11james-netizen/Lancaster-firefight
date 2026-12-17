@@ -91,15 +91,25 @@ export function aiStep(s, ctx, dt) {
     buyWave(s, ctx, [...(!tank && m.money >= cost('tank') + 3 * cost('rifle') ? ['tank'] : []), ...AI.next]);
   }
   const zone = s.inv.cur, o = s.invasion.objectives[zone]; if (!o) return;
+  // Slow the vehicle when it gets ahead of the infantry. It can catch
+  // up again after a long road detour, and never has to wait indefinitely.
+  const goal=o.drop||o;
+  const distance=u=>Math.hypot(goal.x-u.x,goal.y-u.y);
+  const units=s.units.filter(u=>u.alive && u.team===A.team && !u.mounted);
+  const nearest=units.reduce((d,u)=>u.kind ? d : Math.min(d,distance(u)),Infinity);
+  for (const v of units) if (v.kind==='tank') {
+    const lead=nearest-distance(v);
+    v.convoyLimit=!Number.isFinite(nearest) || lead < -55 ? null : lead>45 ? 0.7 : 1.8;
+  }
   for (const q of A.squads.map(id => s.squads.find(g => g.id === id))) {
     const mem = alive(s, q), vehicle = q.kind === 'tank';
-    if (!mem.length || mem.some(u => u.ride)) continue;
+    if (!mem.length || mem.some(u => u.ride || u.shelter || u.reaction || u.hide || u.rescue)) continue;
     const c = [mem.reduce((a, u) => a + u.x, 0) / mem.length, mem.reduce((a, u) => a + u.y, 0) / mem.length];
     const moving = mem.some(u => (u.path && u.path.length) || (u.order && u.order.kind === 'move'));
     const goal = q.ai;
     const near = Math.hypot(c[0] - o.x, c[1] - o.y) < AI.approach;
     // a new objective, no goal yet, or stopped short of the one it had: (re)order it into the objective
-    if (!goal || goal.zone !== zone || (!moving && Math.hypot(c[0] - goal.x, c[1] - goal.y) > 25 && s.time - goal.t > 6)) {
+    if (!goal || goal.zone !== zone || (!moving && !mem.some(u=>inZone(o,u.x,u.y)) && s.time - goal.t > 6)) {
       const [x, y] = spotIn(s, ctx, o, vehicle);
       const spot = vehicle ? nearestVehicleSpot(ctx.terrain, x, y, 80) || [x, y] : [x, y];
       q.ai = { zone, x: spot[0], y: spot[1], t: s.time, tries: (goal && goal.zone === zone ? goal.tries || 0 : 0) + 1 };

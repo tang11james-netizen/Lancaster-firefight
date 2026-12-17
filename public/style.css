@@ -265,3 +265,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #refillSlots { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0; }
 #refillSlots select { flex:1 1 30%; min-width:0; }
 #refillSlots select[hidden] { display:none; }
+#airPickupCtl:not([hidden]) { display:flex; gap:5px; margin:5px 0; }
+#airCrate { min-width:0; flex:1; font:inherit; }
+#airPickup { white-space:nowrap; }
+@media (pointer:coarse) { #airPickup, #airCrate { min-height:42px; } }

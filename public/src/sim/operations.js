@@ -124,13 +124,13 @@ export function planCommand(s, ctx, cmd) {
 }
 
 function sendToPost(t, u, p, indoor=null) {
-  const path = findPath(t,u.x,u.y,p.x,p.y,[u.building,p.building],{ startLayer:u.layer, goalLayer:0, indoor });
+  const path = findPath(t,u.x,u.y,p.x,p.y,[u.building,p.building],{ startLayer:u.layer, goalLayer:0, indoor, team:u.team });
   if (!path) return false;
   u.order = { kind:'move', x:p.x, y:p.y, face:p.face, building:p.building, floor:p.floor, mode:'normal', post:p.id };
   u.path = path; u.stairsLeft = 0;
   return true;
 }
-const fit = u => u && u.alive && !u.kind && !u.mounted && !u.broken && !u.board && !u.shelter &&
+const fit = u => u && u.alive && !u.kind && !u.mounted && !u.broken && !u.board && !u.shelter && !u.reaction &&
   !u.work && !u.breach && !u.runner && !u.vehicle && !u.pickup && !u.medic && !u.patientOf;
 export function runRescues(s,t,dt) {
   for (const m of s.units) if (m.rescue) rescueStep(s,t,m,dt,sendToPost);
@@ -322,6 +322,7 @@ export function cancelTrip(s, truck, reason) {
 }
 
 export const inUse = (s,k) => k.reserved ||
+  s.units.some(u=>u.alive && u.run?.retrieve===k.id) ||
   s.units.some(u => u.alive && (u.runner?.crate === k.id || u.fetch?.crate === k.id)) ||
   s.squads.some(q =>
   q.job?.crate === k.id || q.teams?.some(t => t.job?.crate === k.id));

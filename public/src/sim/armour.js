@@ -6,6 +6,7 @@
 //    window he moves (same floor) to a spot of the building it can't see, and goes back once it has gone.
 //  - Anti-tank gunners hunt: when any of his side sees an enemy tank in his weapon's range, he moves to a window
 //    that faces it, fires, then steps back from the window while he reloads.
+import { holdsFixedPost } from './field.js';
 import { findPath, T } from './terrain.js';
 const buildingAt = (t, x, y) => { const i = t.at(x, y); return i >= 0 && t.type[i] === T.BUILDING ? t.building[i] : null; };
 
@@ -48,7 +49,7 @@ const seenFrom = (s, ctx, canSee, tank, u, x, y) => Math.hypot(tank.x - x, tank.
 export function armourStep(s, ctx, canSee, AT) {
   const t = ctx.terrain;
   for (const u of s.units) {
-    if (!indoorMan(u) || (u.order && !u.order.hide && !u.order.hunt)) continue;
+    if (!indoorMan(u) || u.reaction || holdsFixedPost(s,u) || (u.order && !u.order.hide && !u.order.hunt)) continue;
     const tanks = enemyTanks(s, u); if (!tanks.length && !u.hide) continue;
     const armed = u.at && u.at.n > 0 && AT[u.at.kind];
     if (armed) { huntStep(s, ctx, canSee, u, tanks, armed); continue; }
@@ -68,7 +69,7 @@ export function armourStep(s, ctx, canSee, AT) {
 function huntStep(s, ctx, canSee, u, tanks, A) {
   const t = ctx.terrain;
   const known = tanks.filter(k => { const d = Math.hypot(k.x - u.x, k.y - u.y); return d >= A.min && d <= A.max &&
-    s.units.some(f => f.alive && f.team === u.team && !f.mounted && Math.hypot(f.x - k.x, f.y - k.y) < 900 && (f === u || canSee(t, f, k, s))); });
+    s.units.some(f => f.alive && f.team === u.team && !f.mounted && Math.hypot(f.x - k.x, f.y - k.y) < 900 && canSee(t, f, k, s)); });
   if (!known.length) { if (u.hide && !u.order && s.time - u.hide.t >= CLEAR) { const h = u.hide; u.hide = null; moveInside(s, t, u, h.x, h.y, 'back'); } return; }
   known.sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y));
   const k = known[0], reloading = (u.atCd || 0) > 1.5;

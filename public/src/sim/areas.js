@@ -109,7 +109,7 @@ export function areaSpots(ctx, o, a, n) {
 }
 
 const free = u => u.alive && !u.kind && !u.mounted && !u.broken && !u.board && !u.ride && !u.shelter && !u.work &&
-  !u.breach && !u.runner && !u.pickup && !u.patientOf && !u.rescue && !u.hide;
+  !u.breach && !u.runner && !u.pickup && !u.patientOf && !u.rescue && !u.hide && !u.reaction;
 // Every second on the host: each squad with an area gets its spots, and an idle man who is not on his goes to it.
 export function runAreas(s, ctx, index, o, z, walk) {
   if (!z.areas || !z.areas.length) return;
@@ -124,7 +124,7 @@ export function runAreas(s, ctx, index, o, z, walk) {
       u.area = { zone: index, id: a.id };
       if (!free(u) || (u.order && !u.order.area)) return;
       const here = u.building === p.building && (u.floor || 0) === p.floor && distance(u, p) < 1.2;
-      if (here) { if (!u.order && Number.isFinite(p.face) && !u.targetId) u.facing = p.face; return; }
+      if (here) { if (!u.order && Number.isFinite(p.face) && !u.targetId && !(u.contact?.until>s.time)) u.facing = p.face; return; }
       if (u.order && u.order.area && Math.hypot(u.order.x - p.x, u.order.y - p.y) < 0.5) return;   // on his way
       if (walk(ctx.terrain, u, p)) { u.order.area = true; delete u.order.post; }
     });

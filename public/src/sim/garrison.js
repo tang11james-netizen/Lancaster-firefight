@@ -14,7 +14,7 @@ const dist = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 const sameRoom = (u,p) => u.building===p.building && u.floor===p.floor;
 const byId = (s,id) => s.units.find(u=>u.id===id);
 const available = u => u?.alive && !u.kind && !u.vehicle && !u.mounted && !u.broken &&
-  !u.board && !u.shelter && !u.work && !u.breach && !u.runner && !u.pickup && !u.patientOf && !u.hide;
+  !u.board && !u.shelter && !u.reaction && !u.work && !u.breach && !u.runner && !u.pickup && !u.patientOf && !u.hide;
 
 function equip(u,kit) {
   if (!mayEquip(u) || !Object.keys(kits).includes(kit) || kitOf(u)===kit) return;
@@ -26,7 +26,7 @@ function equip(u,kit) {
   u.ammo=Math.floor(fraction*u.maxAmmo);
   u.at=kit==='antiTank' ? (u.stowedAt || {kind:'cg',n:AT.cg.rounds}) : null;
   if (u.at) { u.stowedAt=null; u.atCd ??= 0; }
-  u.role=kits[kit]; u.targetId=null; u.grenades=0;
+  u.role=kits[kit]; u.targetId=null;
 }
 
 export function changeKit(s,z,o,cmd) {
