@@ -13,7 +13,7 @@ import { inZone as inObjective } from './zones.js';
 import { dropArea } from './areas.js';
 import { createMission, moveRoutePoint, missionDest, cancelMission, missionStep } from './missions.js';
 import { contact, notifySquad, updatePressure, replying, react } from './reactions.js';
-import { concealment, markShot, shotReveal, INTEL } from './intel.js';
+import { concealment, markShot, shotReveal, INTEL, report } from './intel.js';
 import { startDefender, defenderStep } from './defender.js';
 import { setupAI, aiStep, aiEntries } from './redai.js';
 import { armourStep, fleeIndoors, depthTowards, WINDOW } from './armour.js';
@@ -207,7 +207,9 @@ export function notices(state, u, e, d) {
   // a vehicle is a big target: seen 2.4 times as far; through a Javelin's sight (the CLU) 8 times (Dec 17)
   const big = isVehicle(e) && !u.kind ? (u.at?.kind === 'javelin' ? 8 : 2.4) : 1;
   const hid = isVehicle(e) ? 0 : (e.conc || 0) * (e.path.length ? 0.3 : 0.7);   // a still man in a hedge or at a window is hard to pick out
-  return inFront(u, e.x, e.y) && d < viewRange(u) * big * (1 - hid) + RANGE_PER_FLOOR * (u.building != null ? u.floor : 0);
+  if (!inFront(u, e.x, e.y)) return false;
+  const haze = d > CLOSE ? smokeShare(state, u.x, u.y, e.x, e.y) : 0;   // thin smoke: he has to be closer to be picked out
+  return d < (viewRange(u) * big * (1 - hid) + RANGE_PER_FLOOR * (u.building != null ? u.floor : 0)) * (1 - 0.8 * haze);
 }
 const inZone = (f, x, y) => f && Math.hypot(x - f.x, y - f.y) <= f.r;
 // The rifle squad: Alpha = squad leader + team leader, automatic rifleman, rifleman, marksman; Bravo = team leader,
@@ -1578,6 +1580,9 @@ export function step(state, ctx, dt = TICK) {
         if (canSee(terrain, u, e, state)) { best = e; bd = score; } else if (d < hd) { hd = d; heard = e; }
       }
       u.targetId = best ? best.id : null;
+      // Dec 17 (Yusuf): what a man sees, his side remembers: once the enemy ducks out of sight they keep firing at
+      // where he was, to keep him down and stop him moving.
+      if (best && !isVehicle(best) && state.tick % 20 === u.id % 20) report(state, u.team, Math.round(best.x * 10) / 10, Math.round(best.y * 10) / 10, 9);
       // heard but not seen: turn towards it after a moment (if standing still and not told to watch somewhere)
       if (!best && heard && !u.path.length && !(f && f.mode === 'watch' && inZone(f, heard.x, heard.y)) && !inFront(u, heard.x, heard.y)) {
         if (u.alertFor !== heard.id) { u.alertFor = heard.id; u.alertT = REACT + 1; }
@@ -1666,6 +1671,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   if (suppressedZone(state, u)) p *= 0.55;                         // under suppressive fire
   p *= 1 - Math.min(0.6, u.sup / 120);                             // suppressed shooters are poor shots
   if (u.shaken > state.time && !u.kind) p *= SHAKE.aim;             // shells landing round him: shaky aim
+  if (state.smoke && state.smoke.length) p *= 1 - 0.7 * smokeShare(state, u.x, u.y, tgt.x, tgt.y);   // aiming at a flash in the smoke
   if (tgt.building != null) p *= 0.5;                              // target behind walls
   else p *= 1 - coverAt(terrain, tgt.x, tgt.y);                    // hedges / trees
   if (behindBags(state, tgt, u)) p *= 0.48;
@@ -1677,7 +1683,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   const hit = rng(state) < Math.min(0.72,p);
   const bx = tgt.x + (hit ? 0 : (rng(state) - 0.5) * 6), by = tgt.y + (hit ? 0 : (rng(state) - 0.5) * 6);
   state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit, team: u.team, src: u.id, snd: W.snd, ttl: 0.15 });
-  u.lastImpact={x:bx,y:by};
+  u.lastImpact={x:bx,y:by}; tgt.shotAt = state.time;
   notifySquad(state,alive,tgt,u);
   // Suppression: the target feels every round, even misses; others near the impact feel it too.
   const shelter = tgt.building != null ? 0.45 : 1 - coverAt(terrain, tgt.x, tgt.y) * 0.4;
@@ -1895,7 +1901,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
   if (memory) u.areaUntil=state.time+1.6;
   for (const o of alive) {
     if (!o.alive || o.team === u.team || smallArmsProof(o)) continue; const dd = Math.hypot(o.x - bx, o.y - by); if (dd > 7) continue;
-    o.sup = Math.min(100, o.sup + W.sup * 0.9 * (o.building != null ? 0.5 : 1 - coverAt(ctx.terrain, o.x, o.y) * 0.4));
+    o.sup = Math.min(100, o.sup + W.sup * 0.9 * (o.building != null ? 0.5 : 1 - coverAt(ctx.terrain, o.x, o.y) * 0.4)); o.shotAt = state.time;
     contact(state,o,u);
     if (memory) continue;
     if (dd < 1.2 && rng(state) < (o.building != null ? 0.05 : 0.15)) { o.hp -= W.dmg; o.morale -= 6;
@@ -1907,7 +1913,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
 // he can see into: he puts a burst into it now and then, slower than aimed fire and keeping 40% of his rounds back.
 // It never hits a hidden man, but keeps heads down there. Snipers and anti-tank gunners don't; a Watch focus (an
 // ambush) holds it back.
-export const AREA = { every: 2.4, keep: 0.4, look: 1.5, react: 2.5 };   // react: seconds before a new report is fired into
+export const AREA = { every: 1.4, keep: 0.3, look: 1.5, react: 1.5 };   // Dec 17: defenders were too quiet: faster, keep 30% back   // react: seconds before a new report is fired into
 function areaFire(state, ctx, u, W, alive) {
   if (u.path.length || u.weapon === 'sniper' || u.at || u.hide || u.medic || u.work || u.order?.reacting || u.focus?.mode === 'watch' || u.ammo <= W.rounds * AREA.keep) { u.areaPick = null; return false; }
   const list = state.intel && state.intel[u.team]; if (!list || !list.length) { u.areaPick = null; return false; }
@@ -1934,7 +1940,12 @@ function areaFire(state, ctx, u, W, alive) {
 // --- Smoke grenades (like the US M18): thrown by hand, up to about 35 m. It starts to pour out 1.5 s after it lands,
 // the cloud is fully grown after about 10 s, the grenade burns for about 60 s (the M18 burns 50-90 s), then the
 // cloud thins and is gone about 20 s later. It drifts slowly downwind. Thick smoke blocks sight both ways.
-export const SMOKE = { range: 35, maxArea: 20, fuse: 1.5, grow: 10, burn: 60, fade: 20, radius: 9, drift: 0.12, block: 4, shell: 1.5, shellBurn: 100 };   // Dec 17: shell smoke 1.5x wider and burns 100 s, so a few shells mist a whole area
+export const SMOKE = { range: 35, maxArea: 20, fuse: 1.5, grow: 10, burn: 60, fade: 20, radius: 9, drift: 0.12, block: 4 };
+// Artillery smoke (Dec 17, Yusuf): it bursts into a small cloud so thick nothing can be seen through it, then slowly
+// spreads and thins (the same smoke over a bigger area), so one old shell's cloud only dims the view; several shells
+// together stay a fog for minutes. r0 = start radius per unit of the weapon's smoke size, spread = how many times
+// wider it gets (about 63% of the way after `slow` s), d0 = start thickness (metres of smoke per metre).
+export const SHELL_SMOKE = { r0: 6, spread: 4.5, slow: 60, d0: 0.7, pop: 1.5, burn: 180, fade: 45 };
 // A short, thin dust plume shares the visibility calculation with ordinary smoke.
 // Some animations are queued in advance. Start the cloud when the flash actually appears.
 export const DUST = { grow:0.6, fade:7.4, peak:0.48 };
@@ -1949,6 +1960,7 @@ function blastEffect(state, effect) {
 export function smokeDensity(c,t) {
   const a=t-c.t0;
   if (a<0) return 0;
+  if (c.shell) { const S=SHELL_SMOKE; return Math.max(0,Math.min(1,a/S.pop,1-(a-S.burn)/S.fade)); }   // (a shell cloud's own thinning is in smokeCloud)
   if (c.dust) return DUST.peak*Math.max(0,Math.min(a/DUST.grow,1-(a-DUST.grow)/DUST.fade));
   if (a<SMOKE.grow) return a/SMOKE.grow;
   const burn=c.burn || SMOKE.burn;
@@ -1962,6 +1974,8 @@ export function smokeCloud(c, t) {   // centre and radius of the cloud now
     const drift=a*0.42, r=c.radius*(0.5+0.5*Math.min(1,a/DUST.grow)+a*0.04);
     return {id:c.id,dust:true,age:a,x:c.x+Math.cos(c.wind)*drift,y:c.y+Math.sin(c.wind)*drift,r,d:smokeDensity(c,t)};
   }
+  if (c.shell) { const S = SHELL_SMOKE, r0 = S.r0 * (c.size || 1), r = r0 * (1 + (S.spread - 1) * (1 - Math.exp(-a / S.slow))), fade = smokeDensity(c, t);
+    return { x: c.x + Math.cos(c.wind) * SMOKE.drift * a, y: c.y + Math.sin(c.wind) * SMOKE.drift * a, r, d: fade * S.d0 * (r0 / r) ** 2, shell: true, fade }; }
   const r = SMOKE.radius * (c.size || 1) * (0.3 + 0.7 * Math.min(1, a / SMOKE.grow)) + Math.max(0, a - (c.burn || SMOKE.burn)) * 0.1;
   return { x: c.x + Math.cos(c.wind) * SMOKE.drift * a, y: c.y + Math.sin(c.wind) * SMOKE.drift * a, r, d: smokeDensity(c, t) };
 }
@@ -2012,13 +2026,26 @@ export function canSee(terrain, a, b, state) {
   // Windows (Dec 17): from outside a building you see only the men near the wall that faces you, and they only see out that way.
   if (outside && b.building != null && a.building !== b.building && !isVehicle(b) && depthTowards(terrain, b.x, b.y, b.building, a.x, a.y) > WINDOW) return false;
   if (outside && a.building != null && a.building !== b.building && !isVehicle(a) && depthTowards(terrain, a.x, a.y, a.building, b.x, b.y) > WINDOW) return false;
-  if (state && smokeBlocks(state, a.x, a.y, b.x, b.y)) return false;   // thick smoke in the way
+  if (state && state.smoke && state.smoke.length) {   // thick smoke in the way
+    const m = smokeOn(state.smoke, state.time, a.x, a.y, b.x, b.y);
+    if (m >= SMOKE.block) {
+      // Dec 17 (Yusuf): you still see a muzzle flash in the smoke, if you are looking from clear air (the half of the
+      // line nearer you is thin) and the smoke isn't a solid wall. From inside the smoke you see nothing out.
+      const flash = !isVehicle(b) && state.time - (b.lastShot ?? -1e9) < FLASH_SEEN && m < SMOKE.block * 4 &&
+        smokeOn(state.smoke, state.time, a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2) < SMOKE.block * 0.5;
+      if (!flash) return false;
+    }
+  }
   const ignore = [];
   if (a.building != null) ignore.push(a.building);
   if (b.building != null) ignore.push(b.building);
   return lineOfSight(terrain, a.x, a.y, eyeHeight(a), b.x, b.y, eyeHeight(b), ignore).clear;
 }
 
+export const FLASH_SEEN = 1.5;   // seconds a muzzle flash in smoke can be picked out
+// How much smoke lies between two points, as a share of a full screen (0 clear .. 1 blocked). Thin smoke shortens
+// how far a man can pick someone out and spoils aim (Dec 17).
+export const smokeShare = (state, ax, ay, bx, by) => !(state.smoke && state.smoke.length) ? 0 : Math.min(1, smokeOn(state.smoke, state.time, ax, ay, bx, by) / SMOKE.block);
 // Which enemy units does `team` currently see? (fog of war; computed client-side for display)
 export function visibleEnemies(state, terrain, team) {
   const mine = state.units.filter(u => u.alive && !u.mounted && u.team === team);
@@ -2629,7 +2656,7 @@ export function shellImpact(state, ctx, sh) {
   takeCover(state, ctx, sh, stopWork);
   if (sh.ammo === 'smoke') {   // a smoke shell (base-ejection, like the M84): a small pop, then a big cloud
     state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', scale: 1, ax: x, ay: y, bx: x, by: y, team: sh.team, snd: 'blast', ttl: 0.7, show: 0.7 });
-    if (!state.smoke) state.smoke = []; state.smoke.push({ id: sh.id, x, y, t0: state.time - SMOKE.fuse * 0, wind: state.wind || 0, team: sh.team, size: A.smoke * SMOKE.shell, burn: SMOKE.shellBurn });
+    if (!state.smoke) state.smoke = []; state.smoke.push({ id: sh.id, x, y, t0: state.time, wind: state.wind || 0, team: sh.team, size: A.smoke, shell: true });
     return;
   }
   blastEffect(state,{ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', scale: (kind === 'water' ? 2 : 3) * Math.sqrt(A.crater), water: kind === 'water', ax: x, ay: y, bx: x, by: y, team: sh.team, snd: 'shell', ttl: 1.4, show: 1.4 });

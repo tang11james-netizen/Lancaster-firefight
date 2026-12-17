@@ -6,7 +6,7 @@ import { osmToGameMap } from '../public/src/sim/osm.js';
 import { buildTerrain, findPath, lineOfSight, T } from '../public/src/sim/terrain.js';
 import { contact } from '../public/src/sim/reactions.js';
 import { INTEL, concealment, freshIntel } from '../public/src/sim/intel.js';
-import { createGame, step, applyCommand, notices, shellImpact, smokeCloud, SMOKE, SHAKE, ART, rearSeats, freeCrates, ridersOf, seatsTaken, TRUCK } from '../public/src/sim/game.js';
+import { createGame, step, applyCommand, notices, shellImpact, smokeCloud, smokeOn, canSee, SMOKE, SHAKE, ART, rearSeats, freeCrates, ridersOf, seatsTaken, TRUCK } from '../public/src/sim/game.js';
 import { pickupGroups, goToPlaces } from '../public/src/sim/operations.js';
 
 const map = osmToGameMap(makeFixture(), FIXTURE_BBOX), terrain = buildTerrain(map), ctx = { map, terrain };
@@ -75,8 +75,23 @@ const openCell = () => { for (let i = 0; i < terrain.type.length; i++) if (terra
   assert(a.alive && a.hp === 100 && a.sup > 5 && a.shaken > s.time, 'near miss: unhurt, suppressed, shaky aim');
   assert(SHAKE.aim < 1);
   shellImpact(s, ctx, { id: 99, x, y: y + 300, wpn: 'l118', ammo: 'smoke', team: 'red', by: 'test' });
-  const c = s.smoke.find(k => k.id === 99), at = t => smokeCloud(c, t);
-  assert(at(s.time + 30).r > SMOKE.radius * ART.l118.smoke * 1.4 && at(s.time + 90).d === 1, 'shell smoke: wide, still thick after 90 s');
+  const c = s.smoke.find(k => k.id === 99), at = t => smokeCloud(c, t), thick = t => smokeOn([c], t, c.x - 200, c.y, c.x + 200, c.y);
+  const t0 = s.time;
+  assert(at(t0 + 3).r < at(t0 + 60).r && at(t0 + 60).r < at(t0 + 150).r, 'shell smoke spreads slowly');
+  assert(thick(t0 + 3) > SMOKE.block * 2.5, 'at first: tiny and so thick nothing shows through');
+  assert(thick(t0 + 30) >= SMOKE.block && thick(t0 + 30) < thick(t0 + 3), 'still a screen after 30 s, but thinner');
+  assert(thick(t0 + 170) < SMOKE.block && thick(t0 + 170) > SMOKE.block * 0.3, 'one old shell only dims the view');
+  const fog = [0, 1, 2, 3].map(k => ({ ...c, id: 200 + k, x: c.x + (k - 1.5) * 25 }));
+  assert(smokeOn(fog, t0 + 170, c.x - 200, c.y, c.x + 200, c.y) >= SMOKE.block, 'several shells together: a lingering fog');
+  // in the smoke: a man firing shows as a flash to watchers in clear air, but he can't see out
+  const [s2, w, f] = pair(8), [ox, oy] = clearRun(160);
+  Object.assign(w, { x: ox, y: oy, building: null, facing: 0, path: [] }); Object.assign(f, { x: ox + 150, y: oy, building: null, facing: Math.PI, path: [], lastShot: -99 });
+  s2.time = 20; s2.smoke = [{ id: 1, x: ox + 140, y: oy, t0: 15, wind: 0, team: 'blue', size: 1.7, shell: true }];
+  assert(!canSee(terrain, w, f, s2), 'nobody seen inside the smoke');
+  f.lastShot = s2.time - 0.5;
+  assert(canSee(terrain, w, f, s2), 'his muzzle flash is seen from clear air');
+  w.lastShot = s2.time - 0.5;
+  assert(!canSee(terrain, f, w, s2), 'from inside the smoke he sees nothing out, not even a flash');
 }
 // 5. Mortars ride in trucks and Chinooks (the mortar takes one crate's space); Pick up troops; Go to.
 {

@@ -450,8 +450,8 @@ export function makeRenderer(canvas, map, assets = {}) {
     // Where your side believes enemy fire is coming from (intel.js): a dashed ring with a question mark, fading as the
     // report gets old. A rough area, not a position.
     for (const a of (state.intel && state.intel[team]) || []) {
-      const age = state.time - a.t; if (age >= 25) continue;
-      const al = Math.max(0, 1 - age / 25);
+      const age = state.time - a.t; if (age >= 40) continue;
+      const al = Math.max(0, 1 - age / 40);
       ctx.save(); ctx.setLineDash([2.5, 2]); ctx.strokeStyle = `rgba(214,58,40,${0.85 * al})`; ctx.fillStyle = `rgba(214,58,40,${0.10 * al})`; ctx.lineWidth = Math.max(0.35, 1.6 / cam.zoom);
       ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
       const fs = Math.max(3, Math.min(a.r * 0.9, 16 / cam.zoom)); ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = `rgba(214,58,40,${0.9 * al})`; ctx.fillText('?', a.x, a.y);
@@ -640,7 +640,7 @@ export function makeRenderer(canvas, map, assets = {}) {
         }
         continue;
       }
-      const a = 0.72 * Math.min(1, k.d * 1.3);
+      const a = 0.72 * Math.min(1, k.shell ? (2 * k.r * k.d) / 4 * 0.45 + 0.15 * k.fade : k.d * 1.3);   // a shell's cloud: as grey as it is thick through the middle, never quite gone until it fades
       for (let j = 0; j < 7; j++) { const ang = j * 1.0472 + k.x * 0.37, off = j ? k.r * 0.5 : 0, px = k.x + Math.cos(ang) * off, py = k.y + Math.sin(ang) * off, pr = k.r * (j ? 0.78 : 0.9);
         const g = ctx.createRadialGradient(px, py, 0, px, py, pr); g.addColorStop(0, `rgba(222,224,222,${a})`); g.addColorStop(0.6, `rgba(205,208,205,${a * 0.75})`); g.addColorStop(1, 'rgba(200,203,200,0)');
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, pr, 0, 7); ctx.fill(); } }

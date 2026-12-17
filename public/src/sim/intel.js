@@ -6,7 +6,7 @@
 import { coverAt } from './terrain.js';
 
 export const INTEL = {
-  keep: 25,        // seconds a reported area is kept after the last report
+  keep: 40,        // seconds a reported area is kept after the last report
   merge: 24,       // reports this close together become one area
   max: 30,         // areas remembered per side
   flashMax: 6,     // muzzle flash: how many recent shots count towards giving a shooter away

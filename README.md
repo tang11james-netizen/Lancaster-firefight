@@ -515,9 +515,22 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
 - **Area fire:** a soldier with nobody in sight who is not moving fires a burst into a reported area he can see into
   (2.5 s after it is first reported) every few seconds (2.4x slower than aimed fire), keeping 40% of his rounds.
   It suppresses but never hits; reports last 25 s. Snipers, AT gunners and men on Watch hold back.
+- **Smoke shells and fog (Dec 17, Yusuf):** a smoke shell bursts into a small cloud (about 6 m x the weapon's smoke size)
+  too thick to see through, then slowly spreads to about 4.5 times as wide over a couple of minutes while thinning, so
+  one old cloud only dims the view; several shells together stay a fog. It lasts about 3 minutes, then fades. Thin
+  smoke shortens how far men pick out enemies and spoils aim through it. In smoke, a man who fires shows as a muzzle
+  flash for 1.5 s to watchers in clear air (so they can return direct fire), but men inside the smoke see nothing out
+  and can only fire into reported areas. Reports now also come from what men see: once an enemy ducks out of sight his
+  side keeps firing where he was. Area fire is faster (every 1.4x the aimed interval, 30% of rounds kept, reports
+  kept 40 s).
+- **Fire superiority (the computer's attack, Dec 17):** a squad only moves (bounds or goes in) when at most one of its
+  men has been shot at in the last 5 s and someone is suppressing the enemy (another squad, the base of fire, the
+  mortar in the last 40 s, or a smoke screen in the way). Until then it suppresses the nearest reported area itself.
+  After 75 s it moves anyway if fewer than a third are under fire. Across open ground it throws smoke grenades
+  towards the enemy first, then runs (hurry); bounds never end within 35 m of another squad; men 7 m apart. The
+  mortar's smoke now lands on the objective itself.
 - **Near misses (Dec 17):** a shell landing out to twice its suppression radius still suppresses (up to 30) and makes
-  men's aim 0.55x for 10 s (6 s further out). Artillery smoke shells make clouds 1.5x wider that burn 100 s, so a few
-  shells mist a whole area.
+  men's aim 0.55x for 10 s (6 s further out). Smoke shells: see the next item.
 - **The computer's attack (sim/redai.js, Dec 17):** each squad gets its own line of approach, fanned out over the side
   it comes from, and a staging point 230 m out; they move 6 m apart and through houses (door to door). About a third
   (weapons and marksman squads first) form a base of fire 110-190 m out with a view of the objective and suppress it or
