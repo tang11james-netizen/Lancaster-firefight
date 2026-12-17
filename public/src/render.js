@@ -439,6 +439,10 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (e.kind === 'artillery') { const t = 1 - e.ttl / 0.6, d = e.dir || 0, k = e.scale || 1;   // the gun firing: muzzle flash and a puff of smoke (a mortar: up, smaller)
         ctx.fillStyle = `rgba(255,225,130,${Math.max(0, 0.95 - t * 3)})`; ctx.beginPath(); ctx.arc(e.ax + Math.cos(d) * 1.5 * k, e.ay + Math.sin(d) * 1.5 * k, 2.2 * k, 0, 7); ctx.fill();
         ctx.fillStyle = `rgba(200,200,195,${0.6 * (1 - t)})`; ctx.beginPath(); ctx.arc(e.ax + Math.cos(d) * (2 + t * 5) * k, e.ay + Math.sin(d) * (2 + t * 5) * k, (2 + t * 4) * k, 0, 7); ctx.fill(); continue; }
+      if (e.kind === 'trail') { const t = 1 - e.ttl / e.life, L = Math.hypot(e.bx - e.ax, e.by - e.ay) || 1, nx = -(e.by - e.ay) / L, ny = (e.bx - e.ax) / L;   // a rocket's smoke trail: thickens, drifts and fades
+        const age = e.life - e.ttl, reach = e.fly ? Math.min(1, age / e.fly) : 1, n = Math.max(2, Math.min(120, Math.round(L * reach / 2))), w = 1.1 + t * 3.5; ctx.fillStyle = `rgba(232,232,226,${0.7 * (1 - t) ** 1.2})`; ctx.beginPath();
+        for (let i = 0; i <= n; i++) { const k = i / n * reach, wob = Math.sin(k * 9 + e.id) * t * 2.5, x = e.ax + (e.bx - e.ax) * k + nx * wob, y = e.ay + (e.by - e.ay) * k + ny * wob; ctx.moveTo(x + w, y); ctx.arc(x, y, w * (0.6 + 0.4 * k), 0, 7); }
+        ctx.fill(); continue; }
       if (e.kind === 'launch') { ctx.setLineDash([1, 1.5]); ctx.strokeStyle = 'rgba(255,240,200,.7)'; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); ctx.setLineDash([]); continue; }
       ctx.strokeStyle = e.team === 'blue' ? 'rgba(255,240,120,.9)' : 'rgba(255,120,80,.9)'; ctx.lineWidth = 0.4;
       // A hidden enemy's shot (Dec 17): only the last few metres of the round's flight show, so it points the way

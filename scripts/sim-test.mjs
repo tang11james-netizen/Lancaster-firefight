@@ -316,9 +316,10 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(!groupOf(st, '1A').unitIds.some(id => groupOf(st, '1B').unitIds.includes(id)), 'Alpha and Bravo are different men');
   const roles = k => groupOf(st, k).unitIds.map(id => st.units.find(u => u.id === id).role);
   console.log('Alpha:', roles('1A').join(', '), '| Bravo:', roles('1B').join(', '));
-  assert.deepEqual(roles('1A'), ['Squad Leader', 'Team Leader', 'Automatic Rifleman', 'Rifleman', 'Rifleman (marksman)']);
+  assert.deepEqual(roles('1A'), ['Squad Leader', 'Team Leader', 'Automatic Rifleman', 'Grenadier', 'Rifleman (marksman)']);
   assert.deepEqual(roles('1B'), ['Team Leader', 'Automatic Rifleman', 'Rifleman', 'Rifleman']);
-  assert.equal(st.units.filter(u=>u.squad===1 && u.role==='Rifleman' && u.weapon==='carbine').length,3);
+  assert.equal(st.units.filter(u=>u.squad===1 && u.role==='Rifleman' && u.weapon==='carbine').length,2);
+  { const g = st.units.filter(u => u.squad === 1 && u.role === 'Grenadier'); assert.equal(g.length, 1, 'one grenadier per rifle squad'); assert.equal(g[0].glHe, 1); assert.equal(g[0].glSmoke, 4); }
   assert(st.units.filter(u => u.squad === 1 && u.role === 'Automatic Rifleman').every(u => u.weapon === 'm249'), 'automatic riflemen carry the M249');
   const c = st.units.filter(u => u.squad === 1);
   const centre = us => [us.reduce((a, u) => a + u.x, 0) / us.length, us.reduce((a, u) => a + u.y, 0) / us.length];

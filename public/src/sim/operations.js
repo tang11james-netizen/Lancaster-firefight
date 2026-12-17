@@ -8,6 +8,7 @@ import { roleTeam, inNoEntry, inPrep } from './invasion.js';
 import { ENG, supplyFor, pieceNeed, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, ART, seatsTaken, rearSeats, seatCap, TRUCK,
   driveTo, driveDestination, dropCrate, unloadTruck, ridersOf, supplyBase, loadText, freeCrates, reserveTube, releaseTube } from './game.js';
 import { HELI, landingSpot } from './air.js';
+import { floorNodes } from './nodes.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const inside = (o, p) => inZone(o, p.x, p.y);
@@ -107,7 +108,13 @@ export function planCommand(s, ctx, cmd) {
     const slot=cmd.slot ?? 'guard';
     if (!['guard','hmg','sniper','medic','reserve'].includes(slot) || (['medic','reserve'].includes(slot) && building==null)) return;
     if (cmd.building!=null && cmd.building!==building) return;
-    z.posts.push({ id: uid(s), x, y, floor, building, slot, face: Number.isFinite(cmd.face) ? cmd.face : null, unit: null });
+    let px = x, py = y, face = Number.isFinite(cmd.face) ? cmd.face : null;
+    if ((slot === 'hmg' || slot === 'sniper') && building != null) {   // Dec 17 (Yusuf): a gun or sniper post looks out of a window: the nearest one on that floor
+      let best = null, bd = 12;
+      for (const n of floorNodes(ctx, building, floor)) { if (n.tag !== 'window') continue; const d = Math.hypot(n.x - x, n.y - y); if (d < bd && !z.posts.some(p => p.floor === floor && Math.hypot(p.x - n.x, p.y - n.y) < 0.7)) { bd = d; best = n; } }
+      if (best) { px = best.x; py = best.y; if (face == null) face = best.face; }
+    }
+    z.posts.push({ id: uid(s), x: px, y: py, floor, building, slot, face, unit: null });
     return;
   }
   if (cmd.action!=='build' || !['wire','mines','sandbags','traps','shelter'].includes(cmd.what)) return;

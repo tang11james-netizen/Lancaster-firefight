@@ -82,7 +82,21 @@ export function missionArea(u, m) {
 // A shell through a roof pins everyone in that building (the top floor gets the worst of it); other buildings
 // shelter well.
 export const HE105 = { kill: 6, wound: 18, sup: 45, house: 9 };
-export const SHAKE = { reach: 2, time: 10, sup: 30, aim: 0.55 };   // near misses (Dec 17): felt out to 2x the suppression radius, aim x0.55 for 10 s
+export const SHAKE = { reach: 2, time: 10, sup: 30, aim: 0.55 };
+// Dec 17 (Yusuf): shells and mortar bombs suppress men on the top floor much more (only a roof over them), and men in
+// the open even more. Ground floors with storeys above are best. Multiplies the suppression a shell causes.
+// Dec 17 (Yusuf): fixed heavy machine gun and sniper posts look out of a window and can be shot there, except while
+// they reload (down behind the wall) or once the fire on them is overwhelming (sup over `hide`: they stop shooting and
+// stay down until it falls to `back`). Down behind the wall nobody can see or shoot them. Shells landing round them
+// spoil their aim far more than other men's (`shaken`). Numbers are my picks.
+export const POST = { hide: 85, back: 45, shaken: 0.25 };
+export const postMan = (s, u) => !u.kind && !u.mounted && (!!u.fixed || ((u.weapon === 'hmg' || u.weapon === 'sniper') && holdsFixedPost(s, u)));
+export const SHELL_SUP = { open: 1.5, top: 1.6, middle: 0.8, ground: 0.5 };
+export function shellExposure(ctx, o) {
+  if (o.building == null) return SHELL_SUP.open;
+  const levels = Math.max(1, ctx.map.buildings[o.building]?.levels || 1), f = o.floor || 0;
+  return f >= levels - 1 ? (levels > 1 ? SHELL_SUP.top : 1) : f === 0 ? SHELL_SUP.ground : SHELL_SUP.middle;
+}   // near misses (Dec 17): felt out to 2x the suppression radius, aim x0.55 for 10 s
 // The indirect-fire weapons a section can have. towed: drives behind an M1083 MTV truck (gun.js vehicle rules); otherwise the men
 // carry it and set it up where they stop. Ranges in m, every = seconds per round (sustained), emplace / limber in s,
 // traverse in rad/s, blast radii in m and power (1 = 105 mm), smoke = smoke cloud size, standby = rounds kept ready at
@@ -109,6 +123,69 @@ export const AT = {
   cg: { name: 'M3E1 Carl Gustaf 84 mm', short: 'Carl Gustaf', rounds: 6, every: 7, min: 15, max: 700, acc: 0.8, kill: 3, wound: 7, sup: 16, vsArmour: 0.55, speed: 250 },
   javelin: { name: 'FGM-148 Javelin', short: 'Javelin', rounds: 3, every: 20, min: 65, max: 2500, acc: 0.95, kill: 3.5, wound: 8, sup: 18, vsArmour: 1.05, speed: 140 },
 };
+// Dec 17 (Yusuf): tank armour. The front is thick and sloped: an anti-tank round or tank shell that strikes it will
+// usually glance off (`ricochet`) and burst somewhere else. The sides and the rear are the weak spots: a hit there
+// destroys the tank `kill` of the time, and otherwise does `dmg` times the weapon's usual damage. Facing is the hull's
+// (not the turret's): front within `frontArc` of the nose, rear within `rearArc` of the tail.
+// Hit chance falls with range (to `far` of the weapon's at its maximum range) and falls again when the vehicle is on
+// the move (`moving`; the Javelin's seeker follows a moving target better). Numbers are my picks.
+export const ARMOUR = { frontArc: 0.87, rearArc: 0.79, ricochet: 0.7, kill: { side: 0.75, rear: 0.9 }, dmg: { front: 0.6, side: 1.3, rear: 1.6 },
+  far: 0.25, moving: 0.55, movingJavelin: 0.75, glance: [15, 45], burst: { kill: 3, wound: 7, sup: 14 } };
+export const MAIN_AT = { short: '120 mm round', vsArmour: 0.9, acc: 0.9, max: 2400 };   // the tank's gun fired at another vehicle
+export function aspectOf(v, x, y) {
+  const a = angDiff(Math.atan2(y - v.y, x - v.x), v.facing || 0);
+  return a <= ARMOUR.frontArc ? 'front' : a >= Math.PI - ARMOUR.rearArc ? 'rear' : 'side';
+}
+// The chance an anti-tank round (or a tank's gun) hits a vehicle at range d.
+export function atHitChance(A, d, tgt, shooterMoving = false) {
+  let p = A.acc * (1 - (1 - ARMOUR.far) * Math.min(1, d / A.max) ** 1.3);
+  if (tgt.path?.length && tgt.order) p *= A === AT.javelin ? ARMOUR.movingJavelin : ARMOUR.moving;
+  if (shooterMoving) p *= 0.8;
+  return p;
+}
+// A round that has struck a vehicle. Soft vehicles go with one hit. A tank: glance off the front (burst elsewhere), or
+// be knocked out / damaged by a side or rear hit. Returns true when the round was spent on the vehicle.
+export function armourStrike(state, ctx, u, A, tgt, alive) {
+  const name = A.short;
+  if (tgt.kind !== 'tank') { tgt.hp -= 200; } else {
+    const side = aspectOf(tgt, u.x, u.y);
+    if (side === 'front' && rng(state) < ARMOUR.ricochet) {   // glances off: bursts somewhere off to one side
+      const inA = Math.atan2(tgt.y - u.y, tgt.x - u.x), out = inA + (rng(state) < 0.5 ? -1 : 1) * (0.5 + rng(state) * 0.7), r = ARMOUR.glance[0] + rng(state) * (ARMOUR.glance[1] - ARMOUR.glance[0]);
+      const gx = tgt.x + Math.cos(out) * r, gy = tgt.y + Math.sin(out) * r;
+      state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'cannon', ax: tgt.x, ay: tgt.y, bx: gx, by: gy, team: u.team, snd: 'ricochet', ttl: 0.3 });
+      blastEffect(state, { id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', big: true, ax: gx, ay: gy, bx: gx, by: gy, team: u.team, snd: 'shell', ttl: 0.8 + r / 300, show: 0.8 });
+      state.log.push({ t: state.time, msg: `${u.name}'s ${name} glanced off the front of ${tgt.name}` });
+      burstAt(state, ctx, u, gx, gy, ARMOUR.burst, alive, `a ${name} that glanced off ${tgt.name}`);
+      return;
+    }
+    if (side !== 'front' && rng(state) < ARMOUR.kill[side]) tgt.hp = 0;
+    else { tgt.hp -= 100 * A.vsArmour * ARMOUR.dmg[side]; if (side !== 'front' && rng(state) < 0.4) { tgt.immobile = true; tgt.path = []; tgt.order = null; } }
+    if (tgt.hp > 0) state.log.push({ t: state.time, msg: `${tgt.name} was hit in the ${side} by a ${name} (${Math.round(tgt.hp)} hp left)` });
+  }
+  if (tgt.hp <= 0) { tgt.alive = false; tgt.hp = 0; tgt.order = null; tgt.path = []; lostVehicle(state, tgt); u.morale = Math.min(100, u.morale + 8);
+    const side = tgt.kind === 'tank' ? aspectOf(tgt, u.x, u.y) : null;
+    state.log.push({ t: state.time, msg: `${tgt.name} was destroyed by a ${name} from ${u.name}${side && side !== 'front' ? ` (${side} hit)` : ''}` }); }
+}
+// A burst in the open (a round that glanced off armour or missed): hurts and pins men close by.
+function burstAt(state, ctx, u, bx, by, B, alive, what) {
+  for (const o of alive) {
+    if (!o.alive || isVehicle(o) || o.mounted || aloft(o)) continue; const dist = Math.hypot(o.x - bx, o.y - by); if (dist > B.sup) continue;
+    o.sup = Math.min(100, o.sup + 50 * (1 - dist / B.sup) * (o.building != null ? 0.4 : 1));
+    if (o.building != null || dist >= B.wound) continue;
+    const dmg = (dist < B.kill ? 90 : 35) * (1 - dist / B.wound) * (1 - coverAt(ctx.terrain, o.x, o.y) * 0.5);
+    o.hp -= dmg; o.morale -= 10;
+    if (o.hp <= 0) { o.alive = false; o.hp = 0; o.order = null; o.path = []; state.log.push({ t: state.time, msg: `${o.name} was killed by ${what}` });
+      for (const q of alive) if (q.alive && q.team === o.team && Math.hypot(q.x - o.x, q.y - o.y) < 15) q.morale -= 14; }
+  }
+}
+// The smoke a rocket or missile leaves along its flight (Dec 17): drifts and fades over a few seconds.
+const trailEffect = (state, ax, ay, bx, by, team, fly) => state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'trail', ax, ay, bx, by, team, fly: Math.min(1.5, fly), ttl: 4 + Math.min(1.5, fly), life: 4 + Math.min(1.5, fly) });
+// Grenade launcher (Dec 17, Yusuf): every rifle squad's grenadier has an M320 under his carbine, with 1 high-explosive
+// grenade and 4 smoke grenades, fired accurately (miss err[0] + err[1] per metre) from `min` (the HE arms) to `range`.
+// HE goes at enemies he can see in a building (through the window) or bunched up; smoke where he is told (beyond
+// throwing range) or, for the attacking AI, onto the defenders' windows. Numbers are my picks.
+export const GL = { name: 'M320', short: 'M320 grenade', he: 1, smoke: 4, min: 20, range: 200, err: [0.6, 0.01], speed: 76, every: 4,
+  kill: 3, wound: 6, sup: 12 };
 // Medics: each walks to the nearest wounded man of his side within `range` m (when he isn't under orders to move or
 // pinned down), and patches him up at `rate` hp a second, as far as `cap` hp (no-one is good as new in the field).
 export const MEDIC = { range: 40, rate: 4, cap: 80, reach: 2.2 };
@@ -219,7 +296,7 @@ export const ROSTER = [
   { role: 'Squad Leader', rank: 'SSgt', weapon: 'carbine', team: 'A' },
   { role: 'Team Leader', rank: 'Sgt', weapon: 'carbine', team: 'A' },
   { role: 'Automatic Rifleman', rank: 'Spc', weapon: 'm249', team: 'A' },
-  { role: 'Rifleman', rank: 'Spc', weapon: 'carbine', team: 'A' },
+  { role: 'Grenadier', rank: 'Spc', weapon: 'carbine', team: 'A', extra: { glHe: 1, glSmoke: 4 } },   // Dec 17 (Yusuf): the squad's grenade launcher (GL)
   { role: 'Rifleman (marksman)', rank: 'Spc', weapon: 'dmr', team: 'A' },
   { role: 'Team Leader', rank: 'Sgt', weapon: 'carbine', team: 'B' },
   { role: 'Automatic Rifleman', rank: 'Spc', weapon: 'm249', team: 'B' },
@@ -952,17 +1029,19 @@ export function applyCommand(state, ctx, cmd) {
     // man who still has one and is within throwing range of his spot.
     if (!Number.isFinite(cmd.x) || !Number.isFinite(cmd.y)) return;
     const r = Math.max(0, Math.min(SMOKE.maxArea, cmd.r || 0)), n = r < 7 ? 1 : r < 14 ? 2 : 3;
-    const men = units.filter(u => u.kind !== 'tank' && u.smoke > 0);
-    if (!men.length) { state.log.push({ t: state.time, msg: 'Smoke: nobody in that group has a smoke grenade left' }); return; }
-    const cx = men.reduce((a, u) => a + u.x, 0) / men.length, cy = men.reduce((a, u) => a + u.y, 0) / men.length, across = Math.atan2(cmd.y - cy, cmd.x - cx) + Math.PI / 2;
+    const men = units.filter(u => u.kind !== 'tank' && u.smoke > 0), launchers = units.filter(u => u.alive && !u.kind && !u.broken && !u.mounted && u.glSmoke > 0);
+    if (!men.length && !launchers.length) { state.log.push({ t: state.time, msg: 'Smoke: nobody in that group has a smoke grenade left' }); return; }
+    const all = men.length ? men : launchers, cx = all.reduce((a, u) => a + u.x, 0) / all.length, cy = all.reduce((a, u) => a + u.y, 0) / all.length, across = Math.atan2(cmd.y - cy, cmd.x - cx) + Math.PI / 2;
     const pts = n === 1 ? [[cmd.x, cmd.y]] : Array.from({ length: n }, (_, k) => { const f = (k / (n - 1) - 0.5) * 2 * r * 0.65; return [cmd.x + Math.cos(across) * f, cmd.y + Math.sin(across) * f]; });
     const used = new Set(); let thrown = 0;
     for (const [px, py] of pts) {
       const by = (pool) => pool.filter(u => u.smoke > 0 && Math.hypot(px - u.x, py - u.y) <= SMOKE.range && throwClear(terrain, u, px, py)).sort((a, b) => Math.hypot(px - a.x, py - a.y) - Math.hypot(px - b.x, py - b.y))[0];
       const u = by(men.filter(u => !used.has(u.id))) || by(men);
-      if (!u) continue; used.add(u.id); throwSmoke(state, u, px, py); thrown++;
+      if (u) { used.add(u.id); throwSmoke(state, u, px, py); thrown++; continue; }
+      const g = launchers.filter(u => u.glSmoke > 0 && glReach(terrain, u, px, py)).sort((a, b) => Math.hypot(px - a.x, py - a.y) - Math.hypot(px - b.x, py - b.y))[0];   // beyond throwing range: the grenade launcher
+      if (g) { launchSmoke(state, g, px, py); thrown++; }
     }
-    if (!thrown) state.log.push({ t: state.time, msg: men.some(u => Math.hypot(cmd.x - u.x, cmd.y - u.y) <= SMOKE.range) ? 'Smoke: a building is in the way (too high to throw over)' : `Smoke: too far to throw (${SMOKE.range} m)` });
+    if (!thrown) state.log.push({ t: state.time, msg: [...men, ...launchers].some(u => Math.hypot(cmd.x - u.x, cmd.y - u.y) <= (u.glSmoke > 0 ? GL.range : SMOKE.range)) ? 'Smoke: a building is in the way (too high to fire over)' : `Smoke: too far (${SMOKE.range} m thrown, ${GL.range} m with a grenade launcher)` });
     return;
   }
   if (cmd.type==='airPickup') {
@@ -1576,6 +1655,13 @@ export function step(state, ctx, dt = TICK) {
     if (u.kind === 'gun') { if (u.wpn !== 'cram') gunFire(state, ctx, u, dt); continue; }
     if (u.heli) { heliFire(state, ctx, u, alive); continue; }
     if (u.kind === 'truck' || u.mounted || u.patientOf || u.rescue || (u.shelter?.at && inShelter(state,u))) continue;
+    if (state.tick % 5 === u.id % 5) u.isPost = postMan(state, u);
+    if (u.isPost && !u.path.length && u.building != null) {   // a fixed post at a window: down behind the wall while reloading or under overwhelming fire
+      if (u.sup >= POST.hide && !u.hiding) { u.hiding = true; state.log.push({ t: state.time, msg: `${u.name} stops firing and ducks behind the wall` }); }
+      else if (u.hiding && u.sup <= POST.back) u.hiding = false;
+      u.ducked = u.hiding || u.reloadUntil > state.time;
+      if (u.ducked) { u.targetId = null; u.supActive = false; reloading(state, u); continue; }
+    } else if (u.ducked || u.hiding) { u.ducked = false; u.hiding = false; }
     if (u.stairsLeft > 0 || u.broken || u.runner || u.breach || u.order?.kind === 'cross' || (u.shelter && u.path.length)) {
       u.targetId = null; continue;
     }
@@ -1621,6 +1707,14 @@ export function step(state, ctx, dt = TICK) {
       if (d >= 15 && d <= SMOKE.range && throwClear(terrain, u, tgt.x, tgt.y) &&
         !alive.some(f => f.alive && f.team === u.team && Math.hypot(f.x - tgt.x, f.y - tgt.y) < 15)) {
         throwFrag(state, ctx, u, tgt, d, alive); continue;
+      }
+    }
+    if (u.glHe > 0 && tgt && !isVehicle(tgt)) {   // grenadier: his one HE grenade, at men in a building or bunched up
+      u.glCd = Math.max(0, (u.glCd || 0) - dt);
+      if (u.glCd <= 0 && u.cooldown <= 0 && !isPinned(u) && !u.path.length && inFront(u, tgt.x, tgt.y) && state.tick % 5 === u.id % 5) {
+        const d = Math.hypot(tgt.x - u.x, tgt.y - u.y), bunch = alive.filter(o => o.team === tgt.team && !isVehicle(o) && Math.hypot(o.x - tgt.x, o.y - tgt.y) < 5).length;
+        if (d >= GL.min && d <= GL.range && (tgt.building != null || bunch >= 2) && glReach(terrain, u, tgt.x, tgt.y) &&
+          !alive.some(f => f.team === u.team && f !== u && !f.mounted && Math.hypot(f.x - tgt.x, f.y - tgt.y) < 12)) { fireGL(state, ctx, u, tgt, d, alive); continue; }
       }
     }
     if (u.at && u.at.n > 0) {   // anti-tank gunner: enemy vehicles first, then enemies holding a building
@@ -1698,7 +1792,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   if (ambush) p *= 1.5;                                            // he was waiting for them
   if (suppressedZone(state, u)) p *= 0.55;                         // under suppressive fire
   p *= 1 - Math.min(0.6, u.sup / 120);                             // suppressed shooters are poor shots
-  if (u.shaken > state.time && !u.kind) p *= SHAKE.aim;             // shells landing round him: shaky aim
+  if (u.shaken > state.time && !u.kind) p *= u.isPost ? POST.shaken : SHAKE.aim;   // shells landing round him: shaky aim (a fixed post far worse)
   if (state.smoke && state.smoke.length) p *= 1 - 0.7 * smokeShare(state, u.x, u.y, tgt.x, tgt.y);   // aiming at a flash in the smoke
   if (tgt.building != null) p *= 0.5;                              // target behind walls
   else p *= 1 - coverAt(terrain, tgt.x, tgt.y);                    // hedges / trees
@@ -1716,7 +1810,8 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   // Suppression: the target feels every round, even misses; others near the impact feel it too.
   const shelter = tgt.building != null ? 0.45 : 1 - coverAt(terrain, tgt.x, tgt.y) * 0.4;
   tgt.sup = Math.min(100, tgt.sup + W.sup * (hit ? 1.6 : 1) * shelter * (flank ? 1.3 : 1));
-  for (const o of alive) if (o !== tgt && o.team === tgt.team && !o.mounted && Math.hypot(o.x - bx, o.y - by) < 6) o.sup = Math.min(100, o.sup + W.sup * 0.4 * (o.building != null ? 0.45 : 1));
+  const spray = u.weapon === 'hmg' ? [11, 0.75] : [6, 0.4];   // a heavy machine gun's burst keeps everyone round the target down
+  for (const o of alive) if (o !== tgt && o.team === tgt.team && !o.mounted && Math.hypot(o.x - bx, o.y - by) < spray[0]) o.sup = Math.min(100, o.sup + W.sup * spray[1] * (o.building != null ? 0.45 : 1));
   if (hit) {
     tgt.hp -= W.dmg * (flank ? 1.5 : 1) * (ambush ? 1.3 : 1) * (tgt.heli ? HELI.armour : tgt.kind === 'truck' ? TRUCK.armour : 1); tgt.morale -= flank ? 10 : 6;
     if (tgt.hp <= 0) {
@@ -1784,6 +1879,7 @@ function tankFire(state, ctx, u, alive, dt) {
   if (angDiff(u.turret, bearing) > 0.05) return;                                         // still swinging round
   const danger = alive.some(o => o.team === u.team && o !== u && Math.hypot(o.x - tgt.x, o.y - tgt.y) < 20);
   const group = alive.filter(o => o.team === tgt.team && Math.hypot(o.x - tgt.x, o.y - tgt.y) < 8).length;
+  if (isVehicle(tgt)) { if (u.mainCd <= 0 && u.shells > 0 && d >= MAIN.min && d <= MAIN_AT.max) mainAtVehicle(state, ctx, u, tgt, d, alive); return; }   // the coaxial gun can't hurt a vehicle
   if (u.mainCd <= 0 && u.shells > 0 && !danger && d >= MAIN.min && d <= MAIN.max && (tgt.building != null || group >= 2 || d > 300)) { fireMain(state, ctx, u, tgt.x, tgt.y, alive, tgt.building != null ? tgt.floor || 0 : null); return; }
   if (u.cooldown > 0 || u.ammo <= 0 || d > W.range) return;
   fireAt(state, ctx, u, tgt, W, W.range, d, alive);
@@ -1811,6 +1907,16 @@ function fireMain(state, ctx, u, x, y, alive, floor = null) {
         for (const p of alive) if (p.alive && p.team === o.team && Math.hypot(p.x - o.x, p.y - o.y) < 15) p.morale -= 14; }
     }
   }
+}
+// The tank's gun at an enemy vehicle (Dec 17): an anti-tank round with the armour rules; a miss bursts near it.
+function mainAtVehicle(state, ctx, u, tgt, d, alive) {
+  u.shells--; u.mainCd = MAIN.every * (0.9 + rng(state) * 0.2); u.lastShot = state.time; u.cooldown = Math.max(u.cooldown, 0.8); markShot(state, u, 4);
+  const hit = rng(state) < atHitChance(MAIN_AT, d, tgt, !!u.path.length), a = rng(state) * Math.PI * 2, off = hit ? 0 : 4 + rng(state) * (6 + d * 0.01);
+  const bx = tgt.x + Math.cos(a) * off, by = tgt.y + Math.sin(a) * off, mx = u.x + Math.cos(u.turret) * 5, my = u.y + Math.sin(u.turret) * 5;
+  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'cannon', ax: mx, ay: my, bx, by, team: u.team, snd: 'cannon', ttl: 0.3 });
+  state.log.push({ t: state.time, msg: `${u.name} fires its main gun at ${tgt.name} (${Math.round(d)} m)` });
+  if (!hit) { blastEffect(state, { id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', big: true, ax: bx, ay: by, bx, by, team: u.team, snd: 'shell', ttl: 0.9 + d / 1700, show: 0.9 }); burstAt(state, ctx, u, bx, by, ARMOUR.burst, alive, `a 120 mm round from ${u.name}`); return; }
+  armourStrike(state, ctx, u, MAIN_AT, tgt, alive);
 }
 function throwFrag(state, ctx, u, tgt, d, alive) {
   u.frags--;
@@ -1840,21 +1946,25 @@ function throwFrag(state, ctx, u, tgt, d, alive) {
 // the men in it (the floor it hits worst) and anyone close outside.
 function fireAT(state, ctx, u, A, tgt, d, alive) {
   u.at.n--; u.atCd = A.every * (0.9 + rng(state) * 0.2); u.cooldown = Math.max(u.cooldown, 2); u.lastShot = state.time; markShot(state, u, 4); u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
-  let p = A.acc * (1 - d / (A.max * 2.5)) * (1 - Math.min(0.5, u.sup / 150)); if (tgt.path.length && A !== AT.javelin) p *= 0.75;   // the Javelin's seeker follows a moving target
-  const hit = rng(state) < p, a = rng(state) * Math.PI * 2, off = hit ? 0 : 3 + rng(state) * 6, bx = tgt.x + Math.cos(a) * off, by = tgt.y + Math.sin(a) * off, flight = d / A.speed;
-  const name = A.short, vehicle = isVehicle(tgt);
+  const vehicle = isVehicle(tgt);
+  let p = (vehicle ? atHitChance(A, d, tgt) : A.acc * (1 - d / (A.max * 2.5))) * (1 - Math.min(0.5, u.sup / 150));
+  if (u.shaken > state.time) p *= SHAKE.aim;
+  const hit = rng(state) < p, a = rng(state) * Math.PI * 2, off = hit ? 0 : 3 + rng(state) * (6 + d * 0.02), bx = tgt.x + Math.cos(a) * off, by = tgt.y + Math.sin(a) * off, flight = d / A.speed;
+  const name = A.short;
   state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'launch', ax: u.x, ay: u.y, bx, by, team: u.team, ttl: Math.min(1.5, flight) });
+  trailEffect(state, u.x, u.y, bx, by, u.team, flight);
   if (A === AT.javelin && intercept(state, { team: u.team, x: bx, y: by }, 'missile')) return;
   blastEffect(state,{ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', big: true, ax: bx, ay: by, bx, by, team: u.team, snd: 'shell', ttl: 0.8 + flight, show: 0.8 });
   state.log.push({ t: state.time, msg: `${u.name} fires a ${name} at ${vehicle ? tgt.name : 'the building'} (${Math.round(d)} m)${u.at.n ? '' : ', his last round'}` });
   if (vehicle) {
-    if (!hit) return;
-    const flank = !inFront(tgt, u.x, u.y), dmg = tgt.kind === 'tank' ? 100 * A.vsArmour * (flank ? 1.5 : 1) : 200;
-    tgt.hp -= dmg;
-    if (tgt.hp <= 0) { tgt.alive = false; tgt.hp = 0; tgt.order = null; tgt.path = []; lostVehicle(state, tgt); u.morale = Math.min(100, u.morale + 8); state.log.push({ t: state.time, msg: `${tgt.name} was destroyed by a ${name} from ${u.name}` }); }
-    else state.log.push({ t: state.time, msg: `${tgt.name} was hit by a ${name} (${Math.round(tgt.hp)} hp left)` });
+    if (!hit) { burstAt(state, ctx, u, bx, by, ARMOUR.burst, alive, `a ${name} from ${u.name}`); return; }
+    armourStrike(state, ctx, u, A, tgt, alive);
     return;
   }
+  atBurst(state, ctx, u, A, tgt, hit, bx, by, alive, name);
+}
+// A rocket or grenade bursting: in the building it went into (the floor it hit worst) or in the open.
+function atBurst(state, ctx, u, A, tgt, hit, bx, by, alive, name) {
   const hitB = hit ? tgt.building : buildingAt(ctx.terrain, bx, by);
   for (const o of alive) {
     if (!o.alive || isVehicle(o) || o.mounted) continue; const dist = Math.hypot(o.x - bx, o.y - by), inside = hitB != null && o.building === hitB;
@@ -1934,7 +2044,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
     o.sup = Math.min(100, o.sup + W.sup * 0.9 * (o.building != null ? 0.5 : 1 - coverAt(ctx.terrain, o.x, o.y) * 0.4)); o.shotAt = state.time;
     contact(state,o,u);
     if (memory) continue;
-    if (dd < 1.2 && rng(state) < (o.building != null ? 0.05 : 0.15)) { o.hp -= W.dmg; o.morale -= 6;
+    if (dd < 1.2 && !o.ducked && rng(state) < (o.building != null ? 0.05 : 0.15)) { o.hp -= W.dmg; o.morale -= 6;
       if (o.hp <= 0) { o.alive = false; o.hp = 0; o.order = null; o.path = []; lostVehicle(state, o); state.log.push({ t: state.time, msg: `${o.name} was killed by suppressive fire from ${u.name}` }); } }
   }
 }
@@ -1943,9 +2053,9 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
 // he can see into: he puts a burst into it now and then, slower than aimed fire and keeping 40% of his rounds back.
 // It never hits a hidden man, but keeps heads down there. Snipers and anti-tank gunners don't; a Watch focus (an
 // ambush) holds it back.
-export const AREA = { every: 1.4, keep: 0.3, look: 1.5, react: 1.5 };   // Dec 17: defenders were too quiet: faster, keep 30% back   // react: seconds before a new report is fired into
+export const AREA = { every: 1.4, keep: 0.3, hmgEvery: 1, hmgKeep: 0.15, look: 1.5, react: 1.5 };   // Dec 17: defenders were too quiet: faster, keep 30% back   // react: seconds before a new report is fired into
 function areaFire(state, ctx, u, W, alive) {
-  if (u.path.length || u.weapon === 'sniper' || u.at || u.hide || u.medic || u.work || u.order?.reacting || u.focus?.mode === 'watch' || u.ammo <= W.rounds * AREA.keep) { u.areaPick = null; return false; }
+  if (u.path.length || u.weapon === 'sniper' || u.at || u.hide || u.medic || u.work || u.order?.reacting || u.focus?.mode === 'watch' || u.ammo <= W.rounds * (u.weapon === 'hmg' ? AREA.hmgKeep : AREA.keep)) { u.areaPick = null; return false; }
   const list = state.intel && state.intel[u.team]; if (!list || !list.length) { u.areaPick = null; return false; }
   if (state.tick % 20 === u.id % 20 || (u.areaPick != null && !list.some(a => a.id === u.areaPick))) {
     u.areaPick = null; let bd = W.range * 1.05;
@@ -1963,7 +2073,7 @@ function areaFire(state, ctx, u, W, alive) {
   if (isPinned(u) && rng(state) < 0.6) { u.cooldown = 1; return true; }
   const before = u.lastShot;
   suppressiveFire(state, ctx, u, W, alive, 0, a);
-  if (u.lastShot !== before) u.cooldown *= AREA.every;
+  if (u.lastShot !== before) u.cooldown *= u.weapon === 'hmg' ? AREA.hmgEvery : AREA.every;   // Dec 17 (Yusuf): heavy machine guns on both sides are there to lay down suppressive fire
   return true;
 }
 
@@ -2040,6 +2150,27 @@ function throwSmoke(state, u, x, y) {
   state.log.push({ t: state.time, msg: `${u.name} throws smoke (${u.smoke} left)` });
 }
 
+// Can his grenade launcher reach (x, y): in range and the arc clears the buildings in between.
+export const glReach = (terrain, u, x, y) => { const d = Math.hypot(x - u.x, y - u.y); return d <= GL.range && d >= 8 && !u.mounted && throwClear(terrain, u, x, y); };
+const glMiss = (state, d) => (GL.err[0] + GL.err[1] * d) * Math.sqrt(rng(state));
+export function launchSmoke(state, u, x, y) {
+  const d = Math.hypot(x - u.x, y - u.y), miss = glMiss(state, d), ma = rng(state) * Math.PI * 2, lx = x + Math.cos(ma) * miss, ly = y + Math.sin(ma) * miss, flight = 0.4 + d / GL.speed;
+  u.glSmoke--; u.cooldown = Math.max(u.cooldown, 2); u.lastShot = state.time; if (!u.order) u.facing = Math.atan2(y - u.y, x - u.x);
+  (state.smoke ||= []).push({ id: state.nextEffect = (state.nextEffect || 0) + 1, x: lx, y: ly, t0: state.time + flight + SMOKE.fuse, wind: state.wind || 0, team: u.team });
+  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'toss', ax: u.x, ay: u.y, bx: lx, by: ly, team: u.team, snd: 'launcher', ttl: flight });
+  state.log.push({ t: state.time, msg: `${u.name} fires a smoke grenade from his ${GL.name} (${Math.round(d)} m, ${u.glSmoke} left)` });
+}
+// His one HE grenade, at an enemy he can see: in through the window if the enemy is in a building.
+function fireGL(state, ctx, u, tgt, d, alive) {
+  u.glHe--; u.glCd = GL.every; u.cooldown = Math.max(u.cooldown, 2); u.lastShot = state.time; markShot(state, u, 2); u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
+  const miss = glMiss(state, d) * (1 + u.sup / 100), a = rng(state) * Math.PI * 2, bx = tgt.x + Math.cos(a) * miss, by = tgt.y + Math.sin(a) * miss, flight = 0.4 + d / GL.speed;
+  const hit = tgt.building != null && buildingAt(ctx.terrain, bx, by) === tgt.building;
+  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'launch', ax: u.x, ay: u.y, bx, by, team: u.team, snd: 'launcher', ttl: Math.min(1.5, flight) });
+  blastEffect(state, { id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', ax: bx, ay: by, bx, by, team: u.team, snd: 'blast', ttl: 0.7 + flight, show: 0.7 });
+  state.log.push({ t: state.time, msg: `${u.name} fires his ${GL.name} grenade at ${tgt.building != null ? 'a window' : 'the enemy'} (${Math.round(d)} m)` });
+  atBurst(state, ctx, u, GL, tgt, hit, bx, by, alive, GL.short);
+}
+
 export function canSee(terrain, a, b, state) {
   const d = Math.hypot(a.x - b.x, a.y - b.y);
   let outside = true;   // does the line between them go through the open air (false: only through a hole in a shared wall)
@@ -2052,6 +2183,7 @@ export function canSee(terrain, a, b, state) {
     }
     if (!outside && !(state && a.floor === b.floor && opening(state, a.building, b.building, a.floor))) return false;
   }
+  if (b.ducked && !isVehicle(b) && a.team !== b.team) return false;   // a fixed post down behind the wall (reloading or hiding)
   if (d < 3 && a.building === b.building && a.layer === b.layer) return true;
   // Windows (Dec 17): from outside a building you see only the men near the wall that faces you, and they only see out that way.
   if (outside && b.building != null && a.building !== b.building && !isVehicle(b) && depthTowards(terrain, b.x, b.y, b.building, a.x, a.y) > WINDOW) return false;
@@ -2701,22 +2833,23 @@ export function shellImpact(state, ctx, sh) {
     const dist = Math.hypot(o.x - x, o.y - y), sameHouse = hitB != null && o.building === hitB;
     // Dec 17 (Yusuf): a shell that lands near enough to be felt but too far to hurt still makes men duck and spoils
     // their aim for a while: out to SHAKE.reach times the suppression radius.
-    if (dist <= B.sup * SHAKE.reach && !isVehicle(o)) o.shaken = Math.max(o.shaken || 0, state.time + SHAKE.time * (dist <= B.sup ? 1 : 0.6));
-    if (dist > B.sup && dist <= B.sup * SHAKE.reach && !sameHouse && !isVehicle(o)) { o.sup = Math.min(100, o.sup + SHAKE.sup * (1 - (dist - B.sup) / (B.sup * (SHAKE.reach - 1))) * (o.building != null ? 0.6 : 1)); continue; }
+    const expo = isVehicle(o) ? 1 : shellExposure(ctx, o);
+    if (dist <= B.sup * SHAKE.reach && !isVehicle(o)) o.shaken = Math.max(o.shaken || 0, state.time + SHAKE.time * (dist <= B.sup ? 1 : 0.6) * Math.max(0.6, expo));
+    if (dist > B.sup && dist <= B.sup * SHAKE.reach && !sameHouse && !isVehicle(o)) { o.sup = Math.min(100, o.sup + SHAKE.sup * (1 - (dist - B.sup) / (B.sup * (SHAKE.reach - 1))) * (o.building != null ? 0.6 : 1) * expo); continue; }
     if (dist > B.sup && !sameHouse) continue;
     const fall = Math.max(0, 1 - dist / B.sup); let dmg = 0;
     if (sameHouse) {   // Closed layers protect occupants from direct damage.
-      o.sup = Math.min(100, o.sup + 100 * Math.min(1, P)); o.morale -= 15;
+      o.sup = Math.min(100, o.sup + 100 * Math.min(1, P) * Math.min(1, expo)); o.morale -= 15;
       if (exposed === o.floor && dist < B.house) dmg = (60 + 60 * (1 - dist / B.house)) * P;
     } else if (!o.layer && inShelter(state, o)) {   // in an indirect fire shelter: only a direct hit hurts
       o.sup = Math.min(100, o.sup + 25 * fall);
       if (dist < Math.min(B.kill, ENG.shelter.r)) dmg = 80 * P;
     } else if (o.building != null) {   // in another building: the walls stop most of it
-      o.sup = Math.min(100, o.sup + 60 * fall); o.morale -= 4 * fall;
+      o.sup = Math.min(100, o.sup + 60 * fall * expo); o.morale -= 4 * fall * expo;
       if (dist < B.wound) dmg = 30 * (1 - dist / B.wound) * P;
     } else {
       const cover = 1 - coverAt(terrain, o.x, o.y) * 0.5, low = isPinned(o) ? 0.6 : 1;   // lying flat helps
-      o.sup = Math.min(100, o.sup + 90 * fall * (1 - coverAt(terrain, o.x, o.y) * 0.3)); o.morale -= 8 * fall;
+      o.sup = Math.min(100, o.sup + 90 * fall * expo * (1 - coverAt(terrain, o.x, o.y) * 0.3)); o.morale -= 8 * fall * (isVehicle(o) ? 1 : 1.3);
       if (dist < B.kill) dmg = (150 * (1 - dist / B.kill) + 50) * cover * low * P;
       else if (dist < B.wound) dmg = 50 * (1 - (dist - B.kill) / (B.wound - B.kill)) * cover * low * P;
     }

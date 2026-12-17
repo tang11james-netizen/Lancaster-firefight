@@ -187,10 +187,10 @@ export function takeCover(s, ctx, hit, stopWork) {
 }
 
 function needs(u) {
-  return u.ammo < u.maxAmmo || u.frags < 2 || u.smoke < u.maxSmoke;
+  return u.ammo < u.maxAmmo || u.frags < 2 || u.smoke < u.maxSmoke || (u.glHe != null && (u.glHe < 1 || u.glSmoke < 4));
 }
 function refill(u) {
-  u.ammo = u.maxAmmo; u.frags = 2; u.smoke = u.maxSmoke;
+  u.ammo = u.maxAmmo; u.frags = 2; u.smoke = u.maxSmoke; if (u.glHe != null) { u.glHe = 1; u.glSmoke = 4; }   // grenade launcher (game.js GL)
 }
 const unused = (k, u) => !k.used?.includes(u.id);
 function issue(k, u) {

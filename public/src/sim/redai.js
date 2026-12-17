@@ -20,7 +20,7 @@ import { level } from './npc.js';
 import { inZone } from './zones.js';
 import { inPrep, roleTeam } from './invasion.js';
 import { freshIntel } from './intel.js';
-import { applyCommand, musterOf, rng, nearestVehicleSpot, CATALOGUE, ART, smokeShare } from './game.js';
+import { applyCommand, musterOf, rng, nearestVehicleSpot, CATALOGUE, ART, smokeShare, GL } from './game.js';
 
 export const AI = {
   lead: 20,            // seconds before the preparation time ends that the first wave is bought (it can't move until then)
@@ -438,9 +438,13 @@ function squadStep(s, ctx, A, q, o, zone) {
 
 // Smoke grenades thrown 20-30 m out towards the target. False if nobody in the group has one.
 function throwScreen(s, ctx, A, q, info, tgt) {
-  if (!info.mem.some(u => u.smoke > 0)) return false;
-  const c = info.c, a = Math.atan2(tgt.y - c[1], tgt.x - c[0]), d = 24;
   const n = s.smoke?.length || 0;
+  if (!info.mem.some(u => u.smoke > 0)) {   // no hand smoke left: the grenadier's launcher blinds the windows they are firing from (Dec 17)
+    if (!info.mem.some(u => u.glSmoke > 0 && Math.hypot(tgt.x - u.x, tgt.y - u.y) <= GL.range)) return false;
+    applyCommand(s, ctx, { team: A.team, type: 'smoke', groups: [info.key], x: r1(tgt.x), y: r1(tgt.y), r: 0 });
+    return (s.smoke?.length || 0) > n;
+  }
+  const c = info.c, a = Math.atan2(tgt.y - c[1], tgt.x - c[0]), d = 24;
   applyCommand(s, ctx, { team: A.team, type: 'smoke', groups: [info.key], x: r1(c[0] + Math.cos(a) * d), y: r1(c[1] + Math.sin(a) * d), r: 14 });
   return (s.smoke?.length || 0) > n || s.effects.some(e => e.kind === 'toss' && e.team === A.team);
 }

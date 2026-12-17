@@ -192,6 +192,9 @@ Tap any unclaimed objective in the list to plan ahead, even while paused.
   Tick squads under **Troops to bring** to take them along: the trucks fetch them from the army base first (each squad
   rides in one truck, two in the cab and the rest in the back), and their seats come off the crates. They get out at
   the objective with the crates.
+  A **Chinook** can be ticked too (Dec 17, Yusuf): it flies straight to the army base (troops), the warehouse
+  (8 crates: 6 inside, 2 slung, and its 33 seats are separate) and the objective, landing on the nearest clear ground
+  each time. A mission of only Chinooks has no road route (a straight line is shown).
   Routes are hidden until you press **Logistics** in the top bar (they also show in an objective's Logistics tab). That
   button lists every mission: **Go to** sends it to another objective (a new route from the warehouse), **Show** frames
   its route, **Cancel** stops it where it is. The × in the objective's list also cancels it; a direct move order takes
@@ -221,7 +224,7 @@ Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 
 | Section | Item | Cost | Men |
 |---|---|---|---|
-| Rifle | Rifle squad (Alpha + Bravo, as below) | £1.1M | 9 |
+| Rifle | Rifle squad (Alpha + Bravo, as below; the Alpha grenadier has an M320 grenade launcher: 1 HE, 4 smoke, 200 m) | £1.1M | 9 |
 | Rifle | Rifle squad, Bravo = **Carl Gustaf anti-tank team** (team leader, M3E1 84 mm gunner with 6 rounds out to 700 m, assistant gunner, M249) | £4.5M | 9 |
 | Rifle | **Weapons squad**: squad leader, two Javelin gunners (reusable launch unit, 2 missiles each, 2.5 km, one hit kills a tank) and a rifleman; Bravo = team leader, two M240 machine gunners (600 m) and two riflemen | £3M | 9 |
 | Rifle | Rifle squad, Bravo = **marksman team** (team leader, two snipers with M2010 rifles: very accurate, 900 m, see 450 m ahead; spotter with an M110A1) | £4.5M | 9 |
@@ -261,8 +264,7 @@ roads behind them.
 
 - **Anti-tank gunners** fire by themselves: at enemy vehicles they see first, otherwise at enemies holding a building
   (the round bursts inside: the men on that floor are hurt and pinned). Never with friends within 12 m of the target.
-  Javelin: one hit destroys a tank (a Carl Gustaf needs two from the front, fewer from the side); trucks go
-  with one hit. The red side has no vehicles yet, so for now they are mostly building-busters.
+  Trucks go with one hit. Tanks: see **Tank armour** under Combat model.
 - **Mortar sections** (60 / 81 mm) move like a squad (9 men, marked "M": section sergeant, squad leader, gunner,
   assistant gunner, 3 ammunition bearers, forward observer, radio operator). When they stop, the mortar is set up next to
   the gunner (8 s for the 60 mm, 12 s for the 81 mm; never inside a building) and takes fire missions exactly like a
@@ -562,6 +564,26 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
   nothing to shoot at for 8 s while his side knows where the enemy is, he moves to a free window facing that way (at
   most every 12 s). A dead man's node is free for the others. They never leave their area unless ordered.
   The computer's defence gives each squad a building (the weapons squad the top floor of the biggest).
+- **Tank armour (Dec 17, Yusuf):** which side a round strikes is judged by the hull (front: within 50 degrees of the
+  nose; rear: within 45 degrees of the tail; the rest is side). An anti-tank round, missile or tank shell on the front
+  glances off 70% of the time and bursts 15-45 m away off to one side (hurting men there); otherwise it does 0.6x its
+  usual damage. A side hit destroys the tank 75% of the time, a rear hit 90% (otherwise 1.3x / 1.6x damage, and the
+  tracks may go). Hit chance falls with range (to a quarter at the weapon's maximum) and falls again on a moving
+  vehicle (0.55x; the Javelin's seeker 0.75x). Tanks now fire their main gun at enemy vehicles with the same rules.
+  Rockets and missiles leave a smoke trail that drifts and fades over about 4 s.
+- **Shells by floor (Dec 17, Yusuf):** shells and mortar bombs suppress the top floor of a building 1.6x, a middle
+  floor 0.8x and the ground floor (with floors above it) 0.5x; men in the open 1.5x. Being shaken lasts longer too.
+- **Fixed HMG and sniper posts (Dec 17, Yusuf):** an HMG or sniper post marked in a building is moved to the nearest
+  window on that floor. The men at it can be seen and shot as usual, except while reloading (down behind the wall) or
+  when the fire on them is overwhelming (suppression 85+: they stop shooting and stay down until it falls to 45). Down
+  behind the wall nobody can see or shoot them. Shells landing round them cut their aim to 0.25x (others 0.55x).
+  Heavy machine guns on both sides suppress: area fire at the aimed rate keeping 15% of the belt, and each burst at a
+  man keeps everyone within 11 m of him down.
+- **Grenade launcher (Dec 17, Yusuf):** each rifle squad's Alpha grenadier has an M320 with 1 HE and 4 smoke
+  grenades, accurate (under 0.6 m + 1 cm per metre off) from 20 m (smoke 8 m) to 200 m. The Smoke order uses it for
+  spots beyond hand-throwing range (the ring shows 200 m for him). He fires the HE grenade by himself at enemies he
+  can see in a building (through the window) or bunched up. The computer's squads, with their hand smoke gone, fire
+  launcher smoke onto the defenders they are fighting. Resupply refills it.
 - Soldier sprites and weapon sounds come from the Firefight RUW mod (see Textures). Press **M** to mute.
 
 ## What the map data does
