@@ -138,7 +138,7 @@ function breachStep(s, ctx, u, dt) {
 function seekCover(t, u) {
   halt(u);
   if (u.building != null) return;
-  const path = findPath(t, u.x, u.y, u.x, u.y, [], { seekCover: true, startLayer: u.layer });
+  const path = findPath(t, u.x, u.y, u.x, u.y, [], { seekCover: true, startLayer: u.layer, team:u.team });
   if (!path?.length) return;
   const [x, y] = path[path.length - 1], i = t.at(x, y);
   const building = t.type[i] === T.BUILDING ? t.building[i] : null;
@@ -157,8 +157,11 @@ function freeShelter(s, t, u) {
     const inside = s.units.filter(v => v.alive && v !== u && v.shelter && v.shelter.at === h.id).length;
     if (inside >= SHELTER.cap) continue;
     const a = inside * 2.4, r = Math.min(SHELTER.r - 0.8, 0.5 + 0.55 * (inside % 4)), x = h.x + Math.cos(a) * r, y = h.y + Math.sin(a) * r;
-    const path = findPath(t, u.x, u.y, x, y, [u.building], { startLayer: u.layer, goalLayer: 0 }) || findPath(t, u.x, u.y, h.x, h.y, [u.building], { startLayer: u.layer, goalLayer: 0 });
-    if (path) return { h, path, x: path[path.length - 1][0], y: path[path.length - 1][1] };
+    const path = findPath(t, u.x, u.y, x, y, [u.building], { startLayer: u.layer, goalLayer: 0, team:u.team }) || findPath(t, u.x, u.y, h.x, h.y, [u.building], { startLayer: u.layer, goalLayer: 0, team:u.team });
+    if (path) {
+      const [px,py]=path.at(-1) || [u.x,u.y];
+      return {h,path,x:px,y:py};
+    }
   }
   return null;
 }
@@ -169,7 +172,8 @@ export function takeCover(s, ctx, hit, stopWork) {
     if (!onFoot(u) || !affected.has(u.squad)) continue;
     if (u.shelter) { u.shelter.until = s.time + COVER_TIME; continue; }
     if (holdsFixedPost(s, u)) continue;
-    const resume = u.runner ? u.runner.resume : u.breach || u.work || u.fetch || u.board != null ? null : objective(u);
+    const resume = u.reaction ? u.reaction.goal : u.runner ? u.runner.resume : u.breach || u.work || u.fetch || u.board != null ? null : objective(u);
+    u.reaction=null;
     u.shelter = { until: s.time + COVER_TIME, resume };
     stopWork(s, [u]);
     u.runner = null; u.breach = null; u.fetch = null; u.targetId = null;

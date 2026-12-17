@@ -105,3 +105,17 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   assert(s.inv.cur === 1, 'the AI took the undefended Objective 1 ('+o.name+')');
   console.log('attacking AI: %d men from %d road entries and the base, Objective 1 taken %d s after preparation', red.length, entries.length, Math.round(s.time - s.invasion.prep));
 }
+
+{
+  const s=createGame(map,t,{muster:true,redArmy:{},defendAI:true,seed:7});
+  assert.equal(s.plans[0].areas.length,3);
+  assert.equal(s.plans[1].areas.length,1);
+  assert(s.musters.blue.money<80 && s.musters.red.money===100,'computer pays for its own troops');
+  s.paused=false;
+  for (let i=0;i<20*22;i++) step(s,ctx);
+  assert(s.units.some(u=>u.area && u.building!=null),'computer takes up indoor positions');
+  s.inv.cur=1;
+  for (let i=0;i<20*4;i++) step(s,ctx);
+  assert(s.plans[1].areas.length>=3,'surviving defenders get a new assignment after capture');
+  console.log('Computer defence, reserve and reassignment OK');
+}

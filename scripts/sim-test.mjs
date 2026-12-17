@@ -49,8 +49,7 @@ const [rx, ry] = [red[0].x, red[0].y];
 applyCommand(state, ctx, { team: 'blue', type: 'move', unitIds: blue.map(b => b.id), x: rx, y: ry });
 for (let i = 0; i < 20 * 300 && !state.winner; i++) step(state, ctx);
 console.log('after assault t=%ss: blue alive %d, red alive %d, winner %s, log %d', state.time.toFixed(0), blue.filter(b => b.alive).length, red.filter(b => b.alive).length, state.winner, state.log.length);
-const glUsed = blue.filter(b => b.weapon === 'gren').reduce((a, b) => a + 12 - b.grenades, 0); console.log('grenades fired in the assault:', glUsed, '| grenade kills:', state.log.filter(l => /grenade/.test(l.msg)).length);
-assert(glUsed > 0, 'grenadiers use their M320s');
+assert(!blue.some(b=>b.weapon==='gren'), 'no grenade launchers in the assault');
 assert(state.log.length > 0, 'combat happened');
 
 // --- roads: widths from OSM tags ---
@@ -317,9 +316,9 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(!groupOf(st, '1A').unitIds.some(id => groupOf(st, '1B').unitIds.includes(id)), 'Alpha and Bravo are different men');
   const roles = k => groupOf(st, k).unitIds.map(id => st.units.find(u => u.id === id).role);
   console.log('Alpha:', roles('1A').join(', '), '| Bravo:', roles('1B').join(', '));
-  assert.deepEqual(roles('1A'), ['Squad Leader', 'Team Leader', 'Automatic Rifleman', 'Grenadier', 'Rifleman (marksman)']);
-  assert.deepEqual(roles('1B'), ['Team Leader', 'Automatic Rifleman', 'Grenadier', 'Rifleman']);
-  assert(st.units.filter(u => u.squad === 1 && u.role === 'Grenadier').every(u => u.weapon === 'gren' && u.grenades === 12), 'grenadiers carry M320 rounds');
+  assert.deepEqual(roles('1A'), ['Squad Leader', 'Team Leader', 'Automatic Rifleman', 'Rifleman', 'Rifleman (marksman)']);
+  assert.deepEqual(roles('1B'), ['Team Leader', 'Automatic Rifleman', 'Rifleman', 'Rifleman']);
+  assert.equal(st.units.filter(u=>u.squad===1 && u.role==='Rifleman' && u.weapon==='carbine').length,3);
   assert(st.units.filter(u => u.squad === 1 && u.role === 'Automatic Rifleman').every(u => u.weapon === 'm249'), 'automatic riflemen carry the M249');
   const c = st.units.filter(u => u.squad === 1);
   const centre = us => [us.reduce((a, u) => a + u.x, 0) / us.length, us.reduce((a, u) => a + u.y, 0) / us.length];
@@ -406,7 +405,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
 {
   const { notices, suppressedZone, inFront, MOVE_MODES } = await import('../public/src/sim/game.js');
   const fctx = { map: hm, terrain: nodemT };
-  const mk = (id, team, x, y, facing, weapon = 'carbine') => ({ id, team, name: team + id, role: 'Rifleman', x, y, layer: 0, building: null, floor: 0, hp: 100, alive: true, weapon, ammo: 210, grenades: 0, glCooldown: 0,
+  const mk = (id, team, x, y, facing, weapon = 'carbine') => ({ id, team, name: team + id, role: 'Rifleman', x, y, layer: 0, building: null, floor: 0, hp: 100, alive: true, weapon, ammo: 210,
     sup: 0, morale: 95, broken: false, facing, lastShot: -9, order: null, path: [], stairsLeft: 0, cooldown: 0.5, targetId: null });
   const duel = redFacing => { const st = { version: 2, time: 0, tick: 0, paused: false, rng: 5, nextId: 3, units: [mk(1, 'blue', -60, 0, 0), mk(2, 'red', 0, 0, redFacing)], squads: [], effects: [], log: [], winner: null };
     let firstRed = null; for (let i = 0; i < 20 * 20 && st.units[0].alive && st.units[1].alive; i++) { step(st, fctx); if (firstRed == null && st.units[1].lastShot > 0) firstRed = st.time; }
@@ -485,7 +484,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const fctx = { map: hm, terrain: nodemT };
   const mkT = (facing) => ({ id: 1, team: 'blue', kind: 'tank', name: 'Tank 1', x: 0, y: 0, layer: 0, building: null, floor: 0, hp: 100, alive: true, weapon: 'coax', ammo: 6000, shells: 40, mainCd: 0, turret: facing, speed: 0,
     sup: 0, morale: 100, broken: false, facing, lastShot: -9, order: null, path: [], stairsLeft: 0, cooldown: 0, targetId: null, grenades: 0 });
-  const mkS = (id, team, x, y, facing) => ({ id, team, name: team + id, role: 'Rifleman', x, y, layer: 0, building: null, floor: 0, hp: 100, alive: true, weapon: 'carbine', ammo: 210, grenades: 0, glCooldown: 0,
+  const mkS = (id, team, x, y, facing) => ({ id, team, name: team + id, role: 'Rifleman', x, y, layer: 0, building: null, floor: 0, hp: 100, alive: true, weapon: 'carbine', ammo: 210,
     sup: 0, morale: 95, broken: false, facing, lastShot: -9, order: null, path: [], stairsLeft: 0, cooldown: 0.5, targetId: null });
   const tankDuel = ex => { const s2 = { version: 2, time: 0, tick: 0, paused: false, rng: 9, nextId: 9, units: [mkT(0), mkS(2, 'red', ex, 0, ex > 0 ? Math.PI : 0), mkS(3, 'blue', ex / 2, 25, 0)], squads: [], effects: [], log: [], winner: null };
     s2.units[2].hp = 1e9;   // a friendly the enemy shoots at (so the tank hears him); he can't die in this test
@@ -699,7 +698,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
     assert(!replaced.units.find(u => u.id === gun.id).mission.landed, 'old impact ignored');
     const spread = (obs) => {   // average miss distance of 12 rounds at the red house, with or without someone watching it
       const s4 = JSON.parse(JSON.stringify(st)), G = s4.units.find(u => u.id === gun.id); G.shells = 99;
-      s4.units.filter(u => u.team === 'red').forEach(u => { u.hp = 1e9; u.ammo = 0; u.grenades = 0; });
+      s4.units.filter(u => u.team === 'red').forEach(u => { u.hp = 1e9; u.ammo = 0; });
       for (const u of s4.units) if (u.team === 'blue' && !isVehicleT(u) && u.vehicle !== G.id) { if (obs) { u.x = OP[0]; u.y = OP[1]; u.building = null; u.layer = 0; } else { u.x = G.x + 3000; } u.order = null; u.path = []; }
       if (obs) s4.units.filter(u => u.team === 'blue' && !u.kind).forEach((u, k) => { u.y = hy + k * 0.5; });
       const sp = spotterFor(s4, terrain, 'blue', hx, hy); if (!!sp !== obs) return null; s4.craters = [];
@@ -832,11 +831,11 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   // medics treat the wounded nearby
   const mdq = blueSq.find(q => q.type === 'medic'), medics = mdq.unitIds.map(id => st.units.find(u => u.id === id));
   const pat = st.units.find(u => u.squad === 1 && u.role === 'Rifleman'); const m0 = medics[0]; pat.x = m0.x + 12; pat.y = m0.y; pat.building = null; pat.order = null; pat.path = []; pat.hp = 30;
-  const p2 = st.units.find(u => u.squad === 1 && u.role === 'Grenadier'); p2.hp = 50;   // further away than MEDIC.range?
+  const p2 = st.units.find(u => u.squad === 1 && u.role === 'Rifleman'); p2.hp = 50;   // further away than MEDIC.range?
   for (i = 0; i < 20 * 40 && pat.hp < MEDIC.cap; i++) step(st, ctx);
   console.log('medic: patched up a man from 30 to %d hp in %s s', Math.round(pat.hp), (i / 20).toFixed(0)); assert(pat.hp >= MEDIC.cap && pat.hp <= MEDIC.cap + 0.01);
   // anti-tank: a Javelin kills an enemy vehicle; a Carl Gustaf fires at enemies in a building
-  const mkU = (id, team, x, y, extra = {}) => ({ id, team, name: `u${id}`, role: 'Rifleman', x, y, layer: 0, building: null, floor: 0, hp: 100, alive: true, weapon: 'carbine', ammo: 210, grenades: 0, sup: 0, morale: 90, broken: false, facing: 0, lastShot: -9, order: null, path: [], stairsLeft: 0, cooldown: 0, targetId: null, ...extra });
+  const mkU = (id, team, x, y, extra = {}) => ({ id, team, name: `u${id}`, role: 'Rifleman', x, y, layer: 0, building: null, floor: 0, hp: 100, alive: true, weapon: 'carbine', ammo: 210, sup: 0, morale: 90, broken: false, facing: 0, lastShot: -9, order: null, path: [], stairsLeft: 0, cooldown: 0, targetId: null, ...extra });
   { const jav = at.find(u => u.at.kind === 'javelin'), B = mkU(1, 'blue', jav.x, jav.y, { building: jav.building, floor: jav.floor, at: { kind: 'javelin', n: 3 }, atCd: 0 });
     let spot = null;
     for (let d = 120; d <= 240 && !spot; d += 30) for (let k = 0; k < 24 && !spot; k++) { const x = jav.x + Math.cos(k * Math.PI / 12) * d, y = jav.y + Math.sin(k * Math.PI / 12) * d, c = terrain.at(x, y);
@@ -956,7 +955,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const run = (s, until) => { let i = 0; for (; i < s * 20 && !(until && until()); i++) step(st, ctx); return i / 20; };
   const eng = st.squads.find(q => q.team === 'blue' && q.type === 'engineer'), ek = String(eng.id), men = eng.unitIds.map(id => st.units.find(u => u.id === id));
   const [t1, t2] = st.units.filter(u => u.kind === 'truck' && u.team === 'blue'), tk1 = String(t1.squad), tk2 = String(t2.squad);
-  for (const u of st.units) { if (u.team === 'red' && !G.isVehicle(u) && !u.mounted) { u.x = u.y = -1e6; } u.ammo = 0; u.grenades = 0; u.shells = 0; u.rounds = 0; }   // nobody shoots: this checks the stores, wire and mines
+  for (const u of st.units) { if (u.team === 'red' && !G.isVehicle(u) && !u.mounted) { u.x = u.y = -1e6; } u.ammo = 0; u.shells = 0; u.rounds = 0; }   // nobody shoots: this checks the stores, wire and mines
   // the trucks start with HE (no guns: empty); wire and mines can go anywhere a truck can drive, no gun needed
   const ex = men[0].x, ey = men[0].y, drop = nvs(terrain, ex + 10, ey, 60, true);
   applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: [tk1], ammo: 'wire', x: drop[0], y: drop[1] }); assert(t1.run && t1.run.ammo === 'wire', 'wire run accepted without a gun nearby');
@@ -1065,7 +1064,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const red = st.units.find(u => u.team === 'red'), d0 = men[0], sq = (x, y, r) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
   // objective 1 around the first defender (the others well away from it)
   V.objectives[0].poly = sq(d0.x, d0.y, 30); for (const u of men.slice(1)) { u.x = d0.x + 400; u.y = d0.y; }
-  red.x = d0.x + 10; red.y = d0.y; red.building = null; for (const u of men) { u.ammo = 0; u.grenades = 0; }
+  red.x = d0.x + 10; red.y = d0.y; red.building = null; for (const u of men) { u.ammo = 0; }
   for (let i = 0; i < 20 * 15; i++) step(st, ctx);
 assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.def, 1); assert.equal(st.inv.att, 1);
   d0.alive = false; d0.hp = 0; for (let i = 0; i < 20 * 5; i++) step(st, ctx); assert.equal(st.inv.cur, 0, 'taken only after holding it');
@@ -1112,7 +1111,7 @@ assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.
   assert.equal(st.squads.filter(q => q.team === 'red').length, 3);
   const roads = map.roads.filter(r => !r.bridge && !r.foot && !r.area && r.width >= 4), L = roads[0].line, at = t => [L[0][0] + (L[1][0] - L[0][0]) * t, L[0][1] + (L[1][1] - L[0][1]) * t];
   applyCommand(st, ctx, { team:'blue', type:'buy', at:'base', item:'rifle' });
-  const blue = st.units.filter(u => u.team === 'blue'), red = st.units.filter(u => u.team === 'red'); for (const u of [...blue, ...red]) { u.ammo = 0; u.grenades = 0; u.at = null; }
+  const blue = st.units.filter(u => u.team === 'blue'), red = st.units.filter(u => u.team === 'red'); for (const u of [...blue, ...red]) { u.ammo = 0; u.at = null; }
   const d0 = blue[0], sq = (x, y, r) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
   const V = st.invasion; V.objectives[0].poly = sq(d0.x, d0.y, 30); for (const u of red) { u.x = d0.x + 2000; u.y = d0.y; u.building = null; u.path = []; u.order = null; }
   const m0 = st.musters.blue.money; for (let i = 0; i < 20 * 60; i++) step(st, ctx);
@@ -1147,6 +1146,23 @@ assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.
   send({ type: 'resupply', groups: [String(h.squad)], loads: Array.from({ length: 8 }, (_, k) => ({ cal: 'l118', ammo: k % 2 ? 'wire' : 'he' })) });
   for (i = 0; i < 20 * 300 && h.run; i++) step(st, ctx);
   assert.equal(h.loads.length, 8, 'a Chinook brings back eight crates');
+  assert.equal(G.CATALOGUE.find(c=>c.id==='chinook').section,'Logistics section');
+  const groups=[String(h.squad)];
+  send({type:'dropCrate',groups});
+  const crate=st.crates.at(-1);
+  crate.n=7;
+  const pickup={type:'airPickup',groups,crate:crate.id};
+  send({...pickup,team:'red'});
+  assert(!h.run && h.loads.length===7,'only the owning team can order a pickup');
+  send(pickup);
+  assert(h.run?.retrieve===crate.id);
+  send({type:'stop',groups});
+  assert(!h.run && st.crates.includes(crate),'cancelling keeps cargo on the ground');
+  send(pickup);
+  for (i=0;i<20*12 && h.run;i++) step(st,ctx);
+  assert.equal(h.loads.length,8);
+  assert.equal(h.loads.at(-1).n,7);
+  assert(!st.crates.includes(crate),'a partial crate can only be loaded once');
   const red = st.units.find(u => u.team === 'red' && u.alive && !u.kind);
   Object.assign(red, { x: h.x + Math.cos(h.facing + Math.PI / 2) * 150, y: h.y + Math.sin(h.facing + Math.PI / 2) * 150, building: null, floor: 0, layer: 0, hp: 100 });
   const gR = st.units.find(u => u.vehicle === h.id && u.door === 1), gL = st.units.find(u => u.vehicle === h.id && u.door === -1), aR = gR.ammo, aL = gL.ammo;

@@ -75,8 +75,8 @@ the counts, progress and time left at the current pace. Tap **Objectives** to fo
 Captured sites stay taken. Attackers win by taking all five in order. Defenders win if the **120-minute** game
 clock expires first. The dashed line near Morecambe marks the area defenders cannot enter.
 
-**Preparation time (Dec 16).** Every Invasion opens with **7 minutes of preparation** (`INVASION.prep`). The defenders can
-do anything. The attackers can buy their force, deploy on protected roads and give orders, but nothing of theirs moves or
+**Preparation time (Dec 16).** Every Invasion opens with **6 minutes of preparation** (`INVASION.prep`). Defenders can
+buy, build and move. Combat and capture start at the end of preparation. The attackers can buy their force, deploy on protected roads and give orders, but nothing of theirs moves or
 fires until it ends. The clock shows "Prep" while it runs. The 120-minute game clock starts when it ends.
 
 **Map edges (Dec 16).** The map was trimmed by 1 km on the west, 0.5 km on the east and 0.5 km on the north (`CROP` in
@@ -91,13 +91,16 @@ Bay Gateway (A683) until it meets the old line near Slyne. The edge runs 40 m no
 open to defenders. Three objective 1 sites fell inside it and were dropped: Beaumont Gate Farm, Watery Lane estate
 and Lancaster and Morecambe College.
 
-**Attacking AI (Dec 16).** With **Play alone** as the defender, the computer plays the attackers with the attacker's
-£100M (`public/src/sim/redai.js`). Twenty seconds before preparation ends it buys a wave of five rifle squads and a
-tank, at Morecambe HQ and on the roads that come in over the north edge of the map. When preparation ends every
-squad hurries to a point inside Objective 1, slowing down in the last 250 m; squads that stop short get a new point.
-When fewer than 45% of the last wave is still fighting (and at least 150 s have passed) it buys another wave while
-the money lasts, and after a capture it goes for the next objective. It is simple on purpose: no flanking, smoke or
-artillery yet. The Dalton Square pairs are gone in this mode.
+**Solo play** offers three choices.
+
+- **Defend against the computer** puts the attacking computer in charge of its £100M budget.
+  It buys five squads and a tank before preparation ends. Squads move to the active objective
+  from the army base and northern roads. The tank slows down if it gets ahead of the infantry.
+  The computer can buy another wave after losses and moves on after a capture.
+- **Attack the computer** starts with computer defenders assigned to the first objective and a
+  reserve squad heading to the second. Survivors regroup at the next objective after a capture.
+  Reinforcements come out of the normal defender budget.
+- **Practise attacking** leaves the objectives undefended.
 
 **Invasion funds** start at £80M for the defender and £100M for the attacker. Defenders earn £0.1M per minute
 while at least one soldier is inside the active objective. Attackers earn £20M per capture. A side with nobody
@@ -229,14 +232,17 @@ Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 | Support | Sniper team (M2010 sniper + spotter who sees as far; holds under shellfire) | £1.5M | 2 |
 | Medical | Medic team (3 medics) | £1.5M | 3 |
 | Armour | M1A2 Abrams tank | £20M | 4 |
-| Aviation | CH-47 Chinook (2 pilots, 2 door gunners with M240s; 33 seats; 6 crates inside + 2 slung, crates take no seats) | £50M | 4 |
+| Logistics | CH-47 Chinook (2 pilots and 2 door gunners) | £50M | 4 |
 
-**Chinook** (sim/air.js): moved like a vehicle (drag its marker), it lifts off, flies straight there over everything at
-up to 300 km/h, 60 m up, and lands on the nearest clear open ground (no buildings, trees, water or bridges within 10 m;
-defenders never in the no-entry zone). Board (B) and Let them out (U) work as for a truck, once it has landed; Let them
-out while flying = out as soon as it lands. Resupply shows eight crate choices. Each door gunner fires at enemy soldiers
-on his own side. In the air nothing can hit it (there is no anti-aircraft weapon yet); landed, it is a soft target.
-It is not used for supply missions or objective deliveries, which follow roads.
+**Chinook** is in **Deploy → Logistics section**. It carries 33 passengers and eight crates,
+six inside and two slung underneath. Select the helicopter, then choose one of these actions.
+
+- **Resupply** collects your choice of up to eight crates and returns to the starting point.
+- **Pick up crate** retrieves a friendly crate from the map. Choose it by grid reference.
+  There must be a clear landing within 40 m. A partially used crate keeps its remaining supplies.
+  Stop or move the helicopter to cancel a pickup.
+- Drag the marker to fly to a destination. Wait for the helicopter to land and tap **Drop crate**
+  once per crate. Boarding and unloading passengers also require a landing.
 
 **Infantry and tanks** (sim/armour.js, Dec 17): only men within 4.5 m of the wall facing the enemy can see out of a
 building or be seen in it. Men without an anti-tank weapon never fire at a tank; when an enemy tank can see them they
@@ -272,13 +278,12 @@ You command a 9-man US Army rifle squad, Firefight-style, in two fire teams:
 |---|---|
 | Squad Leader, M4A1 carbine | Team Leader, M4A1 carbine |
 | Team Leader, M4A1 carbine | Automatic Rifleman, M249 light machine gun |
-| Automatic Rifleman, M249 light machine gun | Grenadier, M4A1 + M320 grenade launcher |
-| Grenadier, M4A1 + M320 grenade launcher | Rifleman, M4A1 carbine |
+| Automatic Rifleman, M249 light machine gun | Rifleman, M4A1 carbine |
+| Rifleman, M4A1 carbine | Rifleman, M4A1 carbine |
 | Rifleman (marksman), M110A1 rifle | |
 
-The roles matter: the M249s put down the most suppression; grenadiers lob 40 mm grenades (12 each) at enemies
-35-300 m away, which kill close in and suppress over about 12 m, but never near their own men; the marksman hits
-hard at long range. Each soldier is a counter (team colour, facing tick, fire-team letter; a square with a floor
+Riflemen carry hand-thrown frag and smoke grenades. Grenade launchers have been removed.
+Each soldier is a counter (team colour, facing tick, fire-team letter; a square with a floor
 number inside a building).
 
 - Left-click a soldier (or drag a box) to select the squad. Click him again to select just his fire team, again for
@@ -472,21 +477,30 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
 ## Combat model (Firefight-inspired)
 
 - Weapons: SMG (leader), LMG (gunner), rifles, each with its own rate of fire, range, damage, suppression and ammo.
+- **Return fire** works on both sides. Nearby squadmates share an approximate last contact for six seconds.
+  Troops can interrupt a move, turn, fire back and resume their route. If the enemy disappears they may
+  suppress the last reported area. This automatic response cannot wound an unseen soldier and stops
+  when only a quarter of their ammunition remains.
+- **Fire superiority** depends on recent shooting in the area. When incoming fire outweighs friendly
+  replies, suppression fades more slowly and soldiers shoot less accurately. Support from squadmates
+  reduces the pressure. Small-arms hit chances are capped at 72% per shot or burst.
+- **Cover** can interrupt movement under heavy fire or when someone spots a tank. Soldiers at fixed
+  posts hold their position. In the open, others seek nearby cover if they can reach it.
 - **Suppression:** every shot at a soldier, hit or miss, adds suppression, and so do near misses on their neighbours.
   Pinned soldiers (orange bar over 65) go prone, crawl slowly, fire less and shoot badly. It fades with time, faster in buildings.
 - **Morale:** drops when under heavy fire, when hit, and when a friend dies nearby. Below 20 a soldier breaks and flees
   and ignores orders until morale recovers above 45.
 - **Facing:** a soldier sees and fights best to his front (a 120 degree arc, up to 250 m). An enemy who comes from the
   flank or behind is only noticed if heard, very close, or firing, and the soldier needs about 2 s (longer when
-  suppressed) to turn before he can fire back; men on the move can't turn to fire at all. Shots into a flank or back
+  suppressed) to turn before he can fire back. Shots into a flank or back
   hit more often (1.35x), do 1.5x the damage and suppress more. Facing the shooter while still makes you a bit harder to hit.
 - **The tank:** its crew sees through the turret's sights (a 120 degree arc out to 500 m). An enemy outside that arc
   is only noticed by the sound of his firing (or if very close); the crew then needs 1.5 s to hand him to the gunner,
   and the turret swings round at 24 degrees a second (half a turn takes 7.5 s, from the RUW mod's Abrams file), so
   an enemy behind the tank gets about 9 s before it fires back. The gun is stabilised, so it can turn and fire on the
   move. It uses the 120 mm main gun (high explosive, one round every 7 s, 40 rounds) on enemies in buildings, in
-  groups or beyond 300 m, and the coaxial M240 machine gun on the rest. Rifles, machine guns and 40 mm grenades
-  can't hurt it, so the enemy doesn't waste rounds on it; there are no enemy anti-tank weapons yet.
+  groups or beyond 300 m, and the coaxial M240 machine gun on the rest. Soldiers avoid wasting rifle rounds
+  on armour. Stationary troops indoors are harder for a tank to spot until they move or fire.
 - **Cover:** hedges and trees reduce hits and suppression, buildings more so. Prone soldiers are harder to see over hedges.
 - Soldier sprites and weapon sounds come from the Firefight RUW mod (see Textures). Press **M** to mute.
 
@@ -535,7 +549,7 @@ drive over them. Other bridges: road bridges take vehicles, foot and cycle bridg
 
 ### Two players online (Dec 13)
 
-Use **Play alone** to defend against the attacking AI, or **Practise attacking** to try deployment and capture without an opponent.
+The solo choices let you play either side against the computer or practise attacking without opposition.
 For two players, tap **Start a game for two**, pick a side and share the four-letter code. The other player
 enters the code under **Join a game**. Both players buy units on the map and can pause, resume or change speed.
 
