@@ -550,9 +550,9 @@ export function makeRenderer(canvas, map, assets = {}) {
     }
     const unitR = u => u.kind === 'tank' ? TANK_LEN * 0.6 : u.kind === 'truck' || u.kind === 'gun' ? 5 : r;
     const cover = new Map();
-    for (const u of shown) { if (u.layer || (u.building != null)) continue;
+    for (const u of shown) { if (u.layer || (u.building != null) || u.heli) continue;
       if (underBridge(u.x, u.y)) cover.set(u.id, 'bridge'); else if (treesNear(u.x, u.y, 0).length) cover.set(u.id, 'tree'); }
-    const under = shown.filter(u => cover.has(u.id)), over = shown.filter(u => !cover.has(u.id));
+    const under = shown.filter(u => cover.has(u.id)), over = shown.filter(u => !cover.has(u.id)).sort((a, b) => (a.alt || 0) - (b.alt || 0));   // helicopters in the air over everything
     for (const u of under) drawUnit(u);
     if (under.length) {
       const ub = under.filter(u => cover.get(u.id) === 'bridge');
@@ -584,6 +584,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       }
       if (u.kind === 'tank') { drawTank(u, sel); return; }
       if (u.kind === 'gun') { drawGun(u, sel); return; }
+      if (u.heli) { drawHeli(u, sel, state.units.filter(p => p.alive && p.ride === u.id).length, state.time); return; }
       if (u.kind === 'truck') { drawTruck(u, sel, state.units.filter(p => p.alive && p.ride === u.id).length); return; }
       if (u.mounted) return;   // riding in a truck
       ctx.globalAlpha = u.alive ? 1 : 0.6;
@@ -643,6 +644,7 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.beginPath(); ctx.arc(sx, py, 13, Math.PI * 0.8, Math.PI * 2.2); ctx.lineTo(sx, sy); ctx.closePath(); ctx.fill(); ctx.stroke();
         ctx.fillStyle = PD;
         if (p.kind === 'tank') { ctx.fillRect(sx - 7, py - 2, 14, 7); ctx.beginPath(); ctx.arc(sx, py - 2, 4, Math.PI, 0); ctx.fill(); ctx.fillRect(sx, py - 5, 9, 2); }   // a tank: hull, turret, gun
+        else if (p.kind === 'heli') { ctx.fillRect(sx - 9, py - 2, 18, 5); ctx.lineWidth = 1.6; ctx.strokeStyle = PD; for (const hx of [-6, 6]) { ctx.beginPath(); ctx.moveTo(sx + hx - 7, py - 4); ctx.lineTo(sx + hx + 7, py - 4); ctx.stroke(); } }   // a helicopter: body and two rotors
         else if (p.kind === 'truck') { ctx.fillRect(sx - 9, py - 4, 12, 8); ctx.fillRect(sx + 4, py - 2, 5, 6); ctx.beginPath(); ctx.arc(sx - 5, py + 5, 2, 0, 7); ctx.arc(sx + 5, py + 5, 2, 0, 7); ctx.fill(); }   // a lorry
         else if (p.kind === 'gun') { ctx.beginPath(); ctx.arc(sx - 3, py + 3, 3.5, 0, 7); ctx.fill(); ctx.save(); ctx.translate(sx - 3, py + 1); ctx.rotate(-0.55); ctx.fillRect(0, -1.3, 12, 2.6); ctx.restore(); ctx.fillRect(sx - 9, py + 3, 8, 2); }   // a field gun: wheel, raised barrel, trail
         else if (p.kind === 'mortar') { ctx.save(); ctx.translate(sx, py + 4); ctx.rotate(-0.9); ctx.fillRect(0, -2, 13, 4); ctx.restore(); ctx.fillRect(sx - 7, py + 4, 11, 2.5); ctx.fillRect(sx + 2, py - 2, 1.6, 8); }   // a mortar: tube, base plate, bipod
@@ -764,6 +766,40 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.restore();
     if (!u.alive) { ctx.strokeStyle = '#111'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(u.x - 1.6, u.y - 1.6); ctx.lineTo(u.x + 1.6, u.y + 1.6); ctx.moveTo(u.x + 1.6, u.y - 1.6); ctx.lineTo(u.x - 1.6, u.y + 1.6); ctx.stroke(); }
     else if (u.hp < 100) { const bw = 5, by = u.y - 3.2; ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, 0.5); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, 0.5); }
+    ctx.globalAlpha = 1;
+  }
+  // A CH-47 Chinook from above: a long olive fuselage, two big see-through rotor discs (front and back), its shadow
+  // falling away to the south-east as it climbs, slung crates under it, and the soldiers aboard as dots in the cabin.
+  function drawHeli(u, sel, riders = 0, time = 0) {
+    const col = u.alive ? COLOURS[u.team] : '#6b6b6b', z = cam.zoom, L = 15.5, W = 3.8, R = 9.1, hub = 5.9, alt = u.alt || 0;
+    ctx.globalAlpha = u.alive ? 1 : 0.7;
+    if (alt > 0.5) { const sh = alt * 0.35; ctx.save(); ctx.translate(u.x + sh, u.y + sh); ctx.rotate(u.facing || 0); ctx.fillStyle = 'rgba(20,24,20,.25)';
+      ctx.fillRect(-L / 2, -W / 2, L, W); for (const hx of [-hub, hub]) { ctx.beginPath(); ctx.arc(hx, 0, R, 0, 7); ctx.fill(); } ctx.restore(); }
+    if (L * z < 16) { const w = 11 / z, h = 5 / z; ctx.save(); ctx.translate(u.x, u.y); ctx.rotate(u.facing || 0); ctx.fillStyle = col; ctx.strokeStyle = sel ? '#ffd23a' : '#f4f2ea'; ctx.lineWidth = (sel ? 2 : 1.2) / z;
+      ctx.fillRect(-w, -h / 2, 2 * w, h); ctx.strokeRect(-w, -h / 2, 2 * w, h);
+      ctx.lineWidth = 1.2 / z; for (const hx of [-w * 0.75, w * 0.75]) { ctx.beginPath(); ctx.arc(hx, 0, w * 0.75, 0, 7); ctx.stroke(); }
+      ctx.restore(); ctx.globalAlpha = 1; return; }
+    ctx.save(); ctx.translate(u.x, u.y); ctx.rotate(u.facing || 0);
+    ctx.fillStyle = col; ctx.globalAlpha *= 0.55; ctx.fillRect(-L / 2 - 0.4, -W / 2 - 0.4, L + 0.8, W + 0.8); ctx.globalAlpha = u.alive ? 1 : 0.7;
+    if (sel) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = Math.max(0.25, 2 / z); ctx.strokeRect(-L / 2 - 0.6, -W / 2 - 0.6, L + 1.2, W + 1.2); }
+    // slung crates (the 7th and 8th) hang under the middle; the cabin's six go in a row inside
+    for (let i = 6; i < u.loads.length; i++) { ctx.save(); ctx.translate((i - 6.5) * 1.8, W / 2 + 1.4); ctx.scale(0.8, 0.8); crateShape(0, 0, u.loads[i].ammo, 0); ctx.restore(); }
+    ctx.fillStyle = '#4d5140'; ctx.beginPath(); ctx.moveTo(L / 2, 0); ctx.lineTo(L / 2 - 1.2, -W / 2); ctx.lineTo(-L / 2 + 0.8, -W / 2); ctx.lineTo(-L / 2, -W / 2 + 0.6); ctx.lineTo(-L / 2, W / 2 - 0.6); ctx.lineTo(-L / 2 + 0.8, W / 2); ctx.lineTo(L / 2 - 1.2, W / 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#2f3a40'; ctx.fillRect(L / 2 - 1.6, -W / 2 + 0.5, 0.6, W - 1);                       // cockpit glass
+    ctx.fillStyle = '#3c4033'; ctx.fillRect(-L / 2 + 0.2, -W / 2 + 0.6, 4, W - 1.2); ctx.fillRect(L / 2 - 4.6, -0.6, 3, 1.2);   // engine pods / rear pylon
+    for (let i = 0; i < Math.min(6, u.loads.length); i++) { ctx.save(); ctx.translate(-2.6 + i * 1.15, 0); ctx.scale(0.5, 0.5); crateShape(0, 0, u.loads[i].ammo, Math.PI / 2); ctx.restore(); }
+    if (u.alive) { ctx.fillStyle = col; for (let k = 0; k < riders; k++) { ctx.beginPath(); ctx.arc(4.2 - Math.floor(k / 2) * 0.33, k % 2 ? 1.25 : -1.25, 0.17, 0, 7); ctx.fill(); } }
+    // rotors: a pale disc each, and the blades (turning while it is running)
+    const running = u.alive && (alt > 0 || u.order), spin = running ? time * 25 : 0.4;
+    for (const [hx, dir] of [[hub, 1], [-hub, -1]]) {
+      ctx.fillStyle = running ? 'rgba(225,225,215,.3)' : 'rgba(0,0,0,0)'; ctx.beginPath(); ctx.arc(hx, 0, R, 0, 7); ctx.fill(); if (running) { ctx.strokeStyle = 'rgba(30,30,30,.4)'; ctx.lineWidth = Math.max(0.12, 1 / z); ctx.stroke(); }
+      ctx.strokeStyle = running ? 'rgba(40,40,40,.35)' : 'rgba(35,35,30,.85)'; ctx.lineWidth = 0.45;
+      for (let b = 0; b < 3; b++) { const a = dir * spin + b * 2.094 + (dir < 0 ? 1 : 0); ctx.beginPath(); ctx.moveTo(hx, 0); ctx.lineTo(hx + Math.cos(a) * R, Math.sin(a) * R); ctx.stroke(); }
+      ctx.fillStyle = '#2a2c24'; ctx.beginPath(); ctx.arc(hx, 0, 0.45, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+    if (!u.alive) { ctx.strokeStyle = '#111'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(u.x - 3, u.y - 3); ctx.lineTo(u.x + 3, u.y + 3); ctx.moveTo(u.x + 3, u.y - 3); ctx.lineTo(u.x - 3, u.y + 3); ctx.stroke(); }
+    else if (u.hp < 100) { const bw = 8, by = u.y - R - 1; ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, 0.6); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, 0.6); }
     ctx.globalAlpha = 1;
   }
   // A pallet of shell boxes (olive boxes for HE, grey-green with a white band for smoke), drawn at the current origin.

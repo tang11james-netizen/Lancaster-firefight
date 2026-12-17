@@ -173,7 +173,7 @@ export function takeCover(s, ctx, hit, stopWork) {
     u.shelter = { until: s.time + COVER_TIME, resume };
     stopWork(s, [u]);
     u.runner = null; u.breach = null; u.fetch = null; u.targetId = null;
-    const near = freeShelter(s, ctx.terrain, u);
+    const near = u.building == null && freeShelter(s, ctx.terrain, u);   // men in a building stay in it (Dec 17): its walls are their cover
     if (near) {   // into the shelter
       halt(u); u.shelter.at = near.h.id;
       u.order = { kind: 'cover', x: near.x, y: near.y, building: null, floor: 0, mode: 'hurry' };

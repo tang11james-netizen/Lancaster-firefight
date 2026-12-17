@@ -214,11 +214,11 @@ Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 
 | Section | Item | Cost | Men |
 |---|---|---|---|
-| Rifle | Rifle squad (Alpha + Bravo, as below) | £3M | 9 |
+| Rifle | Rifle squad (Alpha + Bravo, as below) | £1.1M | 9 |
 | Rifle | Rifle squad, Bravo = **Carl Gustaf anti-tank team** (team leader, M3E1 84 mm gunner with 6 rounds out to 700 m, assistant gunner, M249) | £4.5M | 9 |
-| Rifle | Rifle squad, Bravo = **Javelin anti-tank team** (gunner with 3 missiles out to 2.5 km, one kills a tank) | £6M | 9 |
+| Rifle | **Weapons squad**: squad leader, two Javelin gunners (reusable launch unit, 2 missiles each, 2.5 km, one hit kills a tank) and a rifleman; Bravo = team leader, two M240 machine gunners (600 m) and two riflemen | £3M | 9 |
 | Rifle | Rifle squad, Bravo = **marksman team** (team leader, two snipers with M2010 rifles: very accurate, 900 m, see 450 m ahead; spotter with an M110A1) | £4.5M | 9 |
-| Combat engineer | Engineer squad (A/B teams; fights as infantry for now) | £5M | 9 |
+| Combat engineer | Engineer squad (A/B teams; fights as infantry for now) | £1.5M | 9 |
 | Artillery | British L118 105 mm Light Gun | £1.5M | 6 |
 | Artillery | M120 120 mm heavy mortar | £8M | 8 |
 | Artillery | M252 81 mm medium mortar, carried by its section | £5M | 9 |
@@ -229,6 +229,22 @@ Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 | Support | Sniper team (M2010 sniper + spotter who sees as far; holds under shellfire) | £1.5M | 2 |
 | Medical | Medic team (3 medics) | £1.5M | 3 |
 | Armour | M1A2 Abrams tank | £20M | 4 |
+| Aviation | CH-47 Chinook (2 pilots, 2 door gunners with M240s; 33 seats; 6 crates inside + 2 slung, crates take no seats) | £50M | 4 |
+
+**Chinook** (sim/air.js): moved like a vehicle (drag its marker), it lifts off, flies straight there over everything at
+up to 300 km/h, 60 m up, and lands on the nearest clear open ground (no buildings, trees, water or bridges within 10 m;
+defenders never in the no-entry zone). Board (B) and Let them out (U) work as for a truck, once it has landed; Let them
+out while flying = out as soon as it lands. Resupply shows eight crate choices. Each door gunner fires at enemy soldiers
+on his own side. In the air nothing can hit it (there is no anti-aircraft weapon yet); landed, it is a soft target.
+It is not used for supply missions or objective deliveries, which follow roads.
+
+**Infantry and tanks** (sim/armour.js, Dec 17): only men within 4.5 m of the wall facing the enemy can see out of a
+building or be seen in it. Men without an anti-tank weapon never fire at a tank; when an enemy tank can see them they
+move to a spot in the same building it can't see, and come back to the windows 10 s after it stops seeing them.
+Anti-tank gunners notice vehicles further away (Javelin 8x, others 2.4x their normal view), move to a window facing a
+tank their side has seen, and step back from it while reloading. A 120 mm round bursts on one floor: the floors above
+and below are mostly shielded. Defenders in a building stay in it under shellfire, and broken men fall back inside
+their building rather than running out into the street.
 
 Rifle squads, engineers, medics and mortar sections start near Lancaster Castle (spread out behind it), vehicles on the
 roads behind them.
@@ -357,8 +373,9 @@ number inside a building).
   18 rear seats. A truck can carry three crates, two crates with six passengers, one crate with
   twelve passengers, or eighteen passengers alone. Assigned trucks keep space for their crews.
   - **Drop crate** stops the truck and puts the first crate behind it.
-  - **Resupply** drives to base, fills all free crate spaces with the selected supply type, and
-    returns to the starting point with the crates on board. Existing cargo stays on board.
+  - **Resupply**: choose each of the three crates in the three boxes beside it (any mix, or "— empty —"), then press
+    Resupply. The truck drives to base, loads them into its free crate spaces (in that order) and returns to the
+    starting point with them on board. Existing cargo stays on board.
   - **Deliver to map (L)** takes one crate to the point you choose. If needed, the truck visits
     base first and can exchange one crate there when full. Moving or stopping cancels the trip.
 - **Combat engineers: barbed wire and anti-tank mines** (Dec 14). Engineer crates can go anywhere a truck can drive.
