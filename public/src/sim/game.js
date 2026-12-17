@@ -32,6 +32,8 @@ export const WEAPONS = {
   carbine: { name: 'M4A1 carbine', interval: 1.1, range: 210, acc: 0.6, dmg: 34, sup: 12, rounds: 210, burst: 1, snd: 'rifle' },
   m249:  { name: 'M249 light machine gun', interval: 0.5, range: 260, acc: 0.38, dmg: 24, sup: 14, rounds: 600, burst: 4, snd: 'lmg' },
   gren:  { name: 'M4A1 + M320 grenade launcher', interval: 1.1, range: 210, acc: 0.6, dmg: 34, sup: 12, rounds: 210, burst: 1, snd: 'rifle', grenades: 12 },
+  // weapons squad (Dec 17): M240 medium machine gun, 7.62 mm, belt fed. Longer reach than the M249. My numbers.
+  m240:  { name: 'M240 machine gun', interval: 0.5, range: 600, acc: 0.38, dmg: 30, sup: 18, rounds: 800, burst: 5, snd: 'lmg' },
   dmr:   { name: 'M110A1 marksman rifle', interval: 2.2, range: 330, acc: 0.78, dmg: 48, sup: 14, rounds: 100, burst: 1, snd: 'rifle' },
   // marksman (sniper) team: M2010 .300 Win Mag bolt-action rifles, scoped, very accurate a long way out
   sniper: { name: 'M2010 sniper rifle', interval: 3.5, range: 900, acc: 0.92, dmg: 90, sup: 20, rounds: 60, burst: 1, snd: 'rifle' },
@@ -226,13 +228,20 @@ const ENGINEERS = [{ role: 'Squad Leader', rank: 'SSgt', weapon: 'carbine', team
 // position under mortar and artillery fire, like a fixed post (field.js takeCover).
 const HMG_TEAM = [{ role: 'HMG Gunner', rank: 'Spc', weapon: 'hmg', extra: { fixed: true, tag: 'H' } }, { role: 'Assistant Gunner', rank: 'Pfc', weapon: 'carbine', extra: { fixed: true } }];
 const SNIPER_TEAM = [{ role: 'Sniper', rank: 'Sgt', weapon: 'sniper', extra: { fixed: true, tag: 'S' } }, { role: 'Spotter', rank: 'Spc', weapon: 'dmr', extra: { fixed: true, spotter: true } }];
+// Weapons squad (Dec 17, Yusuf): squad leader + two Javelin gunners, each with a reusable launch unit (CLU) and
+// 2 missiles, + a rifleman; Bravo = team leader, two M240 gunners and two riflemen.
+const WEAPONS_SQUAD = [{ role: 'Squad Leader', rank: 'SSgt', weapon: 'carbine', team: 'A' },
+  { role: 'Javelin Gunner', rank: 'Spc', weapon: 'carbine', team: 'A', at: 'javelin', atRounds: 2 }, { role: 'Javelin Gunner', rank: 'Spc', weapon: 'carbine', team: 'A', at: 'javelin', atRounds: 2 },
+  { role: 'Rifleman', rank: 'Pfc', weapon: 'carbine', team: 'A' },
+  { role: 'Team Leader', rank: 'Sgt', weapon: 'carbine', team: 'B' }, { role: 'Machine Gunner', rank: 'Spc', weapon: 'm240', team: 'B' }, { role: 'Machine Gunner', rank: 'Spc', weapon: 'm240', team: 'B' },
+  { role: 'Rifleman', rank: 'Pfc', weapon: 'carbine', team: 'B' }, { role: 'Rifleman', rank: 'Pfc', weapon: 'carbine', team: 'B' }];
 const MEDICS = [{ role: 'Senior Medic', rank: 'Sgt' }, { role: 'Combat Medic', rank: 'Spc' }, { role: 'Combat Medic', rank: 'Spc' }];
 const TEAMS_AB = (b = 'Bravo') => [{ key: 'A', name: 'Alpha' }, { key: 'B', name: b }];
 // Infantry-type sections: roster, fire teams, and what the squad is called.
 export const SQUAD_TYPES = {
   rifle: { roster: ROSTER, teams: TEAMS_AB(), name: n => `${ordinal(n)} Squad` },
   rifle_cg: { roster: [...ALPHA, ...BRAVO_AT('cg')], teams: TEAMS_AB('Bravo AT'), name: n => `${ordinal(n)} Squad` },
-  rifle_jav: { roster: [...ALPHA, ...BRAVO_AT('javelin')], teams: TEAMS_AB('Bravo AT'), name: n => `${ordinal(n)} Squad` },
+  rifle_wpn: { roster: WEAPONS_SQUAD, teams: [{ key: 'A', name: 'Alpha Javelin' }, { key: 'B', name: 'Bravo MG' }], name: n => `${ordinal(n)} Squad` },
   rifle_mk: { roster: [...ALPHA, ...BRAVO_MARKSMAN], teams: TEAMS_AB('Bravo Marksman'), name: n => `${ordinal(n)} Squad` },
   engineer: { roster: ENGINEERS.map(r => ({ ...r, extra: { eng: true } })), teams: TEAMS_AB(), name: n => `${ordinal(n)} Engineer Squad` },
   hmg_team: { roster: HMG_TEAM, teams: [], name: n => `HMG Team ${n}`, formation: 'line' },
@@ -246,11 +255,11 @@ function ordinal(n) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n 
 // The defender starts with nothing and spends a budget ($ million) on sections. Costs are game picks.
 export const DEFENDER_BUDGET = 80, BUDGET = 100, MAX_EACH = 8;
 export const CATALOGUE = [
-  { id: 'rifle', section: 'Rifle section', name: 'Rifle squad', cost: 3, men: 9, desc: 'Alpha (squad leader, team leader, M249 gunner, grenadier, marksman) + Bravo (team leader, M249, grenadier, rifleman).' },
+  { id: 'rifle', section: 'Rifle section', name: 'Rifle squad', cost: 1.1, men: 9, desc: 'Alpha (squad leader, team leader, M249 gunner, grenadier, marksman) + Bravo (team leader, M249, grenadier, rifleman).' },
   { id: 'rifle_cg', section: 'Rifle section', name: 'Rifle squad, Bravo = Carl Gustaf anti-tank team', cost: 4.5, men: 9, desc: 'Bravo: team leader, Carl Gustaf 84 mm gunner (6 rounds, 700 m), assistant gunner, M249. Fires at vehicles and at enemies in buildings.' },
-  { id: 'rifle_jav', section: 'Rifle section', name: 'Rifle squad, Bravo = Javelin anti-tank team', cost: 6, men: 9, desc: 'Bravo: team leader, Javelin gunner (3 missiles, 2.5 km, kills a tank), assistant gunner, M249.' },
+  { id: 'rifle_wpn', section: 'Rifle section', name: 'Weapons squad', cost: 3, men: 9, desc: 'Squad leader, two Javelin gunners (reusable launch unit, 2 missiles each, 2.5 km, one hit kills a tank), two M240 machine gunners, a team leader and three riflemen.' },
   { id: 'rifle_mk', section: 'Rifle section', name: 'Rifle squad, Bravo = marksman team', cost: 4.5, men: 9, desc: 'Bravo: team leader, two snipers with M2010 rifles (very accurate, see 450 m), spotter with an M110A1.' },
-  { id: 'engineer', section: 'Combat engineer section', name: 'Combat engineer squad', cost: 5, men: 9, desc: 'Builds defences when matching supplies reach the objective.' },
+  { id: 'engineer', section: 'Combat engineer section', name: 'Combat engineer squad', cost: 1.5, men: 9, desc: 'Builds defences when matching supplies reach the objective.' },
   { id: 'l118', section: 'Artillery section', name: 'L118 105 mm Light Gun', cost: 1.5, men: 6, desc: 'British Army field gun with six crew, 6–8 rounds per minute. Includes its own transport truck. A soldier watching the target improves accuracy after the first impact.' },
   { id: 'm120', section: 'Artillery section', name: 'M120 120 mm heavy mortar', cost: 8, men: 8, desc: 'Eight crew. Includes its own transport truck. 200 m - 7.2 km, 1 round / 8 s.' },
   { id: 'm252', section: 'Artillery section', name: 'M252 81 mm medium mortar', cost: 5, men: 9, desc: 'Carried on foot by 9 men (incl. forward observer). 80 m - 5.9 km, 1 round / 4 s.' },
@@ -495,7 +504,7 @@ function forces(state, map, terrain) {
   };
   // One soldier from a roster line (rank, role, fire team, weapon; smoke grenades: 2 for each leader, 1 for everyone else).
   const man = (team, x, y, ro, extra = {}) => add(team, x, y, { name: `${ro.rank} ${NAMES[(state.nextId - 1) % NAMES.length]}`, role: ro.role, fireteam: ro.team || null, weapon: ro.weapon || 'carbine',
-    smoke: /Leader|Sergeant/.test(ro.role) ? 2 : 1, ...(ro.at ? { at: { kind: ro.at, n: AT[ro.at].rounds }, atCd: 0 } : {}), ...(ro.extra || {}), ...extra });
+    smoke: /Leader|Sergeant/.test(ro.role) ? 2 : 1, ...(ro.at ? { at: { kind: ro.at, n: ro.atRounds ?? AT[ro.at].rounds }, atCd: 0 } : {}), ...(ro.extra || {}), ...extra });
   const byId = id => state.units.find(u => u.id === id);
   const B = map.bounds, inMap = (x, y) => [Math.min(B.maxX - 20, Math.max(B.minX + 20, x)), Math.min(B.maxY - 20, Math.max(B.minY + 20, y))];
   // A bought force for one team: sections on foot around (ax, ay), vehicles on the roads behind them. back = the angle
@@ -508,7 +517,7 @@ function forces(state, map, terrain) {
     const spots = []; for (let i = -9; i <= 2; i++) for (let j = -7; j <= 7; j++) spots.push([i * 34, j * 34]);
     spots.sort((a, b) => (Math.hypot(a[0], a[1]) + Math.max(0, a[0]) * 1.5) - (Math.hypot(b[0], b[1]) + Math.max(0, b[0]) * 1.5));   // spread out behind the start point first
     let spotK = 0; const numbered = counters[team], first = state.squads.length;
-    for (const type of ['rifle', 'rifle_cg', 'rifle_jav', 'rifle_mk', 'engineer', 'hmg_team', 'sniper_team', 'medic', 'm252', 'm224']) for (let k = 0; k < (buy[type] || 0); k++) {
+    for (const type of ['rifle', 'rifle_cg', 'rifle_wpn', 'rifle_mk', 'engineer', 'hmg_team', 'sniper_team', 'medic', 'm252', 'm224']) for (let k = 0; k < (buy[type] || 0); k++) {
       const ST = SQUAD_TYPES[type], [ox, oy] = rot(...spots[spotK++ % spots.length]), [cx, cy] = nearestOpen(terrain, ...inMap(bx0 + ox, by0 + oy)), form = ST.formation || 'arrow';
       const nameKey = type.startsWith('rifle') ? 'rifle' : type === 'm252' || type === 'm224' ? 'mortar' : type; numbered[nameKey] = (numbered[nameKey] || 0) + 1;
       const slots = formationSlots(form, ST.roster.length, cx, cy, face), ids = ST.roster.map((ro, j) => { const [x, y] = nearestOpen(terrain, ...slots[j]); return man(team, x, y, ro, { squad: sid, facing: face }).id; });

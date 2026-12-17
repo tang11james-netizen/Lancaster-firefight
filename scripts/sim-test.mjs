@@ -791,9 +791,9 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
 {
   const G = await import('../public/src/sim/game.js');
   const { CATALOGUE, BUDGET, cleanArmy, armyCost, DEFAULT_ARMY, groupOf, gunOfGroup, crewOf, crewWork, ART, AT, MEDIC, isVehicle } = G;
-  assert.equal(armyCost(DEFAULT_ARMY), 28); assert(armyCost(cleanArmy({ tank: 8, rifle: 8 })) <= BUDGET, 'never over budget');
+  assert.equal(armyCost(DEFAULT_ARMY), 26.1); assert(armyCost(cleanArmy({ tank: 8, rifle: 8 })) <= BUDGET, 'never over budget');
   assert.deepEqual(cleanArmy({ tank: 6 }), { tank: 5 }, 'five tanks is the whole budget'); assert.deepEqual(cleanArmy({ rifle: 99 }), { rifle: 8 }, 'at most 8 of each');
-  const army = { rifle: 2, rifle_cg: 1, rifle_jav: 1, rifle_mk: 1, engineer: 1, medic: 1, m252: 1, m224: 1, l118: 1, m120: 1, truck: 2 };
+  const army = { rifle: 2, rifle_cg: 1, rifle_wpn: 1, rifle_mk: 1, engineer: 1, medic: 1, m252: 1, m224: 1, l118: 1, m120: 1, truck: 2 };
   console.log('bought: £%sM of £%sM', armyCost(army), BUDGET); assert(armyCost(army) <= BUDGET);
   const st = createGame(map, terrain, { seed: 4, army }); st.paused = false;
   const blueSq = st.squads.filter(q => q.team === 'blue'), ids = new Set(st.squads.map(q => q.id));
@@ -804,7 +804,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   for (const q of blueSq.filter(q => q.kind === 'mortar' || q.kind === 'gun')) { const men = q.unitIds.length - (q.kind === 'gun' ? 1 : 0); assert.equal(men, q.kind === 'mortar' ? 9 : st.units.find(u => u.id === q.unitIds[0]).wpn === 'l118' ? 6 : 8, q.name); }
   const veh = st.units.filter(u => isVehicle(u) && !u.carried);
   for (const a of veh) for (const b of veh) if (a !== b) assert(Math.hypot(a.x - b.x, a.y - b.y) >= 11.9, 'vehicles parked apart');
-  const at = st.units.filter(u => u.at); assert.deepEqual(at.map(u => u.at.kind).sort(), ['cg', 'javelin']); assert.equal(st.units.filter(u => u.weapon === 'sniper').length, 2);
+  const at = st.units.filter(u => u.at); assert.deepEqual(at.map(u => u.at.kind).sort(), ['cg', 'javelin', 'javelin']); assert(at.filter(u => u.at.kind === 'javelin').every(u => u.at.n === 2), 'two missiles per Javelin gunner'); assert.equal(st.units.filter(u => u.weapon === 'm240').length, 2, 'two M240s'); assert.equal(st.units.filter(u => u.weapon === 'sniper').length, 2);
   const engSq = blueSq.find(q => q.type === 'engineer'); assert(engSq.teams.length === 2 && engSq.unitIds.length === 9);
   JSON.parse(JSON.stringify(st));
   for (const u of st.units) if (u.team === 'red') { u.x = u.y = -1e6; u.building = null; u.ammo = 0; }
@@ -868,7 +868,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
 // Two players: the attacker (red) buys a force too; the host's state reaches the other page exactly via deltas.
 {
   const { Encoder, applyDelta, prepareFull, smooth } = await import('../public/src/net/sync.js');
-  const st = createGame(map, terrain, { seed: 11, army: { rifle: 2, tank: 1 }, redArmy: { rifle: 2, rifle_jav: 1, l118: 1, truck: 1 } });
+  const st = createGame(map, terrain, { seed: 11, army: { rifle: 2, tank: 1 }, redArmy: { rifle: 2, rifle_wpn: 1, l118: 1, truck: 1 } });
   const red = st.units.filter(u => u.team === 'red'), redSq = st.squads.filter(q => q.team === 'red');
   assert(red.length > 30 && redSq.every(q => q.id >= 201), 'attacker force bought and numbered from 201');
   assert(redSq.some(q => q.kind === 'gun') && redSq.some(q => q.kind === 'truck'), 'attacker guns and trucks');
@@ -1029,7 +1029,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert.equal(st.musters.blue.posts.length,0,'defender troops spawn only at the army base');
   const post = st.sides.blue.base;
   for (const item of ['rifle','truck','tank']) send({type:'buy', at:'base', item});
-  assert.equal(st.musters.blue.spent, 3 + 1 + 20); assert.equal(G.musterLeft(st), 56);
+  assert(Math.abs(st.musters.blue.spent - 22.1) < 1e-9); assert(Math.abs(G.musterLeft(st) - 57.9) < 1e-9);
   const sq = st.squads.filter(q => q.team === 'blue'); assert.equal(sq.length, 3, 'squad, truck and tank');
   const men = st.units.filter(u => u.squad === sq[0].id); assert(men.every(u => Math.hypot(u.x - post.x, u.y - post.y) < 60), 'the squad is at the head of the column');
   assert.equal(sq[0].formation, 'column');
@@ -1107,8 +1107,8 @@ assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.
 {
   const G = await import('../public/src/sim/game.js'), IV = await import('../public/src/sim/invasion.js');
   const st = createGame(map, terrain, { seed: 21, muster: true, prep: 0, redArmy: { rifle: 2 } }); st.paused = false;
-  assert.equal(st.musters.blue.money, G.DEFENDER_BUDGET); assert.equal(st.musters.red.money, G.BUDGET - 6, 'the attacker\'s opening force comes out of his purse');
-  applyCommand(st, ctx, { team: 'red', type: 'buy', at: 'base', item: 'rifle' }); assert.equal(G.musterLeft(st, 'red'), G.BUDGET - 9, 'the attacker buys at his base during the game');
+  assert.equal(st.musters.blue.money, G.DEFENDER_BUDGET); assert(Math.abs(st.musters.red.money - (G.BUDGET - 2.2)) < 1e-9, 'the attacker\'s opening force comes out of his purse');
+  applyCommand(st, ctx, { team: 'red', type: 'buy', at: 'base', item: 'rifle' }); assert(Math.abs(G.musterLeft(st, 'red') - (G.BUDGET - 3.3)) < 1e-9, 'the attacker buys at his base during the game');
   assert.equal(st.squads.filter(q => q.team === 'red').length, 3);
   const roads = map.roads.filter(r => !r.bridge && !r.foot && !r.area && r.width >= 4), L = roads[0].line, at = t => [L[0][0] + (L[1][0] - L[0][0]) * t, L[0][1] + (L[1][1] - L[0][1]) * t];
   applyCommand(st, ctx, { team:'blue', type:'buy', at:'base', item:'rifle' });
@@ -1121,7 +1121,7 @@ assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.
   const a0 = st.musters.red.money; for (let i = 0; i < 20 * 11; i++) step(st, ctx); assert.equal(st.inv.cur, 1); assert(Math.abs(st.musters.red.money - (a0 + IV.INVASION.bonus)) < 1e-6, 'bonus for the capture');
   assert.equal(st.winner, null, 'the defender has nobody left but still has money: still in it');
   for (let k = 0; k < 10; k++) applyCommand(st, ctx, { team: 'red', type: 'buy', at: 'base', item: 'medic' }); assert.equal(G.musterBought(st, 'medic', 'red'), G.MAX_EACH, 'at most MAX_EACH on the map at once');
-  st.musters.blue.money = 0.5; step(st, ctx); assert.equal(st.winner, 'red', 'nobody left and no money: lost (money is tickets)');
+  st.musters.blue.money = 0.2; step(st, ctx); assert.equal(st.winner, 'red', 'nobody left and no money: lost (money is tickets)');
   JSON.parse(JSON.stringify(st));
   console.log(`invasion money: defender $${st.musters.blue.money}M, attacker $${st.musters.red.money}M; winner ${st.winner} (${st.winReason})`);
 }

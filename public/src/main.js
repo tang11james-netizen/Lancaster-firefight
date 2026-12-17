@@ -887,7 +887,7 @@ async function start() {
       const doing2 = u.alive && u.shelter ? 'Taking cover · ' + Math.ceil(u.shelter.until - st.time) + ' s'
         : u.alive && u.breach ? 'Opening wall · ' + Math.ceil(u.breach.left) + ' s'
         : u.alive && u.runner ? (u.runner.carry ? 'Returning with supplies' : 'Fetching supplies') : u.fetch ? (u.fetch.n ? `carrying ${u.fetch.n} rounds back` : 'fetching rounds from the crate') : pat && u.alive ? (u.path.length ? `going to treat ${pat.name}` : `treating ${pat.name} (${Math.round(pat.hp)} hp)`) : doing;
-      const W = WEAPONS[u.weapon], short = ({ carbine: 'M4A1', m249: 'M249', gren: 'M4A1/M320', dmr: 'M110A1', sniper: 'M2010', rifle: 'Rifle', lmg: 'LMG', smg: 'SMG' }[u.weapon] || W.name) + (u.at ? ` · ${AT[u.at.kind].short} ${u.at.n}` : '');
+      const W = WEAPONS[u.weapon], short = ({ carbine: 'M4A1', m249: 'M249', m240: 'M240', gren: 'M4A1/M320', dmr: 'M110A1', sniper: 'M2010', rifle: 'Rifle', lmg: 'LMG', smg: 'SMG' }[u.weapon] || W.name) + (u.at ? ` · ${AT[u.at.kind].short} ${u.at.n}` : '');
       const stress = u.sup > 10 || u.morale < 60 ? ` · morale ${Math.round(u.morale)} · supp ${Math.round(u.sup)}` : '';
       return `<div class="u" title="${W.name}"><span>${u.fireteam ? `<i class="ft">${u.fireteam}</i> ` : ''}${u.name} <small style="color:#666">${u.role || ''}</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
         + `<div class="ud">${short} ${u.ammo} · ${u.frags} frag · ${u.smoke} smoke${W.grenades ? ` · ${u.grenades} gren` : ''} · ${doing2}${where ? ' · ' + where : ''}${stress}</div>`;

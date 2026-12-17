@@ -36,7 +36,7 @@ cmd('buy',{at:'road',item:'rifle',...start});
 cmd('buy',{at:'road',item:'truck',...start});
 assert.equal(musterBought(s,'rifle','red'),1);
 assert.equal(musterBought(s,'truck','red'),1);
-assert.equal(fundsLeft(s,'red'),96000000);
+assert.equal(fundsLeft(s,'red'),97900000);
 assert(s.units.every(u=>inNoEntry(s,ctx,u.x,u.y) && terrain.carRoad[terrain.at(u.x,u.y)]));
 cmd('pause',{paused:false}); run(1); cmd('pause',{paused:true});
 const n=s.units.length;
