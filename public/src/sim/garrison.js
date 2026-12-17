@@ -14,7 +14,7 @@ const dist = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 const sameRoom = (u,p) => u.building===p.building && u.floor===p.floor;
 const byId = (s,id) => s.units.find(u=>u.id===id);
 const available = u => u?.alive && !u.kind && !u.vehicle && !u.mounted && !u.broken &&
-  !u.board && !u.shelter && !u.work && !u.breach && !u.runner && !u.pickup && !u.patientOf;
+  !u.board && !u.shelter && !u.work && !u.breach && !u.runner && !u.pickup && !u.patientOf && !u.hide;
 
 function equip(u,kit) {
   if (!mayEquip(u) || !Object.keys(kits).includes(kit) || kitOf(u)===kit) return;

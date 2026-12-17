@@ -109,7 +109,7 @@ export function areaSpots(ctx, o, a, n) {
 }
 
 const free = u => u.alive && !u.kind && !u.mounted && !u.broken && !u.board && !u.ride && !u.shelter && !u.work &&
-  !u.breach && !u.runner && !u.pickup && !u.patientOf && !u.rescue;
+  !u.breach && !u.runner && !u.pickup && !u.patientOf && !u.rescue && !u.hide;
 // Every second on the host: each squad with an area gets its spots, and an idle man who is not on his goes to it.
 export function runAreas(s, ctx, index, o, z, walk) {
   if (!z.areas || !z.areas.length) return;

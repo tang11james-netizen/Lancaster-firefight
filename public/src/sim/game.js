@@ -13,6 +13,7 @@ import { inZone as inObjective } from './zones.js';
 import { dropArea } from './areas.js';
 import { createMission, moveRoutePoint, missionDest, cancelMission, missionStep } from './missions.js';
 import { setupAI, aiStep, aiEntries } from './redai.js';
+import { armourStep, fleeIndoors, depthTowards, WINDOW } from './armour.js';
 import { idleTruck, runPlans, runRescues, planCommand, dispatch, passengerOrder, tripStep, cancelTrip, behindBags } from './operations.js';
 import { CRAM, SHELL_PRICE, SHELTER, breach, damageBuilding, fieldStep, opening, sendRunner, supplyNearby, takeCover } from './field.js';
 
@@ -193,7 +194,9 @@ export function notices(state, u, e, d) {
   if (d < CLOSE) return true;
   if (state.time - e.lastShot < SHOT_MEMORY && d < SHOT_HEAR) return true;   // the report of his weapon
   if (d < noiseOf(e)) return true;                                          // heard him moving
-  return inFront(u, e.x, e.y) && d < viewRange(u) + RANGE_PER_FLOOR * (u.building != null ? u.floor : 0);
+  // a vehicle is a big target: seen 2.4 times as far; through a Javelin's sight (the CLU) 8 times (Dec 17)
+  const big = isVehicle(e) && !u.kind ? (u.at?.kind === 'javelin' ? 8 : 2.4) : 1;
+  return inFront(u, e.x, e.y) && d < viewRange(u) * big + RANGE_PER_FLOOR * (u.building != null ? u.floor : 0);
 }
 const inZone = (f, x, y) => f && Math.hypot(x - f.x, y - f.y) <= f.r;
 // The rifle squad: Alpha = squad leader + team leader, automatic rifleman, grenadier, marksman; Bravo = team leader,
@@ -305,6 +308,12 @@ export function rng(state) { // mulberry32, state.rng is the seed so replays/ser
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
+// A cell of building bi next to its outside wall, the nearest one to (x, y) (k: the k-th nearest, for a second man).
+function windowCell(t, bi, x, y, k = 0) {
+  const cells = [];
+  for (let i = 0; i < t.building.length; i++) if (t.building[i] === bi && t.type[i] === T.BUILDING) { const [px, py] = t.cellCentre(i % t.w, Math.floor(i / t.w)); cells.push([Math.hypot(px - x, py - y), px, py]); }
+  cells.sort((a, b) => a[0] - b[0]); const c = cells[Math.min(k, cells.length - 1)]; return c ? [c[1], c[2]] : null;
+}
 export function buildingAt(terrain, x, y) {
   const i = terrain.at(x, y); return i >= 0 && terrain.type[i] === T.BUILDING ? terrain.building[i] : null;
 }
@@ -593,7 +602,7 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
     { const [rx, ry] = proj.toXY(scenario.red.lat, scenario.red.lon); const used = new Set();
       for (let i = 0; i < scenario.red.count; i++) {
         if (i % 2 === 0) { const bi = nearestBuilding(map, rx + (i - 2) * 25, ry, 2, used); if (bi == null) break; used.add(bi); state._b = bi; }
-        const bi = state._b; const b = map.buildings[bi]; const p = pointInBuilding(terrain, bi, ...centroid(b.poly));
+        const bi = state._b; const b = map.buildings[bi]; const p = windowCell(terrain, bi, bx0, by0, i % 2) || pointInBuilding(terrain, bi, ...centroid(b.poly));   // at a window facing the way the attack comes (Dec 17: only men near a wall see out)
         if (!p) continue;
         const u = add('red', p[0] + (i % 2) * 2, p[1], { building: bi, floor: Math.min(b.levels - 1, 1 + (i % 2)), squad: 101 + Math.floor(i / 2) });
         if (buildingAt(terrain, u.x, u.y) !== bi) { u.x = p[0]; u.y = p[1]; }
@@ -1349,6 +1358,7 @@ function followStep(state, ctx, u, o) {
 const slopeAt = (terrain, u, dx, dy, d) => d < 1e-6 || !terrain.hasDem ? 0 : (terrain.groundAt(u.x + dx / d * 2, u.y + dy / d * 2) - terrain.groundAt(u.x, u.y)) / 2;
 
 function startFlee(state, ctx, u) {
+  if (fleeIndoors(state, ctx, u)) return;   // in a building: deeper inside it, away from the enemy
   // Run directly away from the nearest enemy, about 35 m, to open ground.
   let best = null, bd = Infinity;
   for (const e of state.units) if (e.alive && e.team !== u.team) { const d = Math.hypot(e.x - u.x, e.y - u.y); if (d < bd) { bd = d; best = e; } }
@@ -1433,6 +1443,7 @@ export function step(state, ctx, dt = TICK) {
   if (state.tick % 20 === 0) {
     sweepJobs(state);
     if (state.plans) runPlans(state, ctx);
+    armourStep(state, ctx, canSee, AT);
     claimAbandoned(state);
   }
   if (state.crates?.length && state.tick % 10 === 0) {
@@ -1615,13 +1626,13 @@ function tankFire(state, ctx, u, alive, dt) {
   if (angDiff(u.turret, bearing) > 0.05) return;                                         // still swinging round
   const danger = alive.some(o => o.team === u.team && o !== u && Math.hypot(o.x - tgt.x, o.y - tgt.y) < 20);
   const group = alive.filter(o => o.team === tgt.team && Math.hypot(o.x - tgt.x, o.y - tgt.y) < 8).length;
-  if (u.mainCd <= 0 && u.shells > 0 && !danger && d >= MAIN.min && d <= MAIN.max && (tgt.building != null || group >= 2 || d > 300)) { fireMain(state, ctx, u, tgt.x, tgt.y, alive); return; }
+  if (u.mainCd <= 0 && u.shells > 0 && !danger && d >= MAIN.min && d <= MAIN.max && (tgt.building != null || group >= 2 || d > 300)) { fireMain(state, ctx, u, tgt.x, tgt.y, alive, tgt.building != null ? tgt.floor || 0 : null); return; }
   if (u.cooldown > 0 || u.ammo <= 0 || d > W.range) return;
   fireAt(state, ctx, u, tgt, W, W.range, d, alive);
 }
 // A 120 mm high-explosive round: very accurate (stabilised gun, laser rangefinder). The blast kills close in and
 // stuns everyone around; inside the building it hits, walls give little shelter; other buildings shelter well.
-function fireMain(state, ctx, u, x, y, alive) {
+function fireMain(state, ctx, u, x, y, alive, floor = null) {
   const d = Math.hypot(x - u.x, y - u.y); u.shells--; u.mainCd = MAIN.every * (0.9 + rng(state) * 0.2); u.lastShot = state.time; u.cooldown = Math.max(u.cooldown, 0.8);
   const err = (0.4 + d * 0.002) * (u.path.length ? 1.5 : 1), a = rng(state) * Math.PI * 2, r = err * Math.sqrt(rng(state));
   const bx = x + Math.cos(a) * r, by = y + Math.sin(a) * r, flight = d / 1100, hitB = buildingAt(ctx.terrain, bx, by);
@@ -1630,7 +1641,8 @@ function fireMain(state, ctx, u, x, y, alive) {
   blastEffect(state,{ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', big: true, ax: bx, ay: by, bx, by, team: u.team, snd: 'shell', ttl: 0.9 + flight, show: 0.9 });
   for (const o of alive) {
     if (!o.alive || o.kind === 'tank' || o.mounted) continue; const dist = Math.hypot(o.x - bx, o.y - by); if (dist > MAIN.sup) continue;
-    const walls = o.building == null ? 1 - coverAt(ctx.terrain, o.x, o.y) * 0.4 : o.building === hitB ? 0.8 : 0.25;
+    const storeys = o.building === hitB && floor != null ? Math.max(0.12, 1 - 0.65 * Math.abs((o.floor || 0) - floor)) : 1;   // the round bursts on one floor: the floors above and below are shielded
+    const walls = (o.building == null ? 1 - coverAt(ctx.terrain, o.x, o.y) * 0.4 : o.building === hitB ? 0.8 : 0.25) * storeys;
     o.sup = Math.min(100, o.sup + 70 * (1 - dist / MAIN.sup) * (o.building != null && o.building !== hitB ? 0.5 : 1));
     o.morale -= 8 * (1 - dist / MAIN.sup);
     if (dist < MAIN.wound) {
@@ -1824,9 +1836,10 @@ function throwSmoke(state, u, x, y) {
 
 export function canSee(terrain, a, b, state) {
   const d = Math.hypot(a.x - b.x, a.y - b.y);
+  let outside = true;   // does the line between them go through the open air (false: only through a hole in a shared wall)
   if (a.building != null && b.building != null && a.building !== b.building) {
     // The ray must go outdoors or pass through an opening on this storey.
-    let outside = false;
+    outside = false;
     for (let i = 1; i < d; i++) {
       const bi = buildingAt(terrain, a.x + (b.x - a.x) * i / d, a.y + (b.y - a.y) * i / d);
       if (bi !== a.building && bi !== b.building) { outside = true; break; }
@@ -1834,6 +1847,9 @@ export function canSee(terrain, a, b, state) {
     if (!outside && !(state && a.floor === b.floor && opening(state, a.building, b.building, a.floor))) return false;
   }
   if (d < 3 && a.building === b.building && a.layer === b.layer) return true;
+  // Windows (Dec 17): from outside a building you see only the men near the wall that faces you, and they only see out that way.
+  if (outside && b.building != null && a.building !== b.building && !isVehicle(b) && depthTowards(terrain, b.x, b.y, b.building, a.x, a.y) > WINDOW) return false;
+  if (outside && a.building != null && a.building !== b.building && !isVehicle(a) && depthTowards(terrain, a.x, a.y, a.building, b.x, b.y) > WINDOW) return false;
   if (state && smokeBlocks(state, a.x, a.y, b.x, b.y)) return false;   // thick smoke in the way
   const ignore = [];
   if (a.building != null) ignore.push(a.building);
