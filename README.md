@@ -99,6 +99,12 @@ The defenders' no-entry zone now covers everything north of the River Lune, so n
 river. Six sites there were dropped: Hammerton Hall Farm and Beaumont College (objective 1), Skerton Allotments,
 St Luke's Skerton, Asda superstore and Our Lady's Catholic College (objective 2).
 
+**Shorter in the south, bases moved up, defenders-only area (Dec 17, Yusuf's drawing IMG_0347).** The map now ends at
+grid northing 1.4 km (`CROP.south` 1400), so the roundabout at Lancaster University is off the map. The army base and
+the supply warehouse moved up to the spots he marked, just east of the M6 near grid 043 020 and 044 020. South of a
+line at northing 2.25 km, right across the map, is **defenders only** (red dashed line): attackers who walk or drive up
+to it are stopped there, and attacker helicopters don't land south of it.
+
 **Attacker HQ and rally posts (Dec 17).** The attacking player places their own HQ: **Move HQ**, then tap a road in
 the blue zone (the defenders' no-entry zone, outside the no-player zone). It can be moved until play starts and is then
 fixed. The suggested "Deploy here" road pins are gone: **Place rally posts** puts up to 6 rally posts on any road in the

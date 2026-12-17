@@ -201,7 +201,10 @@ export const isVehicle = u => u && (u.kind === 'tank' || u.kind === 'gun' || u.k
 // A truck that is shot up (ambushed) is lost with its load.
 // Yusuf (Dec 15, Invasion): the attackers' base is in Morecambe (the area he drew in red, west edge of the map), the
 // defenders' at Lancaster University (south edge). Before that (Dec 14) the defenders' base was on the A6 at Slyne.
-export const BASES = { defender: { lat: 54.0095, lon: -2.7870, name: 'Army base' }, attacker: { lat: ATTACKER_BASE.lat, lon: ATTACKER_BASE.lon, name: 'Attacker supply base (Morecambe)' } };
+// Dec 17 (Yusuf, IMG_0347): the map's south edge moved up past the university roundabout, so the army base and the
+// supply warehouse moved up to the spots he marked (snapped to the nearest road).
+export const WAREHOUSE = { lat: 54.01686, lon: -2.79253, name: 'Supply warehouse' };
+export const BASES = { defender: { lat: 54.01654, lon: -2.79391, name: 'Army base' }, attacker: { lat: ATTACKER_BASE.lat, lon: ATTACKER_BASE.lon, name: 'Attacker supply base (Morecambe)' } };
 // The M1083 MTV (Medium Tactical Vehicle) cargo truck: shell pallets for the guns, and up to `seats` soldiers (two rifle
 // squads, my pick) who climb in and get out where it stops.
 // Dec 16 (Yusuf): one fixed driver, and two front seats for passengers as well as the 18 in the back.
@@ -729,10 +732,12 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
     if (aiOn) setupAI(state);
     const side = state.sides[roleTeam(state, 'defender')], b = side.base;
     if (b) {
-      const road = roadChain(terrain, b.x, b.y, b.x, b.y - 400, 340);
-      const [x,y] = road.at(Math.min(260, road.length));
-      const p = nearestVehicleSpot(terrain, x, y, 50, true);
-      if (p) side.warehouse = { x: p[0], y: p[1], r: SUPPLY.baseR, name: 'Supply warehouse' };
+      let w = placeBase(map, terrain, proj, WAREHOUSE);
+      if (!w || Math.hypot(w.x - b.x, w.y - b.y) < 50) {   // (other maps: 260 m up the road from the base)
+        const road = roadChain(terrain, b.x, b.y, b.x, b.y - 400, 340), [x,y] = road.at(Math.min(260, road.length)), p = nearestVehicleSpot(terrain, x, y, 50, true);
+        w = p && { x: p[0], y: p[1] };
+      }
+      if (w) side.warehouse = { x: w.x, y: w.y, r: SUPPLY.baseR, name: 'Supply warehouse' };
     }
     // Dec 16 (Yusuf): every game starts with one crate of sandbags and one of barbed wire at Objective 1 (only there).
     const o1 = state.invasion.objectives[0], team = roleTeam(state, 'defender');

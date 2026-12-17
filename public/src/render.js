@@ -1036,6 +1036,11 @@ export function makeRenderer(canvas, map, assets = {}) {
     for (const Z of V.noPlayer || []) { path(Z); ctx.fillStyle = 'rgba(120,20,20,.28)'; ctx.fill(); ctx.strokeStyle = 'rgba(200,30,30,.95)'; ctx.lineWidth = 4 * k; ctx.stroke();
       const at = nearMiddle(Z); ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
       ctx.strokeText('NO-PLAYER ZONE', at[0], at[1] - 26 * k); ctx.fillStyle = 'rgba(170,20,20,1)'; ctx.fillText('NO-PLAYER ZONE', at[0], at[1] - 26 * k); }
+    // Dec 17 (Yusuf): south of the line only defenders may go. Red dashed edge and label, no wash.
+    for (const Z of V.noAttack || []) { const y = Z[0][1]; ctx.beginPath(); ctx.moveTo(Z[0][0], y); ctx.lineTo(Z[1][0], y); ctx.setLineDash([14 * k, 8 * k]); ctx.strokeStyle = 'rgba(192,57,43,.9)'; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]);
+      ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      const label = team === 'blue' ? 'DEFENDERS ONLY' : 'DEFENDERS ONLY · NO ENTRY FOR ATTACKERS', x = (map.bounds.minX + map.bounds.maxX) / 2;
+      ctx.strokeText(label, x, y + 8 * k); ctx.fillStyle = 'rgba(170,40,30,1)'; ctx.fillText(label, x, y + 8 * k); }
     for (const Z of V.noEntry || []) { path(Z); ctx.fillStyle = 'rgba(42,92,184,.10)'; ctx.fill(); ctx.setLineDash([14 * k, 8 * k]); ctx.strokeStyle = 'rgba(42,92,184,.9)'; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]);
       const at = nearMiddle(Z); ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
       const label = team === 'blue' ? 'NO ENTRY FOR DEFENDERS' : 'DEFENDERS\' NO-ENTRY ZONE'; ctx.strokeText(label, at[0], at[1] - 8 * k); ctx.fillStyle = 'rgba(42,92,184,1)'; ctx.fillText(label, at[0], at[1] - 8 * k); }

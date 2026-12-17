@@ -4,7 +4,7 @@ import { changeKit, releaseStation, staffPositions, rescueStep } from './garriso
 import { T, findPath, vehPassable } from './terrain.js';
 import { inZone } from './zones.js';
 import { areaCommand, runAreas } from './areas.js';
-import { roleTeam, inNoEntry, inPrep } from './invasion.js';
+import { roleTeam, inNoEntry, inNoAttack, inNoPlayer, inPrep } from './invasion.js';
 import { ENG, supplyFor, pieceNeed, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, ART, seatsTaken, rearSeats, seatCap, TRUCK,
   driveTo, driveDestination, dropCrate, unloadTruck, ridersOf, supplyBase, loadText, freeCrates, reserveTube, releaseTube } from './game.js';
 import { HELI, landingSpot } from './air.js';
@@ -292,7 +292,7 @@ export function passengerTruck(s, v, team) {
     v.team === team && v.kind === 'truck' && !v.fixedGun && !v.towGun && !v.immobile && !v.run;
 }
 // Defenders can't drive into the no-entry zone; the attackers' vehicles can go anywhere.
-const barred = (s, ctx, team, x, y) => team === roleTeam(s,'defender') && inNoEntry(s,ctx,x,y);
+const barred = (s, ctx, team, x, y) => team === roleTeam(s,'defender') ? inNoEntry(s,ctx,x,y) : !!s.invasion && (inNoAttack(s,ctx,x,y) || inNoPlayer(s,ctx,x,y));   // Dec 17: attackers not south of the defenders-only line
 // Where a truck stops (a road) or a Chinook lands (clear ground) to be near (x, y).
 function stopNear(s, ctx, v, x, y) {
   if (!v.heli) return driveDestination(ctx.terrain,x,y);

@@ -113,3 +113,18 @@ console.log('Opening deployment, forward bases, direct pickups and resupply OK')
   c('removePost',{id:post.id}); assert.equal(g.musters.red.posts.length,0);
   console.log('Attacker HQ and rally posts placed in the blue zone OK');
 }
+{ // Dec 17 (Yusuf): south of the "defenders only" line the attackers can't go; defenders can
+  const g=createGame(map,terrain,{muster:true,prep:0,redArmy:{}});
+  g.invasion.noEntry=[box(start.x,start.y,115)];
+  const line=start.y+60; g.invasion.noAttack=[[[-5000,line],[5000,line],[5000,9000],[-5000,9000]]];
+  applyCommand(g,ctx,{team:'red',type:'buy',at:'road',item:'rifle',...start});
+  applyCommand(g,ctx,{team:'red',type:'pause',paused:false});
+  const red=g.units.filter(u=>u.team==='red'&&!u.kind);
+  const sq=g.squads.find(q=>q.team==='red');
+  applyCommand(g,ctx,{team:'red',type:'move',unitIds:red.map(u=>u.id),x:start.x,y:line+80});
+  for(let i=0;i<20*60;i++) step(g,ctx);
+  assert(red.every(u=>u.y<line),'attackers stop at the defenders-only line');
+  assert(red.some(u=>u.y>line-15),'they did walk up to it');
+  assert(g.log.some(l=>/only defenders/.test(l.msg)));
+  console.log('Defenders-only line holds attackers back OK');
+}

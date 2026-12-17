@@ -85,11 +85,16 @@ export const roleTeam = (state, role) => { for (const [t, s] of Object.entries(s
 
 // Picks the five objectives (rand() in [0, 1)) and puts them, and the no-entry zone, in map coordinates on the state.
 // state.invasion never changes after this (sent to the other player once); state.inv is what changes during the game.
+// Dec 17 (Yusuf, IMG_0347): "DEFENDERS ONLY" south of a line at grid northing 2.25 km, right across the map: the
+// attackers may not go there (the army base and supply warehouse are in it).
+export const DEFENDERS_ONLY_N = 2250;
 export function setupInvasion(state, map, rand, terrain, prep = INVASION.prep) {
   const proj = makeProjection(map.bbox), xy = P => P.map(([la, lo]) => proj.toXY(la, lo).map(r1));
   const objectives = CANDIDATES.map((list, k) => { const pick = Math.min(list.length - 1, Math.floor(rand() * list.length)), c = list[pick], poly = xy(c.poly), [cx, cy] = centre(poly);
     return { n: k + 1, pick, of: list.length, name: c.name, compound: c.compound, poly, x: r1(cx), y: r1(cy) }; });
-  state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), noPlayer: NO_PLAYER.map(xy), prep, limit: prep + INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
+  const B = map.bounds, yd = map.grid ? map.grid.y0 - DEFENDERS_ONLY_N : null;
+  const noAttack = B && yd != null && yd < B.maxY ? [[[B.minX - 50, yd], [B.maxX + 50, yd], [B.maxX + 50, B.maxY + 50], [B.minX - 50, B.maxY + 50]]] : [];
+  state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), noPlayer: NO_PLAYER.map(xy), noAttack, prep, limit: prep + INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
   if (terrain) for (const zone of objectives) fitZone(zone, terrain, state.invasion.noEntry);
   if (terrain) closeCells(terrain, state.invasion.noPlayer);
   state.plans = objectives.map(() => ({ jobs: [], posts: [], areas: [] }));
@@ -130,6 +135,7 @@ export function noEntryTest(state, ctx, key = 'noEntry') {
 }
 export const inNoEntry = (state, ctx, x, y) => { const t = noEntryTest(state, ctx); return !!t && t(x, y); };
 // Dec 17 (Yusuf): nobody, attacker or defender, may go into the no-player zone (the defenders' zone covers it too).
+export const inNoAttack = (state, ctx, x, y) => { const t = noEntryTest(state, ctx, 'noAttack'); return !!t && t(x, y); };
 export const inNoPlayer = (state, ctx, x, y) => { const t = noEntryTest(state, ctx, 'noPlayer'); return !!t && t(x, y); };
 
 // Before the units move: where every defender stands. After: anyone who stepped into the no-entry zone goes back and stops.
@@ -140,13 +146,14 @@ export function noEntryBefore(state, ctx) {
   return out;
 }
 export function noEntryAfter(state, ctx, before) {
-  if (!before) return; const def = roleTeam(state, 'defender'), test = noEntryTest(state, ctx), np = noEntryTest(state, ctx, 'noPlayer'), I = state.inv;
-  if (!test && !np) return;
+  if (!before) return; const def = roleTeam(state, 'defender'), test = noEntryTest(state, ctx), np = noEntryTest(state, ctx, 'noPlayer'), na = noEntryTest(state, ctx, 'noAttack'), I = state.inv;
+  if (!test && !np && !na) return;
+  const att = na ? (x, y) => na(x, y) || (!!np && np(x, y)) : np;   // attackers: the no-player zone and the defenders-only area
   for (const u of state.units) { const p = before.get(u.id); if (!p || !u.alive || u.mounted || (u.x === p[0] && u.y === p[1])) continue;
-    const t = u.team === def ? test : np; if (!t) continue;
-    if (t(u.x, u.y) && !t(p[0], p[1])) {
+    const t = u.team === def ? test : att; if (!t) continue;
+    if (t(u.x, u.y) && !t(p[0], p[1])) { const south = u.team !== def && !!na && na(u.x, u.y);
       u.x = p[0]; u.y = p[1]; u.path = []; u.order = null; if (u.speed) u.speed = 0;
-      if (!I.warned || state.time - I.warned > 8) { I.warned = state.time; state.log.push({ t: state.time, msg: u.team === def ? `${u.name} stopped: defenders may not enter the no-entry zone` : `${u.name} stopped: nobody may enter the no-player zone` }); }
+      if (!I.warned || state.time - I.warned > 8) { I.warned = state.time; state.log.push({ t: state.time, msg: u.team === def ? `${u.name} stopped: defenders may not enter the no-entry zone` : (south ? `${u.name} stopped: only defenders may go south of the line` : `${u.name} stopped: nobody may enter the no-player zone`) }); }
     } }
 }
 
