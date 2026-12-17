@@ -189,7 +189,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       const where=q=>{ for (const [k,p] of s.plans.entries()) { const a=p.areas?.find(a=>a.squad===q.id); if (a) return ' · Obj '+(k+1)+' '+areaLabel(a); } return ''; };
       options($('areaSquad'),squads.map(q=>[q.id,q.name+where(q)]),'No rifle squads yet');
       const pick=!!$('areaSquad').value;
-      $('areaFloor').disabled=!pick || room.building==null; $('areaBuilding').disabled=!pick || room.building==null; $('areaObjective').disabled=!pick;
+      $('areaFloor').disabled=!pick || room.building==null; $('areaBuilding').disabled=!pick || room.building==null; $('areaObjective').disabled=!pick; $('areaRoom').disabled=!pick || room.building==null;
       $('areaFloor').textContent=room.building==null ? 'Defend a floor' : 'Defend '+(room.floor ? 'floor '+room.floor : 'ground floor');
       for (const a of z.areas || []) {
         const q=s.squads.find(g=>g.id===a.squad);
@@ -238,6 +238,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     command({action:'area',squad,scope,building:room.building,floor:room.floor});
     hint('Squad assigned. Arriving men spread out and face outwards. Any direct order to the squad ends it.');
   };
+  $('areaRoom').onclick=()=>{ if (!+$('areaSquad').value || posts.view().building==null) return hint('Choose a building first.'); posts.pickRoom(); };
   $('areaFloor').onclick=()=>assign('floor'); $('areaBuilding').onclick=()=>assign('building'); $('areaObjective').onclick=()=>assign('objective');
   $('areaSquad').onchange=()=>update();
   for (const b of panel.querySelectorAll('[data-recruit]')) b.onclick = () => send({ type:'buy',at:'base',item:b.dataset.recruit });

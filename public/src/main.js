@@ -41,6 +41,8 @@ async function loadMap() {
 
 // The first screen: play alone, or two players on two devices (one starts a game and picks a side and gets a code,
 // the other joins with the code). Resolves with { kind: 'solo' | 'host' | 'guest', team, link, readyP, fullP, started }.
+// The computer's difficulty (npc.js LEVELS), chosen on the first screen and remembered.
+const aiLevel = () => { try { const l = localStorage.getItem('lancaster-ai-level'); if (['easy', 'normal', 'hard'].includes(l)) return l; } catch {} return 'normal'; };
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function lobby() {
   return new Promise(resolve => {
@@ -52,6 +54,7 @@ function lobby() {
         <button class="go" id="lbSolo">Defend against the computer</button>
         <button class="go" id="lbAttack">Attack the computer</button>
         <button id="lbPractice">Practise attacking (no opponent)</button>
+        <div class="row lvl">Computer: ${['easy', 'normal', 'hard'].map(l => `<button data-level="${l}" class="${aiLevel() === l ? 'on' : ''}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div>
         <h3>Two players, on two devices</h3>
         <p>One of you starts a game and picks a side. The other joins with the 4-letter code and gets the other side.</p>
         <button id="lbHost">Start a game for two</button>
@@ -59,6 +62,7 @@ function lobby() {
       $('lbSolo').onclick = () => done({ kind: 'solo', team: 'blue' });
       $('lbAttack').onclick = () => done({kind:'solo',team:'red',defendAI:true});
       $('lbPractice').onclick = () => done({ kind:'solo', team:'red' });
+      el.querySelectorAll('[data-level]').forEach(b => b.onclick = () => { try { localStorage.setItem('lancaster-ai-level', b.dataset.level); } catch {} el.querySelectorAll('[data-level]').forEach(x => x.classList.toggle('on', x === b)); });
       $('lbHost').onclick = pickSide;
       $('lbJoin').onclick = join; $('lbCode').onkeydown = e => { if (e.key === 'Enter') join(); };
     };
@@ -117,7 +121,7 @@ async function start() {
   } else {
     if (mode.kind === 'host') { wait('Waiting for the other player to load the map…'); await mode.readyP; }
     wait('Deploying…'); await new Promise(r => setTimeout(r, 20));
-    const opts = { seed:Date.now() | 0, muster:true, defendAI:mode.defendAI, redArmy:mode.kind === 'host' || TEAM === 'red' ? {} : null, ai:mode.kind === 'solo' && TEAM === 'blue' };
+    const opts = { seed:Date.now() | 0, muster:true, aiLevel:aiLevel(), defendAI:mode.defendAI, redArmy:mode.kind === 'host' || TEAM === 'red' ? {} : null, ai:mode.kind === 'solo' && TEAM === 'blue' };
     server = mode.kind === 'host' ? new HostServer(ctx, opts, mode.link, OTHER[TEAM]) : new LocalServer(ctx, opts);
   }
   if (mode.link) {   // two players: a line in the top bar says who is who and how the connection is
@@ -346,7 +350,7 @@ async function start() {
   const layout = (x, y, facing) => {
     const ks = selKeys(); const rx = -Math.sin(facing), ry = Math.cos(facing);
     const parts = ks.map(k => { const g = groupOf(st_(), k); const n = g.unitIds.filter(alive).length; const S = placeSpacing ?? g.spacing ?? SPACING;
-      const w = g.formation === 'line' || g.formation === 'arrow' ? (n - 1) * S : g.formation === 'double' ? S : 0; return { k, g, n, S, w }; }).filter(p => p.n);
+      const w = isVehicle(g) ? 10 : g.formation === 'line' || g.formation === 'arrow' ? (n - 1) * S : g.formation === 'double' ? S : 0; return { k, g, n, S, w }; }).filter(p => p.n);   // guns and vehicles side by side, 15 m apart
     const total = parts.reduce((a, p) => a + p.w, 0) + 5 * Math.max(0, parts.length - 1); let off = -total / 2;
     return parts.map(p => { const c = off + p.w / 2; off += p.w + 5; return { ...p, x: x + rx * c, y: y + ry * c }; });
   };
@@ -549,7 +553,7 @@ async function start() {
       if (focusPlace) { const [wx, wy] = R.screenToWorld(ts[0][0], ts[0][1]); focusDrag = { x: wx, y: wy, r: fR0() }; tg = { mode: 'focus', moved: true }; return; }
       const h = !M.placing() && !M.flagAt(...ts[0]) && handleAt(ts[0][0], ts[0][1], 26);
       if (h) { const [wx, wy] = R.screenToWorld(ts[0][0], ts[0][1]); startEdit(h, wx, wy); tg = { mode: 'edit', moved: true }; return; }
-      tg = { mode: 'one', sx: ts[0][0], sy: ts[0][1], lx: ts[0][0], ly: ts[0][1], moved: false };
+      tg = { mode: multi ? 'box' : 'one', sx: ts[0][0], sy: ts[0][1], lx: ts[0][0], ly: ts[0][1], moved: false };
       // touch and hold (squad selected): place the formation, then drag to turn it
       const g = tg; g.hold = setTimeout(() => { if (tg === g && !g.moved && selGroups.size) { const [wx, wy] = R.screenToWorld(g.sx, g.sy); g.mode = 'place'; g.wx = wx; g.wy = wy; preview = makePreview(wx, wy, defaultFacing(wx, wy)); } }, 450);
     }
@@ -570,6 +574,10 @@ async function start() {
     } else if (tg.mode === 'edit') { moveEdit(...R.screenToWorld(...ts[0]));
     } else if (tg.mode === 'place') {
       const [wx, wy] = R.screenToWorld(...ts[0]); if (Math.hypot(wx - tg.wx, wy - tg.wy) > 1) { tg.facing = Math.atan2(wy - tg.wy, wx - tg.wx); preview = makePreview(tg.wx, tg.wy, tg.facing); }
+    } else if (tg.mode === 'box') {   // Select mode: one finger draws a box round the units to add
+      const [x, y] = ts[0];
+      if (Math.hypot(x - tg.sx, y - tg.sy) > 10) tg.moved = true;
+      if (tg.moved) box = { x0: tg.sx, y0: tg.sy, x1: x, y1: y };
     } else if (tg.mode === 'one') {
       const [x, y] = ts[0];
       if (Math.hypot(x - tg.sx, y - tg.sy) > 10) tg.moved = true;
@@ -584,20 +592,26 @@ async function start() {
     else if (tg && tg.mode === 'draw' && e.touches.length === 0) drawSend();
     else if (tg && tg.mode === 'edit' && e.touches.length === 0) { finishEdit(); updatePanel(); }
     else if (tg && tg.mode === 'place' && e.touches.length === 0) { sendMove(tg.wx, tg.wy, tg.facing ?? null); preview = null; }
-    else if (tg && tg.mode === 'one' && !tg.moved && e.touches.length === 0) {
+    else if (tg && tg.mode === 'box' && tg.moved && e.touches.length === 0) {
+      if (box) { const [ax, ay] = R.screenToWorld(Math.min(box.x0, box.x1), Math.min(box.y0, box.y1)), [bx, by] = R.screenToWorld(Math.max(box.x0, box.x1), Math.max(box.y0, box.y1));
+        for (const u of mine()) if (!u.mounted && u.x >= ax && u.x <= bx && u.y >= ay && u.y <= by && squadOf(u)) selectKey(String(u.squad), true); }
+      box = null; syncSel(); updatePanel();
+    }
+    else if (tg && (tg.mode === 'one' || tg.mode === 'box') && !tg.moved && e.touches.length === 0) {
       const [wx, wy] = R.screenToWorld(tg.sx, tg.sy);
       showCursor(wx, wy);
       const u = unitAt(wx, wy, 24), pin = pinAt(tg.sx, tg.sy);
       if (M.placing() || !u?.heli && pin?.kind!=='heli' && M.flagAt(tg.sx, tg.sy)) M.tap(wx, wy, tg.sx, tg.sy);   // placing rally posts, or a rally post / base flag
-      else if (pin) selectKey(pin.key);   // zoomed out, the pin wins over a soldier near it
-      else if (u && squadOf(u)) clickSoldier(u, false);
+      else if (pin) { if (multi && selGroups.has(pin.key)) selGroups.delete(pin.key); else selectKey(pin.key, multi); }   // zoomed out, the pin wins over a soldier near it
+      else if (u && squadOf(u)) clickSoldier(u, multi);   // Select mode: each tap adds (or takes away) one
+      else if (multi) {}   // Select mode: tapping the map keeps the selection
       else if (selGroups.size) { selGroups.clear(); preview = null; place = null; edit = null; }   // a tap never moves troops (Yusuf, Dec 13): it lets go of the selection; move by dragging (touch and hold, or drag the marker)
       else if (!M.tap(wx, wy, tg.sx, tg.sy)) tapHouse(wx, wy);   // a bridge shows its card
       syncSel(); updatePanel();
     }
     if (e.touches.length === 0) tg = null;
   }, { passive: false });
-  canvas.addEventListener('touchcancel', () => { if (tg && tg.hold) clearTimeout(tg.hold); tg = null; preview = null; placeSpacing = null; place = null; edit = null; });
+  canvas.addEventListener('touchcancel', () => { if (tg && tg.hold) clearTimeout(tg.hold); tg = null; box = null; preview = null; placeSpacing = null; place = null; edit = null; });
 
   const floor = delta => selGroups.size && send({ type: 'floor', groups: selKeys(), delta });
   const stop = () => selGroups.size && send({ type: 'stop', groups: selKeys() });
@@ -635,6 +649,7 @@ async function start() {
     else if (k === 'c') setContours(!contours);
     else if (k === 'g') setGrid(!grid);
     else if (k === 'm') toggleMute();
+    else if (k === 'i') setDebug(!debug);
     else if (k === 'x') stop();
     else if (k === '1') setFormation('line'); else if (k === '2') setFormation('column'); else if (k === '3') setFormation('double'); else if (k === '4') setFormation('arrow');
     else if (k === '[' || k === '-') changeSpacing(-1); else if (k === ']' || k === '=' || k === '+') changeSpacing(+1);
@@ -650,7 +665,15 @@ async function start() {
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
   $('pauseBtn').onclick = togglePause;
   $('soundBtn').onclick = toggleMute;
-  $('tAll').onclick = selectAll;
+  // Select (Dec 17, Yusuf): a mode for picking several units (guns, squads, trucks), then moving them together with
+  // touch and hold. Tap units to add or remove them, or drag a box round them. Tap Select again to leave the mode.
+  let multi = false;
+  const setMulti = on => { multi = on; $('tSelect').classList.toggle('on', on); $('tSelect').textContent = on ? 'Select: on' : 'Select'; };
+  $('tSelect').onclick = () => setMulti(!multi);
+  // AI debug overlay (I, or the button in Instructions): every soldier's state, role and destination.
+  let debug = false;
+  const setDebug = on => { debug = on; document.querySelectorAll('.dbgBtn').forEach(b => { b.textContent = 'AI debug overlay: ' + (on ? 'on' : 'off'); b.classList.toggle('on', on); }); };
+  document.querySelectorAll('.dbgBtn').forEach(b => b.onclick = e => { e.stopPropagation(); setDebug(!debug); });
   $('tNone').onclick = () => { endFocus(); selGroups.clear(); syncSel(); updatePanel(); };
   const FORMS = Object.keys(FORMATIONS);
   $('tForm').onclick = () => { const g = selKeys().map(k => groupOf(st_(), k))[0]; if (g) setFormation(FORMS[(FORMS.indexOf(g.formation) + 1) % FORMS.length]); };
@@ -937,7 +960,7 @@ async function start() {
     for (const v of selTrucks()) if (v.trip?.drop) fm.push({...v.trip.drop,mode:'passengers',sel:true,r:6});
     if (focusDrag && focusPlace === 'supply') { const f = fm[fm.length - 1]; f.n = 0; f.ammo = supplyAmmo; f.bad = !dropOk(focusDrag.x, focusDrag.y); }
     const throwRings = focusPlace === 'smoke' ? smokers().map(u => [u.x, u.y]) : focusPlace === 'fire' ? selGuns().map(u => [...gunSpot(u), artOf(u).minRange]) : focusPlace === 'supply' && !freeDrop(supplyAmmo) ? myGunSpots().map(p => [...p, SUPPLY.dropRange]) : [];
-    R.draw(st, { planning:plans.view(), logistics:plans.routesShown(), tracks: tracks.segs, selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: cones(), focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view(),
+    R.draw(st, { debug, planning:plans.view(), logistics:plans.routesShown(), tracks: tracks.segs, selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: cones(), focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view(),
       drawLine: drawLine && drawLine.length ? { pts: drawLine, what: focusPlace, bad: drawLine.length > 1 && !lineOk(terrain, drawLine), len: lineLength(drawLine) } : null,
       jobs: mySquads().flatMap(sq => [sq, ...(sq.teams || [])]).filter(g => g.job).map(g => g.job) });
     playEffects(st);

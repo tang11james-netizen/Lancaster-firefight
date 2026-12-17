@@ -15,7 +15,8 @@
 // - A mortar section bought with the first wave fires HE into the objective (never close to their own men) and
 //   smoke between the assault squads and the defenders as they get near.
 // All numbers are my picks.
-import { findPath, lineOfSight, T, CELL } from './terrain.js';
+import { findPath, lineOfSight, coverAt, T, CELL } from './terrain.js';
+import { level } from './npc.js';
 import { inZone } from './zones.js';
 import { inPrep, roleTeam } from './invasion.js';
 import { freshIntel } from './intel.js';
@@ -24,8 +25,9 @@ import { applyCommand, musterOf, rng, nearestVehicleSpot, CATALOGUE, ART, smokeS
 export const AI = {
   lead: 20,            // seconds before the preparation time ends that the first wave is bought (it can't move until then)
   think: 2,            // seconds between decisions
-  first: ['rifle', 'rifle', 'rifle_cg', 'rifle_wpn', 'rifle', 'rifle_mk', 'm252', 'tank'],   // the opening wave
-  next: ['rifle', 'rifle', 'rifle_cg', 'rifle'],                         // each later wave (plus a tank if none is left and it can pay)
+  // the opening wave: every rifle squad with its own HMG team (Dec 17, Yusuf; not on Easy)
+  first: ['rifle', 'hmg_team', 'rifle', 'hmg_team', 'rifle_cg', 'hmg_team', 'rifle_wpn', 'hmg_team', 'rifle', 'hmg_team', 'rifle_mk', 'hmg_team', 'm252', 'tank'],
+  next: ['rifle', 'hmg_team', 'rifle', 'hmg_team', 'rifle_cg', 'hmg_team', 'rifle', 'hmg_team'],   // each later wave (plus a tank if none is left and it can pay)
   again: 0.45,         // buy the next wave when fewer than this share of the last one is still fighting
   gap: 150,            // and at least this many seconds after the last one
   edgeIn: 200,         // a north-edge entry starts this far in along its road
@@ -36,7 +38,16 @@ export const AI = {
   pause: [6, 12],      // seconds between bounds
   pinned: 55,          // average suppression that makes a squad wait (up to AI.wait s)
   wait: 25,
-  assault: 75,         // from this close the squad goes straight in
+  assault: 50,         // from this close to the target the movement group rushes it
+  bound: [50, 35, 65], // lengths of one bound of the movement group (m), best first
+  groupGap: 14,        // no two groups' positions closer than this (position reservation)
+  beaten: 12,          // radius of the beaten zone fired into the target
+  blind: 15,           // a support group or HMG with no view this long finds another spot
+  regroup: 90,         // fire teams further apart than this close up
+  hmgBand: [200, 160, 240, 120, 280, 90],
+  fireRange: 180,      // the support group's rifles and M249s fire from within this of the target
+  supBand: [170, 150, 130, 185, 110, 90],   // where the support group looks for a firing position, best first   // the HMG's distance from the target, best first (a long view down a street is rare)
+  patience: 150,       // waiting this long for covering fire with nobody shooting at them for 20 s: they move anyway
   spacing: 7,          // metres between men (the player's default is 3)
   quiet: 5,            // fire superiority: seconds without being shot at
   stall: 75,           // after this long waiting for it, a squad that is mostly not under fire moves anyway
@@ -105,15 +116,17 @@ function buyWave(s, ctx, items) {
   const A = s.ai, m = musterOf(s, A.team); if (!m) return;
   const entries = aiEntries(s, ctx), points = [{ at: 'base' }, ...entries.map(e => ({ at: 'entry', x: e.x, y: e.y }))];
   const before = new Set(s.squads.map(q => q.id));
-  let k = A.wave;
+  let k = A.wave, lastAt = null;
   for (const item of items) {
+    if (item === 'hmg_team' && !level(s).hmg) continue;
     if (cost(item) > m.money + 1e-9) continue;
     const vehicle = item === 'tank';
     // tanks come in by road from the north edge where there is one; mortars set up at the base; infantry from every entry in turn
     for (let tries = 0; tries < points.length; tries++) {
-      const p = vehicle && entries.length ? points[1 + (k % entries.length)] : item === 'm252' ? points[0] : points[k % points.length]; k++;
+      // an HMG team comes in with the squad bought just before it
+      const p = item === 'hmg_team' && lastAt && tries === 0 ? lastAt : vehicle && entries.length ? points[1 + (k % entries.length)] : item === 'm252' ? points[0] : points[k++ % points.length];
       const n = s.squads.length; applyCommand(s, ctx, { team: A.team, type: 'buy', item, ...p });
-      if (s.squads.length > n) break;
+      if (s.squads.length > n) { if (item !== 'hmg_team') lastAt = p; break; }
     }
   }
   const fresh = s.squads.filter(q => !before.has(q.id) && q.team === A.team);
@@ -157,176 +170,278 @@ function formationFor(s, t, x, y, k) {
   return ['arrow', 'line', 'arrow', 'double'][k % 4];
 }
 
-function move(s, ctx, A, q, x, y, mode, formation) {
+
+// --- The squad controller (Dec 17, Yusuf): every squad splits into a support group and a movement group (its two
+// fire teams), and gets a heavy machine gun team of its own. The HMG and the support group take a position with a
+// view of the place being attacked (a reported enemy position, else the building or ground the squad is going for)
+// and lay down suppressive fire; only while that fire is going in (or smoke hides them) does the movement group
+// bound to the next position, preferring cover (houses, hedges, trees) that nobody else has taken. Then they swap:
+// the group that moved starts firing and the other one moves (leapfrogging). Shot at on the way, the movers stop,
+// take cover and fire, and the squad waits until it has fire superiority again. Teams too far apart close up; a team
+// too small to work alone joins the other and the whole squad moves under the HMG's (or another squad's) fire.
+// Close enough, the movers rush the target and the others follow once they are in.
+
+// A spot with a view of the target, near (x, y) (or on a bearing out from the target), not taken by another group.
+function viewSpot(s, ctx, A, tgt, near, opts = {}) {
+  const t = ctx.terrain, ob = [tgt.b].filter(b => b != null), taken = A.spots || [];
+  const seen = (x, y) => { if (!lineOfSight(t, x, y, 1.5, tgt.x, tgt.y, 1.5, ob).clear) return false; let n = 0; for (const [ox, oy] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) if (lineOfSight(t, x + ox, y + oy, 1.5, tgt.x, tgt.y, 1.5, ob).clear) n++; return n >= 2; };
+  const cands = [];
+  if (opts.bearing != null) for (const d of opts.band) for (const da of [0, 0.2, -0.2, 0.45, -0.45, 0.75, -0.75, 1.05, -1.05]) cands.push([tgt.x + Math.cos(opts.bearing + da) * d, tgt.y + Math.sin(opts.bearing + da) * d]);
+  else for (let r = 0; r <= opts.r; r += 8) for (let k = 0; k < (r ? 10 : 1); k++) { const a = k * Math.PI / 5 + r * 0.1; cands.push([near[0] + Math.cos(a) * r, near[1] + Math.sin(a) * r]); }
+  let best = null, bs = -Infinity;
+  for (const [x, y] of cands) {
+    const i = t.at(x, y); if (i < 0 || t.type[i] === T.WATER || t.type[i] === T.VOID || t.type[i] === T.RAILFENCE || t.type[i] === T.BUILDING) continue;
+    const dT = Math.hypot(x - tgt.x, y - tgt.y); if (opts.min && dT < opts.min) continue;
+    if (taken.some(p => p.q !== opts.owner && Math.hypot(p.x - x, p.y - y) < AI.groupGap)) continue;   // reserved by another group
+    if (A.danger.some(d => Math.hypot(d.x - x, d.y - y) < d.r)) continue;
+    if (!seen(x, y)) continue;
+    const sc = coverAt(t, x, y) * 40 - (opts.bearing != null ? 0 : Math.hypot(x - near[0], y - near[1]) * 0.3);
+    if (sc > bs) { bs = sc; best = [r1(x), r1(y)]; }
+  }
+  return best;
+}
+// The next bound for the movement group: 30-60 m towards the target, into cover where there is some, free, and off
+// the danger marks. Houses count as cover (they go in).
+function boundSpot(s, ctx, A, owner, from, tgt, apart) {
+  const t = ctx.terrain, taken = A.spots || [], a0 = Math.atan2(tgt.y - from[1], tgt.x - from[0]), D = Math.hypot(tgt.x - from[0], tgt.y - from[1]);
+  let best = null, bs = -Infinity;
+  for (const L of AI.bound) for (const da of [0, 0.3, -0.3, 0.6, -0.6]) {
+    const len = Math.min(L, D - AI.assault * 0.6); if (len < 8) continue;
+    const x = from[0] + Math.cos(a0 + da) * len, y = from[1] + Math.sin(a0 + da) * len, i = t.at(x, y);
+    if (i < 0 || t.type[i] === T.WATER || t.type[i] === T.VOID || t.type[i] === T.RAILFENCE) continue;
+    if (taken.some(p => p.q !== owner && Math.hypot(p.x - x, p.y - y) < AI.groupGap)) continue;
+    if (apart && Math.hypot(apart[0] - x, apart[1] - y) < AI.groupGap) continue;
+    if (A.danger.some(d => Math.hypot(d.x - x, d.y - y) < d.r)) continue;
+    const cover = t.type[i] === T.BUILDING ? 1 : coverAt(t, x, y) * 1.6;
+    const sc = cover * 30 + (D - Math.hypot(tgt.x - x, tgt.y - y)) * 0.5 - Math.abs(da) * 10;
+    if (sc > bs) { bs = sc; best = [r1(x), r1(y)]; }
+  }
+  return best;
+}
+const reserve = (A, owner, x, y) => { A.spots = (A.spots || []).filter(p => p.q !== owner); A.spots.push({ q: owner, x, y }); };
+
+// What a group is doing right now.
+function groupInfo(s, q, key) {
+  const g = key === String(q.id) ? q : (q.teams || []).find(t => String(q.id) + t.key === key);
+  const mem = (g ? g.unitIds : []).map(id => s.units.find(u => u.id === id)).filter(u => u && u.alive && !u.broken);
+  if (!mem.length) return null;
+  const c = centre(mem);
+  return { key, g, mem, c, n: mem.length, moving: mem.some(u => (u.path && u.path.length) || (u.order && u.order.kind === 'move')),
+    busy: mem.some(u => u.ride || u.shelter || u.hide || u.rescue || u.reaction),
+    incoming: mem.filter(u => s.time - (u.shotAt ?? -1e9) < 2.5).length,
+    firing: mem.some(u => u.supActive && s.time - (u.lastShot ?? -1e9) < 4), sees: mem.some(u => u.supSees) };
+}
+function setRole(s, info, role) { if (info) for (const u of info.mem) u.npcRole = role; }
+function groupMove(s, ctx, A, q, info, x, y, mode, formation) {
   const p = standable(ctx.terrain, x, y); if (!p) return false;
-  const key = String(q.id);
-  for (const u of alive(s, q)) if (u.order?.group === key) u.order.stale = true;
-  applyCommand(s, ctx, { team: A.team, type: 'squadMove', groups: [key], x: p[0], y: p[1], mode, formation, spacing: AI.spacing, through: true, avoid: avoidList(A) });
-  q.ai.legT = s.time; q.ai.tx = p[0]; q.ai.ty = p[1];
-  return alive(s, q).some(u => u.order && u.order.group === key && !u.order.stale);
+  for (const u of info.mem) if (u.order?.group === info.key) u.order.stale = true;
+  applyCommand(s, ctx, { team: A.team, type: 'focus', groups: [info.key], mode: null });
+  applyCommand(s, ctx, { team: A.team, type: 'squadMove', groups: [info.key], x: p[0], y: p[1], mode, formation, spacing: AI.spacing, through: true, avoid: avoidList(A) });
+  q.ai.legT = s.time;
+  return info.mem.some(u => u.order && u.order.group === info.key && !u.order.stale);
+}
+function groupFire(s, ctx, A, info, tgt, r) {
+  const f = info.g.focus;
+  if (f && f.mode === 'suppress' && Math.hypot(f.x - tgt.x, f.y - tgt.y) < 6) return;
+  applyCommand(s, ctx, { team: A.team, type: 'focus', groups: [info.key], mode: 'suppress', x: r1(tgt.x), y: r1(tgt.y), r: r || AI.beaten });
+}
+// Is suppressive fire going into the target now (by this squad's support, its HMG, another squad, the mortar)?
+function targetSuppressed(s, A, tgt, not = null) {
+  const T0 = s.time - 3;
+  if (s.units.some(u => u.alive && u.team === A.team && !(not && not.includes(u)) && (u.lastShot ?? -1e9) > T0 && u.lastImpact && Math.hypot(u.lastImpact.x - tgt.x, u.lastImpact.y - tgt.y) < AI.beaten + 25)) return true;   // fire going into the target or right beside it
+  return s.ai.arty && s.time - s.ai.arty.he < 25;
+}
+// Has the enemy shown himself near the target (so moving needs covering fire)?
+function enemyKnown(s, A, q, tgt) {
+  return freshIntel(s, A.team).some(a => Math.hypot(a.x - tgt.x, a.y - tgt.y) < 150) || alive(s, q).some(u => s.time - (u.shotAt ?? -1e9) < 20);
+}
+// The place this squad is attacking: the reported enemy position nearest its goal (inside or close to the
+// objective), else the building its goal is in, else the goal itself.
+function pickTarget(s, ctx, A, q, o) {
+  const P = q.ai, c = centre(alive(s, q));
+  // the reported position nearest the squad (the one that can hurt it most), on the objective side of it
+  const t = ctx.terrain;
+  const reps = freshIntel(s, A.team).filter(a => Math.hypot(a.x - o.x, a.y - o.y) < 300 && Math.hypot(a.x - c[0], a.y - c[1]) < 450)
+    .sort((a, b) => Math.hypot(a.x - c[0], a.y - c[1]) - Math.hypot(b.x - c[0], b.y - c[1]));
+  // one the squad can see (and so fire on) first
+  const bOf = a => { const i = t.at(a.x, a.y); return i >= 0 && t.type[i] === T.BUILDING ? t.building[i] : null; };
+  const rep = reps.slice(0, 4).find(a => lineOfSight(t, c[0], c[1], 1.5, a.x, a.y, 1.5, [bOf(a)].filter(b => b != null)).clear) || reps[0];
+  if (rep) { const i = t.at(rep.x, rep.y); return { x: rep.x, y: rep.y, b: i >= 0 && t.type[i] === T.BUILDING ? t.building[i] : null, intel: true }; }
+  const i = t.at(P.gx, P.gy);
+  return { x: P.gx, y: P.gy, b: i >= 0 && t.type[i] === T.BUILDING ? t.building[i] : null, intel: false };
 }
 
-// A spot for the base of fire: on the squad's side, in the distance band, with a clear view of the objective.
-function supportSpot(ctx, o, bearing, skip = 0) {
-  const t = ctx.terrain, [lo, hi] = AI.support, ob = [];
-  const ti = t.at(o.x, o.y); if (ti >= 0 && t.type[ti] === T.BUILDING) ob.push(t.building[ti]);
-  const seen = (x, y) => { let n = 0; for (const [ox, oy] of [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]]) if (lineOfSight(t, x + ox, y + oy, 1.5, o.x, o.y, 2, ob).clear) n++; return n >= 3; };
-  for (const d of [lo + 30, lo + 60, lo, hi])
-    for (const da of [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.1, -1.1]) {
-      const a = bearing + da, x = o.x + Math.cos(a) * d, y = o.y + Math.sin(a) * d, i = t.at(x, y);
-      if (i < 0 || t.type[i] === T.WATER || t.type[i] === T.VOID || t.type[i] === T.BUILDING) continue;
-      if (seen(x, y) && skip-- <= 0) return [r1(x), r1(y)];
-    }
-  return null;
-}
-
-// New objective (or a new squad): lines of approach fanned out round the side they come from, roles handed out.
+// New objective (or new squads): lines of approach fanned out round the side they come from; HMG teams paired up.
 function plan(s, ctx, A, o, zone, squads) {
-  const fresh = squads.filter(q => q.kind !== 'tank' && q.kind !== 'mortar' && (!q.ai || q.ai.zone !== zone));
+  const rifles = squads.filter(q => q.kind !== 'tank' && q.kind !== 'mortar' && q.type !== 'hmg_team');
+  const hmgs = squads.filter(q => q.type === 'hmg_team');
+  // pair each free HMG team with a squad that has none
+  for (const h of hmgs) {
+    if (h.ai?.parent && rifles.some(q => q.id === h.ai.parent)) continue;
+    const hc = centre(alive(s, h)), free = rifles.filter(r => !r.hmg || !hmgs.some(x => x.id === r.hmg));   // the nearest squad without one
+    const q = free.sort((a, b) => { const ca = centre(alive(s, a)), cb = centre(alive(s, b)); return Math.hypot(ca[0] - hc[0], ca[1] - hc[1]) - Math.hypot(cb[0] - hc[0], cb[1] - hc[1]); })[0];
+    if (!q || !Number.isFinite(hc[0])) continue; q.hmg = h.id; h.ai = { parent: q.id, phase: 'approach', t: s.time };
+  }
+  const fresh = rifles.filter(q => !q.ai || q.ai.zone !== zone);
   if (!fresh.length) return;
-  const all = squads.filter(q => q.kind !== 'tank' && q.kind !== 'mortar');
-  const supports = all.filter(q => q.ai && q.ai.zone === zone && q.ai.role === 'support').length;
-  const want = all.length >= 3 ? Math.max(1, Math.floor(all.length / 3)) : 0;
-  const pref = q => (q.type === 'rifle_wpn' ? 0 : q.type === 'rifle_mk' ? 1 : 2);
-  let need = want - supports;
   const bears = fresh.map(q => { const c = centre(alive(s, q)); return Math.atan2(c[1] - o.y, c[0] - o.x); });
   const mean = Math.atan2(bears.reduce((a, b) => a + Math.sin(b), 0), bears.reduce((a, b) => a + Math.cos(b), 0));
   const order = fresh.map((q, i) => ({ q, b: bears[i] })).sort((a, b) => wrapA(a.b - mean) - wrapA(b.b - mean));
   const n = order.length, spread = Math.min(AI.fan, 0.45 * (n - 1));
-  const roleOrder = [...fresh].sort((a, b) => pref(a) - pref(b));
-  const sup = new Set(); for (const q of roleOrder) { if (need <= 0) break; sup.add(q.id); need--; }
   order.forEach(({ q }, i) => {
     let bearing = n > 1 ? mean - spread + 2 * spread * i / (n - 1) : mean;
-    if (all.length > n) { const off = [0, 0.5, -0.5, 0.9, -0.9, 0.25, -0.25][A.fan++ % 7]; bearing = mean + off; }   // a later arrival takes a gap in the fan
-    const role = sup.has(q.id) ? 'support' : 'assault';
-    const goal = spotTowards(s, ctx, o, bearing), stage = [o.x + Math.cos(bearing) * AI.stage, o.y + Math.sin(bearing) * AI.stage];
-    const fire = role === 'support' ? supportSpot(ctx, o, bearing) : null;
-    q.ai = { zone, role, bearing, phase: 'approach', gx: goal[0], gy: goal[1], sx: r1(fire ? fire[0] : stage[0]), sy: r1(fire ? fire[1] : stage[1]), legs: 0, hold: 0, t: s.time, legT: s.time, tries: 0 };
+    if (rifles.length > n) { const off = [0, 0.5, -0.5, 0.9, -0.9, 0.25, -0.25][A.fan++ % 7]; bearing = mean + off; }   // a later arrival takes a gap in the fan
+    const goal = spotTowards(s, ctx, o, bearing);
+    q.ai = { zone, bearing, phase: 'approach', gx: goal[0], gy: goal[1], sx: r1(o.x + Math.cos(bearing) * AI.stage), sy: r1(o.y + Math.sin(bearing) * AI.stage),
+      t: s.time, legT: s.time, tries: 0, mover: 'B', fails: 0 };
   });
+}
+
+// The HMG team: a spot well back on its squad's side with a view of the target; fire on it; a new spot if blind.
+function hmgStep(s, ctx, A, h, q, tgt) {
+  const info = groupInfo(s, h, String(h.id)); if (!info || info.busy) return;
+  setRole(s, info, 'hmg');
+  const H = h.ai ||= { t: s.time }; if (!q || !q.ai || q.ai.phase === 'approach' && Math.hypot(info.c[0] - tgt.x, info.c[1] - tgt.y) > AI.stage + 250) {
+    // keep up with the squad on the way in
+    const m = q && alive(s, q), p = m && m.length ? centre(m) : null;   // keep close behind the squad
+    if (p && !info.moving && Math.hypot(p[0] - info.c[0], p[1] - info.c[1]) > 30) { const a = Math.atan2(info.c[1] - p[1], info.c[0] - p[0]); groupMove(s, ctx, A, h, info, p[0] + Math.cos(a) * 15, p[1] + Math.sin(a) * 15, 'hurry', 'line'); }
+    return;
+  }
+  if (info.moving) return;
+  if (!H.spot || (H.blind != null && s.time - H.blind > AI.blind)) {
+    // a spot on the squad's side with a view of the target: the preferred distance first, closer each time it fails
+    const band = AI.hmgBand.slice(0, 2 + Math.min(4, H.moves || 0));
+    // first choice: right here or close by, if it has a view (an HMG walking about under fire is slow and exposed)
+    let sp = !H.spot && Math.hypot(info.c[0] - tgt.x, info.c[1] - tgt.y) < 900 ? viewSpot(s, ctx, A, tgt, info.c, { r: 32, owner: 'h' + h.id }) : null;
+    sp ||= viewSpot(s, ctx, A, tgt, null, { bearing: Math.atan2(info.c[1] - tgt.y, info.c[0] - tgt.x), band, owner: 'h' + h.id });
+    // fallback: no view from anywhere on that side: next to the squad's support group
+    if (!sp && q.ai.phase === 'fight' && q.unitIds) { const m = alive(s, q); if (m.length) sp = viewSpot(s, ctx, A, tgt, centre(m), { r: 50, owner: 'h' + h.id }); }
+    H.moves = (H.moves || 0) + 1; H.blind = null; H.walks = 0;
+    if (sp && (!H.spot || Math.hypot(sp[0] - H.spot[0], sp[1] - H.spot[1]) > 5)) { H.spot = sp; reserve(A, 'h' + h.id, sp[0], sp[1]); groupMove(s, ctx, A, h, info, sp[0], sp[1], 'hurry', 'line'); return; }
+  }
+  if (H.spot && Math.hypot(info.c[0] - H.spot[0], info.c[1] - H.spot[1]) > 15 && (H.walks = (H.walks || 0) + 1) < 4) { groupMove(s, ctx, A, h, info, H.spot[0], H.spot[1], 'normal', 'line'); return; }
+  groupFire(s, ctx, A, info, tgt);
+  if (info.sees) H.blind = null; else H.blind ??= s.time;
 }
 
 function squadStep(s, ctx, A, q, o, zone) {
   const mem = alive(s, q), P = q.ai, t = ctx.terrain;
-  if (!mem.length || mem.some(u => u.ride || u.shelter || u.hide || u.rescue || u.reaction)) return;
-  const c = centre(mem), moving = mem.some(u => (u.path && u.path.length) || (u.order && u.order.kind === 'move'));
-  const dGoal = Math.hypot(c[0] - P.gx, c[1] - P.gy), dObj = Math.hypot(c[0] - o.x, c[1] - o.y);
-  const sup = mem.reduce((a, u) => a + (u.sup || 0), 0) / mem.length;
-  if (P.lost == null) P.lost = 0;
-  const lostNow = q.unitIds.length - mem.length;
-  // A man of this squad has just been shot: stop, find cover, think again (the route goes round the spot next time).
-  if (lostNow > P.lost) { P.lost = lostNow; if (P.phase !== 'fire' && moving && dGoal > 30) { applyCommand(s, ctx, { team: A.team, type: 'stop', groups: [String(q.id)] }); P.hold = s.time + 4 + rng(s) * 4; P.phase = P.phase === 'approach' ? 'approach' : 'bound'; return; } }
-  // Moving along a route past where somebody has just been killed: pick another way now.
-  if (moving) {
-    const d = pathHitsDanger(A, mem, P.legT);
-    if (d && P.tx != null) {
-      const side = Math.sign(wrapA(Math.atan2(P.ty - d.y, P.tx - d.x) - Math.atan2(c[1] - d.y, c[0] - d.x))) || 1;
-      const a = Math.atan2(P.ty - c[1], P.tx - c[0]) + side * 0.6;
-      const L = Math.min(AI.leg, Math.hypot(P.tx - c[0], P.ty - c[1]));
-      move(s, ctx, A, q, c[0] + Math.cos(a) * L, c[1] + Math.sin(a) * L, q.mode || 'normal', formationFor(s, t, c[0], c[1], P.legs + 1));
-      P.rerouted = (P.rerouted || 0) + 1;
-    }
-    if (P.phase === 'approach' && dObj < AI.approach && q.mode === 'hurry') applyCommand(s, ctx, { team: A.team, type: 'pace', groups: [String(q.id)], mode: 'normal' });
-    return;
-  }
-  if (s.time < P.hold) return;
-  // Fired on while still on the way: a base of fire sets up where it is; an assault squad starts its bounds from here.
-  if (P.phase === 'approach' && dObj < AI.stage + 150 && mem.some(u => u.contact && u.contact.until > s.time && !u.contact.armour)) {
-    P.phase = P.role === 'support' ? 'fire' : 'bound'; P.hold = s.time + 3; return;
-  }
+  if (!mem.length || mem.some(u => u.ride)) return;
+  const c = centre(mem), dObj = Math.hypot(c[0] - o.x, c[1] - o.y);
+  const whole = groupInfo(s, q, String(q.id)); if (!whole) return;
+  const tgt = P.phase === 'approach' ? { x: P.gx, y: P.gy, b: null } : (P.tgt = pickTarget(s, ctx, A, q, o));
+  const h = q.hmg && s.squads.find(g => g.id === q.hmg);
+  if (h && alive(s, h).length) hmgStep(s, ctx, A, h, q, tgt);
+
+  // 1. Approach: the whole squad to its staging point (fired on before that: start fighting where it is).
   if (P.phase === 'approach') {
+    setRole(s, whole, 'move');
+    if (whole.moving) {
+      const d = pathHitsDanger(A, mem, P.legT);
+      if (d) { const a = Math.atan2(P.sy - c[1], P.sx - c[0]) + 0.6; groupMove(s, ctx, A, q, whole, c[0] + Math.cos(a) * AI.leg, c[1] + Math.sin(a) * AI.leg, 'normal', 'double'); }
+      if (dObj < AI.approach && q.mode === 'hurry') applyCommand(s, ctx, { team: A.team, type: 'pace', groups: [String(q.id)], mode: 'normal' });
+      if (!mem.some(u => u.contact && u.contact.until > s.time && !u.contact.armour)) return;
+    }
+    const contactNow = mem.some(u => u.contact && u.contact.until > s.time && !u.contact.armour);
     const dStage = Math.hypot(c[0] - P.sx, c[1] - P.sy);
-    if (dStage > 40 && dObj > AI.stage * 0.8 && P.tries < 4) {
+    if (!contactNow && dStage > 40 && dObj > AI.stage * 0.8 && P.tries < 4) {
       P.tries++;
-      if (!move(s, ctx, A, q, P.sx, P.sy, dObj > AI.approach + 200 ? 'hurry' : 'normal', builtUp(t, c[0], c[1]) ? 'column' : 'double')) { P.sx = r1((P.sx + o.x) / 2); P.sy = r1((P.sy + o.y) / 2); }
+      if (!groupMove(s, ctx, A, q, whole, P.sx, P.sy, dObj > AI.approach + 200 ? 'hurry' : 'normal', builtUp(t, c[0], c[1]) ? 'column' : 'double')) { P.sx = r1((P.sx + o.x) / 2); P.sy = r1((P.sy + o.y) / 2); }
       return;
     }
-    P.phase = P.role === 'support' ? 'fire' : 'bound'; P.hold = s.time + 3; return;
+    if (whole.moving) applyCommand(s, ctx, { team: A.team, type: 'stop', groups: [String(q.id)] });
+    P.phase = 'fight'; P.hold = s.time + 2; return;
   }
-  if (P.phase === 'fire') {
-    // No view from here after a while (the men spread round the spot): try the next spot, twice; then join the assault.
-    if (mem.some(u => u.supSees)) P.blind = null; else if ((P.blind ??= s.time) < s.time - 15) {
-      P.moves = (P.moves || 0) + 1; P.blind = null;
-      const sp = P.moves <= 2 && supportSpot(ctx, o, P.bearing, P.moves);
-      applyCommand(s, ctx, { team: A.team, type: 'focus', groups: [String(q.id)], mode: null });
-      if (sp) { P.sx = sp[0]; P.sy = sp[1]; P.phase = 'approach'; P.tries = 0; } else { P.role = 'assault'; P.phase = 'bound'; }
-      return;
+  if (s.time < (P.hold || 0)) return;
+
+  // 2. Fight: support group + movement group (or the whole squad as one group if a team is too small).
+  const A1 = groupInfo(s, q, q.id + 'A'), B1 = groupInfo(s, q, q.id + 'B');
+  const split = A1 && B1 && A1.n >= 2 && B1.n >= 2;
+  const mover = split ? (P.mover === 'A' ? A1 : B1) : whole, support = split ? (P.mover === 'A' ? B1 : A1) : null;
+  // covering fire must come from someone other than the movers themselves
+  const known = enemyKnown(s, A, q, tgt), cover = targetSuppressed(s, A, tgt, mover.mem) || smokeShare(s, mover.c[0], mover.c[1], tgt.x, tgt.y) > 0.8;
+  if (mover.busy || (support && support.busy)) { P.why = 'busy (taking cover / reacting)'; return; }
+  setRole(s, mover, 'movement'); if (support) setRole(s, support, 'support');
+  const near = Math.hypot(mover.c[0] - tgt.x, mover.c[1] - tgt.y), inside = mem.some(u => inZone(o, u.x, u.y));
+
+  // a team too far behind closes up first (under the same rule: only while the target is being suppressed)
+  if (split && Math.hypot(A1.c[0] - B1.c[0], A1.c[1] - B1.c[1]) > AI.regroup && !A1.moving && !B1.moving) {
+    const back = Math.hypot(A1.c[0] - tgt.x, A1.c[1] - tgt.y) > Math.hypot(B1.c[0] - tgt.x, B1.c[1] - tgt.y) ? A1 : B1, front = back === A1 ? B1 : A1;
+    if (!known || cover) { setRole(s, back, 'regroup'); const a = Math.atan2(front.c[1] - back.c[1], front.c[0] - back.c[0]); groupMove(s, ctx, A, q, back, front.c[0] - Math.cos(a) * AI.groupGap, front.c[1] - Math.sin(a) * AI.groupGap, 'hurry', 'line'); P.hold = s.time + 4; P.why = 'closing up'; return; }
+  }
+  // the support group: a position with a view of the target, then fire on it
+  if (support && !support.moving) {
+    // out of range or no view: a firing position in range with a view of the target, on its own side (a short move
+    // while nobody is shooting at it; under fire it shoots back from where it is)
+    const dS = Math.hypot(support.c[0] - tgt.x, support.c[1] - tgt.y);
+    if ((!support.sees || dS > AI.fireRange * 1.15) && (P.supT == null || s.time - P.supT > AI.blind) && support.incoming === 0) {
+      P.supT = s.time;
+      const sp = viewSpot(s, ctx, A, tgt, null, { bearing: Math.atan2(support.c[1] - tgt.y, support.c[0] - tgt.x), band: AI.supBand, owner: support.key }) || viewSpot(s, ctx, A, tgt, support.c, { r: 40, owner: support.key });
+      if (sp && Math.hypot(sp[0] - support.c[0], sp[1] - support.c[1]) > 6) { reserve(A, support.key, sp[0], sp[1]); groupMove(s, ctx, A, q, support, sp[0], sp[1], dS > AI.fireRange * 1.5 ? 'hurry' : 'normal', 'line'); P.why = 'support group moving to a firing position'; return; }
     }
-    // Base of fire: suppress the objective (or the reported area nearest it) until the assault squads are in.
-    const intel = freshIntel(s, A.team).filter(a => Math.hypot(a.x - o.x, a.y - o.y) < 200 && Math.hypot(a.x - c[0], a.y - c[1]) < 260)
-      .sort((a, b) => Math.hypot(a.x - c[0], a.y - c[1]) - Math.hypot(b.x - c[0], b.y - c[1]))[0];
-    const fx = intel ? intel.x : o.x, fy = intel ? intel.y : o.y;
-    const cur = q.focus;
-    if (!cur || Math.hypot(cur.x - fx, cur.y - fy) > 15 || s.time - (P.focusT || 0) > 30) {
-      applyCommand(s, ctx, { team: A.team, type: 'focus', groups: [String(q.id)], mode: 'suppress', x: r1(fx), y: r1(fy), r: 35 });
-      P.focusT = s.time;
+    groupFire(s, ctx, A, support, tgt);
+  }
+  // the movement group, while moving: shot at or a man down -> stop, take cover, fire back; the squad waits
+  if (mover.moving) {
+    const lost = q.unitIds.length - mem.length;
+    if ((mover.incoming >= 2 || lost > (P.lost ?? lost)) && near > AI.assault) {
+      P.lost = lost;
+      const sp = boundSpot(s, ctx, A, mover.key, mover.c, { x: mover.c[0] + (mover.c[0] - tgt.x) * 0.01, y: mover.c[1] + (mover.c[1] - tgt.y) * 0.01 }, null);
+      applyCommand(s, ctx, { team: A.team, type: 'stop', groups: [mover.key] });
+      if (sp && Math.hypot(sp[0] - mover.c[0], sp[1] - mover.c[1]) < 20) groupMove(s, ctx, A, q, mover, sp[0], sp[1], 'hurry', 'line');
+      P.interrupted = (P.interrupted || 0) + 1; P.hold = s.time + 3; P.why = 'movers shot at: taking cover'; return;
     }
-    const assault = A.squads.map(id => s.squads.find(g => g.id === id)).filter(g => g && g.ai && g.ai.zone === zone && g.ai.role === 'assault');
-    const inside = assault.flatMap(g => alive(s, g)).filter(u => inZone(o, u.x, u.y)).length, total = assault.reduce((a, g) => a + alive(s, g).length, 0);
-    if (!total || inside >= total * 0.4) { P.role = 'assault'; P.phase = 'bound'; applyCommand(s, ctx, { team: A.team, type: 'focus', groups: [String(q.id)], mode: null }); }
-    return;
+    P.lost = lost;
+    const d = pathHitsDanger(A, mover.mem, P.legT);
+    if (d) { applyCommand(s, ctx, { team: A.team, type: 'stop', groups: [mover.key] }); P.hold = s.time + 2; }
+    P.why = 'bounding'; return;
   }
-  if (P.phase === 'bound' || P.phase === 'assault') {
-    // Fire superiority first (Dec 17, Yusuf): a squad only moves while the enemy is kept down: little or no fire
-    // coming at it, and someone suppressing them (the base of fire, another squad, the mortar) or a smoke screen in
-    // between. Until then it fires itself from where it is. After AI.stall s it goes anyway if mostly unhurt.
-    const ready = superiority(s, A, q, mem, o, c);
-    if (!ready.go) {
-      P.waitSince ??= s.time;
-      if (s.time - P.waitSince < AI.stall || ready.incoming > mem.length / 3) { layFire(s, ctx, A, q, mem, o, c); P.hold = s.time + 3; return; }
-    }
-    P.waitSince = null;
+  P.lost = q.unitIds.length - mem.length;
+  // in the objective and close to the goal: hold it
+  // at the goal with enemies still reported in the objective: the next goal is the place they were reported
+  if (inside && Math.hypot(c[0] - P.gx, c[1] - P.gy) < 25 && tgt.intel && inZone(o, tgt.x, tgt.y) && Math.hypot(tgt.x - P.gx, tgt.y - P.gy) > 15) { P.gx = r1(tgt.x); P.gy = r1(tgt.y); }
+  if (inside && Math.hypot(c[0] - P.gx, c[1] - P.gy) < 25) { if (support && !support.moving && Math.hypot(support.c[0] - mover.c[0], support.c[1] - mover.c[1]) > 20) groupMove(s, ctx, A, q, support, mover.c[0], mover.c[1], 'hurry', 'line'); P.why = 'holding the objective'; return; }
+  // Fire superiority first: with the enemy known, the movers only go while fire is going into the target (or smoke
+  // covers them); until then they fire on it too.
+  if (known && !cover) {
+    P.waitSince ??= s.time;
+    const calm = mem.every(u => s.time - (u.shotAt ?? -1e9) > 20);
+    if (!(calm && s.time - P.waitSince > AI.patience)) { groupFire(s, ctx, A, mover, tgt); P.why = 'waiting for covering fire'; return; }   // fallback: nobody is shooting at them and no cover comes
   }
-  if (P.phase === 'bound') {
-    if (dGoal <= AI.assault || mem.some(u => inZone(o, u.x, u.y))) { P.phase = 'assault'; }
-    else {
-      const open = !builtUp(t, c[0], c[1]);
-      // across open ground: a smoke grenade screen first (towards the enemy), then they run
-      if (open && !P.smoked && throwScreen(s, ctx, A, q, mem, o, c)) { P.smoked = true; P.hold = s.time + 6; return; }
-      P.smoked = false;
-      const a = Math.atan2(P.gy - c[1], P.gx - c[0]), L = Math.min(AI.leg * (0.8 + rng(s) * 0.5), dGoal - AI.assault * 0.5);
-      let ex = c[0] + Math.cos(a) * L, ey = c[1] + Math.sin(a) * L;
-      // never onto another squad: slide the end of the bound sideways
-      for (const g of A.squads.map(id => s.squads.find(x => x.id === id))) { if (!g || g === q || !g.ai || g.kind) continue; const m2 = alive(s, g); if (!m2.length) continue; const c2 = centre(m2);
-        if (Math.hypot(c2[0] - ex, c2[1] - ey) < AI.apart) { const side = Math.sign((ex - c2[0]) * -Math.sin(a) + (ey - c2[1]) * Math.cos(a)) || 1; ex += -Math.sin(a) * side * AI.apart; ey += Math.cos(a) * side * AI.apart; } }
-      P.legs++;
-      if (!move(s, ctx, A, q, ex, ey, open ? 'hurry' : 'normal', formationFor(s, t, c[0], c[1], P.legs + q.id))) {
-        // no way along the straight line: try the goal itself
-        if (!move(s, ctx, A, q, P.gx, P.gy, 'normal', 'column')) { const g = spotIn(s, ctx, o, false); P.gx = g[0]; P.gy = g[1]; }
-      }
-      P.hold = s.time + AI.pause[0] + rng(s) * (AI.pause[1] - AI.pause[0]);
-      return;
-    }
+  P.waitSince = null;
+  if (mover.incoming >= 2) { groupFire(s, ctx, A, mover, tgt); P.why = 'under fire: firing back'; return; }
+  // 3. Close enough: the movers rush the target, the support group follows once they are in.
+  if (near <= AI.assault || inside) {
+    setRole(s, mover, 'assault');
+    if (!builtUp(t, mover.c[0], mover.c[1]) && !P.smoked && throwScreen(s, ctx, A, q, mover, tgt)) { P.smoked = true; P.hold = s.time + 5; P.why = 'throwing smoke'; return; }
+    P.smoked = false;
+    const g = tgt.b != null ? [tgt.x, tgt.y] : [P.gx, P.gy];
+    if (!groupMove(s, ctx, A, q, mover, g[0], g[1], 'hurry', 'arrow')) { const sp = spotIn(s, ctx, o, false); P.gx = sp[0]; P.gy = sp[1]; }
+    if (support && mem.some(u => inZone(o, u.x, u.y))) groupMove(s, ctx, A, q, support, P.gx, P.gy, 'hurry', 'line');
+    P.hold = s.time + 6; P.why = 'assaulting'; return;
   }
-  if (P.phase === 'assault') {
-    if (mem.some(u => inZone(o, u.x, u.y)) && dGoal < 20) return;   // in: hold it
-    if (s.time - (P.assaultT || -1e9) < 8) return;
-    P.assaultT = s.time;
-    if (!move(s, ctx, A, q, P.gx, P.gy, 'hurry', 'arrow')) { const g = spotIn(s, ctx, o, false); P.gx = g[0]; P.gy = g[1]; }
+  // 4. A bound: to the best free cover 30-60 m on; across open ground with a smoke screen first. Then swap roles.
+  const sp = boundSpot(s, ctx, A, mover.key, mover.c, tgt, support ? support.c : null);
+  const open = !builtUp(t, mover.c[0], mover.c[1]);
+  if (open && known && !P.smoked && throwScreen(s, ctx, A, q, mover, tgt)) { P.smoked = true; P.hold = s.time + 5; P.why = 'throwing smoke'; return; }
+  P.smoked = false;
+  if (sp && groupMove(s, ctx, A, q, mover, sp[0], sp[1], open ? 'hurry' : 'normal', formationFor(s, t, mover.c[0], mover.c[1], (P.legs = (P.legs || 0) + 1) + q.id))) {
+    reserve(A, mover.key, sp[0], sp[1]); P.fails = 0;
+    if (split) P.mover = P.mover === 'A' ? 'B' : 'A';   // leapfrog: next time the other team moves
+    P.hold = s.time + 2; P.why = 'bounding'; return;
   }
+  // Fallback: no bound possible from here (no way through, every spot taken): try the goal, then a new goal.
+  P.fails++;
+  if (P.fails >= 2 && !groupMove(s, ctx, A, q, mover, P.gx, P.gy, 'normal', 'column')) { const g = spotIn(s, ctx, o, false); P.gx = g[0]; P.gy = g[1]; P.bearing += 0.4; }
+  P.hold = s.time + 3;
 }
 
-// Is the enemy kept down enough for this squad to move? incoming: its men shot at in the last few seconds.
-function superiority(s, A, q, mem, o, c) {
-  const incoming = mem.filter(u => s.time - (u.shotAt ?? -1e9) < AI.quiet).length;
-  const covering = s.units.some(u => u.alive && u.team === A.team && u.squad !== q.id && !u.mounted && s.time - (u.lastShot ?? -1e9) < 4 && (u.supActive || u.areaUntil > s.time || u.targetId != null) && Math.hypot(u.x - o.x, u.y - o.y) < 450);
-  const shells = s.ai.arty && s.time - Math.max(s.ai.arty.he, s.ai.arty.smoke) < 40;
-  const screened = smokeShare(s, c[0], c[1], o.x, o.y) > 0.8;
-  return { go: incoming <= 1 && (covering || shells || screened), incoming };
-}
-// The squad lays down fire itself: on the reported area nearest it (or the objective) that is within reach.
-function layFire(s, ctx, A, q, mem, o, c) {
-  const near = freshIntel(s, A.team).filter(a => Math.hypot(a.x - c[0], a.y - c[1]) < 230).sort((a, b) => Math.hypot(a.x - c[0], a.y - c[1]) - Math.hypot(b.x - c[0], b.y - c[1]))[0];
-  const f = near || (Math.hypot(o.x - c[0], o.y - c[1]) < 230 ? o : null); if (!f) return;
-  if (q.focus && Math.hypot(q.focus.x - f.x, q.focus.y - f.y) < 12) return;
-  applyCommand(s, ctx, { team: A.team, type: 'focus', groups: [String(q.id)], mode: 'suppress', x: r1(f.x), y: r1(f.y), r: 25 });
-}
-// Smoke grenades thrown 20-30 m out towards the nearest reported enemy (or the objective). False if nobody has one.
-function throwScreen(s, ctx, A, q, mem, o, c) {
-  if (!mem.some(u => u.smoke > 0)) return false;
-  const near = freshIntel(s, A.team).filter(a => Math.hypot(a.x - c[0], a.y - c[1]) < 300)[0] || o;
-  const a = Math.atan2(near.y - c[1], near.x - c[0]), d = 24;
+// Smoke grenades thrown 20-30 m out towards the target. False if nobody in the group has one.
+function throwScreen(s, ctx, A, q, info, tgt) {
+  if (!info.mem.some(u => u.smoke > 0)) return false;
+  const c = info.c, a = Math.atan2(tgt.y - c[1], tgt.x - c[0]), d = 24;
   const n = s.smoke?.length || 0;
-  applyCommand(s, ctx, { team: A.team, type: 'smoke', groups: [String(q.id)], x: r1(c[0] + Math.cos(a) * d), y: r1(c[1] + Math.sin(a) * d), r: 14 });
+  applyCommand(s, ctx, { team: A.team, type: 'smoke', groups: [info.key], x: r1(c[0] + Math.cos(a) * d), y: r1(c[1] + Math.sin(a) * d), r: 14 });
   return (s.smoke?.length || 0) > n || s.effects.some(e => e.kind === 'toss' && e.team === A.team);
 }
 
@@ -344,7 +459,7 @@ function mortarStep(s, ctx, A, q, o, squads) {
   if (s.time - A.arty.refill > M.refill) { A.arty.refill = s.time; tube.shells = Math.min(spec.standby, (tube.shells || 0) + 8); tube.smokeShells = Math.min(M.smokeStart, (tube.smokeShells || 0) + 6); }   // the ammunition bearers bring more from the base
   if (tube.mission || tube.deploy !== 'ready') return;
   const men = s.units.filter(u => u.alive && u.team === A.team && !u.kind && !u.mounted && u.squad !== q.id);
-  const assault = squads.filter(g => g.ai && g.ai.role === 'assault' && g.ai.zone === s.inv.cur).map(g => ({ g, c: centre(alive(s, g)) })).filter(x => x.c && Number.isFinite(x.c[0]));
+  const assault = squads.filter(g => g.ai && g.ai.zone === s.inv.cur && !g.kind && g.type !== 'hmg_team').map(g => ({ g, c: centre(alive(s, g)) })).filter(x => x.c && Number.isFinite(x.c[0]));
   const near = assault.filter(x => Math.hypot(x.c[0] - o.x, x.c[1] - o.y) < 360);
   // smoke: when assault squads are closing in, put it at the edge of the objective on their side
   if (near.length && (tube.smokeShells || 0) >= 3 && s.time - A.arty.smoke > M.smoke) {
@@ -368,7 +483,7 @@ function mortarStep(s, ctx, A, q, o, squads) {
 
 export function aiStep(s, ctx, dt) {
   const A = s.ai; if (!A || s.winner || !s.invasion) return;
-  if ((A.t -= dt) > 0) return; A.t = AI.think;
+  if ((A.t -= dt) > 0) return; A.t = level(s).think;
   A.danger ||= []; A.dead ||= []; A.arty ||= { he: -1e9, smoke: -1e9, refill: 0 }; A.fan ||= 0;
   const prep = s.invasion.prep || 0, m = musterOf(s, A.team);
   if (!A.wave) { if (s.time >= prep - AI.lead) buyWave(s, ctx, AI.first); return; }
@@ -396,6 +511,9 @@ export function aiStep(s, ctx, dt) {
   plan(s, ctx, A, o, zone, live.filter(q => q.kind !== 'tank' && q.kind !== 'mortar'));
   for (const q of live) {
     if (q.kind === 'mortar') { mortarStep(s, ctx, A, q, o, live); continue; }
+    if (q.type === 'hmg_team') {   // runs with its squad; on its own (its squad gone) it supports the attack on the objective
+      if (!live.some(g => g.hmg === q.id && g.ai)) { const c = centre(alive(s, q)); hmgStep(s, ctx, A, q, { ai: { phase: 'fight', bearing: Math.atan2(c[1] - o.y, c[0] - o.x) } }, { x: o.x, y: o.y, b: null }); }
+      continue; }
     if (q.kind !== 'tank') { squadStep(s, ctx, A, q, o, zone); continue; }
     // The tank: straight for the objective's drop point, at the infantry's pace.
     const mem = alive(s, q); if (!mem.length) continue;

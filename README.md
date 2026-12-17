@@ -531,15 +531,37 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
   mortar's smoke now lands on the objective itself.
 - **Near misses (Dec 17):** a shell landing out to twice its suppression radius still suppresses (up to 30) and makes
   men's aim 0.55x for 10 s (6 s further out). Smoke shells: see the next item.
-- **The computer's attack (sim/redai.js, Dec 17):** each squad gets its own line of approach, fanned out over the side
-  it comes from, and a staging point 230 m out; they move 6 m apart and through houses (door to door). About a third
-  (weapons and marksman squads first) form a base of fire 110-190 m out with a view of the objective and suppress it or
-  the nearest reported area; the rest bound 55-90 m at a time in a formation that suits the ground (line or arrowhead
-  in the open, column or double column between buildings) and pause 6-12 s (longer when pinned, up to 25 s), then go
-  in from 75 m. Where one of their men is shot dead the ground is marked for 4 minutes: later routes keep clear, and a
-  squad whose route passes a fresh mark stops and picks another way. A mortar section bought with the first wave fires
-  HE on the objective (or the busiest report in it) every 70 s once squads are within 700 m, lifting when its own men
-  are close, and smoke between the assault squads and the objective every 100 s when they are within 360 m. All my picks.
+- **The computer's attack (sim/redai.js, Dec 17):** layered: a wave commander (buys, picks the objective) -> a squad
+  controller per squad -> group orders (the same squadMove / focus / smoke commands a player gives) -> each soldier's
+  state machine (sim/npc.js). Each squad gets its own line of approach and a staging point 230 m out, moves 7 m apart
+  and through houses, and has its own HMG team (not on Easy). Once in contact the squad splits into a support group and
+  a movement group (its two fire teams). The HMG (120-280 m out, a spot with a view of the target, on the squad's side)
+  and the support group (a firing position 90-185 m from the target) suppress the target: the reported enemy position
+  nearest the squad that it can see, else the building or ground it is going for. The movement group only moves while
+  that fire is going in (or smoke hides it): a bound of 35-65 m to the best free cover (houses, hedges, trees), off the
+  danger marks; then the groups swap (leapfrog). Shot at on the way, the movers stop, take cover and fire. Teams more
+  than 90 m apart close up; a team under 2 men joins the other and the whole squad moves under the HMG's or another
+  squad's fire. From 50 m the movers rush the target (a smoke screen first across open ground) and the support group
+  follows once they are in. Fallbacks: no bound possible -> the goal itself -> a new goal; a support group or HMG with
+  no view for 15 s finds another spot (closer each time); waiting 150 s with nobody shooting at them for 20 s, they move.
+  Where one of their men is shot dead the ground is marked for 4 minutes and later routes keep clear. A mortar section
+  fires HE on the objective and smoke in front of the squads. All numbers are my picks (AI in redai.js).
+- **Soldiers' state machines (sim/npc.js):** every soldier is in one state: broken, pinned, reload, cover, relocate,
+  bound, move, assault, suppress, engage, hold or idle, with a role (support, movement, assault, hmg, defend) and a
+  destination. Press **I** (or the button at the top of Instructions) for the AI debug overlay: each man's state, role
+  and a dashed line to where he is going, and each computer squad's phase, which team moves and what it is waiting for.
+- **Both sides (Dec 17):** a man who has stood still 1.5 s aims 30% better; every weapon has a magazine or belt and he
+  reloads when it runs dry (2.5-8 s, slower when suppressed); nobody fires when a friend is within 1.3 m of the line of
+  fire, and suppressive fire lifts when their own men reach the area; no two men are ever sent to the same spot.
+  Difficulty (first screen: Easy / Normal / Hard) changes the computer's aim (0.75 / 1 / 1.2), reaction time (1.5 / 1 /
+  0.7 x) and how often it thinks (3 / 2 / 1.5 s).
+- **Defenders (sim/nodes.js, Dec 17):** squads can hold a room (the part of a floor within 6 m of where you tap), a
+  floor, a building or the whole objective (Posts tab). Each floor has tagged nodes: window, door (ground floor) and
+  cover (inside, away from the windows). Men hold window and door nodes; under heavy fire (suppression 60+) one steps
+  back to a free cover node, and returns to a free window (the one facing the enemy first) after 5 s calm; with
+  nothing to shoot at for 8 s while his side knows where the enemy is, he moves to a free window facing that way (at
+  most every 12 s). A dead man's node is free for the others. They never leave their area unless ordered.
+  The computer's defence gives each squad a building (the weapons squad the top floor of the biggest).
 - Soldier sprites and weapon sounds come from the Firefight RUW mod (see Textures). Press **M** to mute.
 
 ## What the map data does
@@ -570,7 +592,9 @@ public/src/sim/dem.js      elevation tiles -> height grid, sampling, contour lin
 public/src/sim/terrain.js  4 m grid: movement cost, A* on two layers (ground + bridge decks), doors, line of sight over hills, cover
 public/src/sim/game.js     authoritative simulation: state, commands, fixed-tick step
 public/src/sim/intel.js    concealment, muzzle flash, rough contact estimates, each side's reported enemy areas
-public/src/sim/redai.js    the computer's attack: waves, lines of approach, base of fire, bounds, danger marks, mortar
+public/src/sim/redai.js    the computer's attack: waves, squad controller (support + movement groups, HMG), bounds, mortar
+public/src/sim/npc.js      difficulty, behaviour numbers, soldier state machines, reloading, steady aim, reservation
+public/src/sim/nodes.js    defender nodes (window, door, cover) and the cover / reoccupy / relocate rules
 public/src/net/local.js    in-page "server" running the sim
 public/src/net/online.js   two players: Link (room connection), HostServer, RemoteServer
 public/src/net/sync.js     state deltas: Encoder (host), applyDelta / smooth (other player)
