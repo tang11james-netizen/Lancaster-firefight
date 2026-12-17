@@ -17,7 +17,7 @@
   <span id="speed"><span class="lbl">Speed: </span><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button></span>
   <button id="soundBtn">Sound: on (M)</button>
   <button id="logiBtn" hidden>Logistics</button>
-  <span id="touchBar"><button id="tAll">Select all</button><button id="tForm">Formation</button><button id="tNone">Deselect</button><button id="tStop">Stop</button></span>
+  <span id="touchBar"><button id="tSelect" title="Tap units to add them, or drag a box round them; then touch and hold to move them together">Select</button><button id="tForm">Formation</button><button id="tNone">Deselect</button><button id="tStop">Stop</button></span>
   <div id="muster" hidden></div>
   <div id="invasion" hidden>
     <button id="toggleObjectives" aria-expanded="true" aria-controls="objectiveDetails">Objectives <span aria-hidden="true">−</span></button>
@@ -78,6 +78,7 @@
   <button id="stopBtn" hidden>Stop (X)</button>
 </div>
 <div id="help">
+  <button class="dbgBtn">AI debug overlay: off</button> (I)<br>
   <b>Controls</b><br>
   <b>Under fire</b> · Troops can pause, return fire and resume their orders. Nearby squadmates firing back reduce pressure. Exposed soldiers seek cover if they spot a tank or come under heavy fire. A hidden enemy (at a window, in a hedge or a wood) is not given away by his first shots: your side only knows roughly where the fire came from, shown as a red dashed ring with a question mark, and only the last few metres of his tracers show. Soldiers with nobody in sight fire bursts into those areas now and then (Watch holds this back). Shells landing nearby that don't hurt still make men duck and shoot badly for a while; a smoke shell starts small and impossible to see through, then spreads and thins; several make a lingering fog where men only see muzzle flashes (from clear air) and fire blind from inside it. The computer's attackers come from several directions and spread out, move through houses, put a squad on a base of fire, only move while the enemy is suppressed (or screened by smoke), throw smoke and run across open ground, avoid places where their men were shot, and use a mortar for HE and smoke.<br>
   <b>Chinook</b> · Buy one in Logistics. Select the helicopter and choose a friendly ground crate by grid, then Pick up crate. Resupply fetches up to eight new crates. Move to the destination and press Drop crate after landing.<br>
@@ -104,7 +105,7 @@
     Zoom in to see doors (brown) and windows (blue). Soldiers enter buildings by the doors, climb garden and railway fences slowly, and can only get on or off a bridge at its ends.
   </div>
 </div>
-<div id="touchHelp"><b>Touch:</b> tap a soldier (or a team pin when zoomed out) to select his squad, tap him again for his fire team. To move them, touch and hold where they should go, then drag to face the formation and let go (tapping the map just lets go of them). The band stays: drag its middle, arrow or ends. Panel: Sneak / Normal / Hurry, and Watch or Suppress an area or Throw smoke (then tap the area). Tap a house to see its windows. Tank: drag a dot on its route to bend it; tap a big dot to remove it; red means impossible. Tap All guns to select your guns together and choose an area. Drag to widen it. Use Go to to send a truck or Chinook to wait at a base or an objective. Infantry crates refill troops within 100 m. Use Send runner for distant squads. Use Break wall to cross a shared wall on the same floor. Engineers near a wire or mine crate: Place barbed wire / Place mines, then draw the line with one finger. One finger drags the map, two fingers zoom.</div>
+<div id="touchHelp"><button class="dbgBtn">AI debug overlay: off</button><br><b>Touch:</b> Select (top) picks several units: tap each, or drag a box round them, then touch and hold to move them together. tap a soldier (or a team pin when zoomed out) to select his squad, tap him again for his fire team. To move them, touch and hold where they should go, then drag to face the formation and let go (tapping the map just lets go of them). The band stays: drag its middle, arrow or ends. Panel: Sneak / Normal / Hurry, and Watch or Suppress an area or Throw smoke (then tap the area). Tap a house to see its windows. Tank: drag a dot on its route to bend it; tap a big dot to remove it; red means impossible. Tap All guns to select your guns together and choose an area. Drag to widen it. Use Go to to send a truck or Chinook to wait at a base or an objective. Infantry crates refill troops within 100 m. Use Send runner for distant squads. Use Break wall to cross a shared wall on the same floor. Engineers near a wire or mine crate: Place barbed wire / Place mines, then draw the line with one finger. One finger drags the map, two fingers zoom.</div>
 <div id="tooltip" hidden></div>
 <div id="cursorInfo">Grid —</div>
 <aside id="planner" hidden aria-label="Objective plans">
@@ -136,7 +137,7 @@
     </div>
     <div id="areaTools">
       <label>Squad<select aria-label="Squad to defend an area" id="areaSquad"></select></label>
-      <div class="postTools"><button id="areaFloor" title="The squad spreads over this floor">Defend this floor</button><button id="areaBuilding" title="The squad shares out the floors of this building">Whole building</button><button id="areaObjective" title="The squad spreads over the objective as best it can">Whole objective</button></div>
+      <div class="postTools"><button id="areaRoom" title="Tap a room: the squad holds its windows and doors">Defend a room</button><button id="areaFloor" title="The squad spreads over this floor">Defend this floor</button><button id="areaBuilding" title="The squad shares out the floors of this building">Whole building</button><button id="areaObjective" title="The squad spreads over the objective as best it can">Whole objective</button></div>
     </div>
     <div id="postEdit" hidden>
       <strong id="postPerson"></strong>

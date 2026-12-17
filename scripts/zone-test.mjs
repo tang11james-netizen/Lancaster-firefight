@@ -103,8 +103,11 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   assert(s.log.some(l=>/arrived at Morecambe HQ/.test(l.msg)) && s.log.some(l=>/arrived at the north edge/.test(l.msg)));
   // Dec 17 (Yusuf): spread out on their own lines of approach, a base of fire, a mortar on the objective
   for (let i=0;i<20*400;i++) step(s,ctx);
-  const inf = s.squads.filter(q=>q.team==='red' && q.ai && q.ai.role);
-  assert(inf.some(q=>q.ai.role==='support') && inf.filter(q=>q.ai.role==='assault').length >= 3, 'assault squads and a base of fire');
+  // Dec 17 (Yusuf): every rifle squad has its own HMG team, and splits into a support group and a movement group
+  const inf = s.squads.filter(q=>q.team==='red' && q.ai && q.ai.zone===0 && !q.kind && q.type!=='hmg_team');
+  const hmgs = s.squads.filter(q=>q.team==='red' && q.type==='hmg_team');
+  assert(inf.length >= 5 && hmgs.length >= 5 && inf.filter(q=>hmgs.some(h=>h.id===q.hmg)).length >= 5, 'an HMG team for each squad');
+  assert(inf.every(q=>q.ai.mover==='A' || q.ai.mover==='B'), 'support and movement groups');
   const pts = inf.map(q=>[q.ai.sx,q.ai.sy]);
   const nn = pts.map(p=>Math.min(...pts.filter(q=>q!==p).map(q=>Math.hypot(p[0]-q[0],p[1]-q[1]))));
   assert(nn.filter(d=>d>=40).length >= nn.length-1, 'their staging points are spread out: '+nn.map(Math.round));

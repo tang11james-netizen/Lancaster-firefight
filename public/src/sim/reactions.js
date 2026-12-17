@@ -60,7 +60,7 @@ export function react(s,t,u) {
     }
   }
   if (u.kind || u.hide || u.mounted || u.broken || u.shelter || u.work || u.pickup ||
-    u.board || u.runner || u.breach || u.station || u.rescue || u.patientOf || u.building!=null ||
+    u.board || u.runner || u.breach || u.station || u.rescue || u.patientOf || u.building!=null || u.area ||   // defenders stay inside their area
     u.layer || u.fetch || u.medic || u.order?.kind==='cross' || s.time<u.nextReaction) return;
   const armour=s.time<u.armourUntil;
   if (!armour && !(u.sup>=52 && u.contact?.until>s.time)) return;

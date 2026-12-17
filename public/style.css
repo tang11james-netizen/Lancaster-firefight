@@ -262,3 +262,8 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
   #topbar button, #speed button { padding: 8px 10px; }
 }
 #panel { max-height: calc(100dvh - var(--bar, 44px) - 24px); }
+#lobby .lvl { align-items: center; gap: 6px; font-size: 15px; }
+#lobby .lvl button { flex: 1; min-height: 40px; padding: 6px; }
+#lobby .lvl button.on { background: #44607a; color: #fff; }
+.dbgBtn { font: inherit; padding: 4px 10px; margin-bottom: 6px; border: 1px solid #8a8470; border-radius: 5px; background: #fff; cursor: pointer; }
+.dbgBtn.on { background: #44607a; color: #fff; }

@@ -42,6 +42,7 @@ export function postEditor({state,map,terrain,R,command,current,zone,hint}) {
       : next==='medic' ? 'Tap a treatment point near the centre. A medic will bring wounded soldiers here on this floor.'
       : next==='hmg' ? 'Tap once per heavy machine gun position. Whoever holds it gets an M2 .50 cal and stays put.'
       : next==='sniper' ? 'Tap once per sniper position. Whoever holds it gets a sniper rifle and stays put.'
+      : next==='room' ? 'Tap the room the squad should hold (everything on this floor within 6 m of where you tap).'
       : 'Tap once per guard or drag to set facing. Tap a marker to edit it. Each position saves immediately.');
     update();
   }
@@ -81,6 +82,12 @@ export function postEditor({state,map,terrain,R,command,current,zone,hint}) {
     if (mode==='choose') {
       if (id==null || !inZone(o,x,y)) return hint('Choose a building inside this objective.');
       return enter(id);
+    }
+    if (mode==='room') {   // Dec 17: a squad holds one room (its windows and doors)
+      if (id!==building || !inZone(o,x,y)) return hint('Tap inside the highlighted building.');
+      command({action:'area',squad:+$('areaSquad').value,scope:'room',building,floor,x,y});
+      choose('guard');
+      return hint('Squad assigned to this room. They hold its windows and doors and stay in it.');
     }
     if (p) return edit(p,person(p.unit));
     if (u && matches(u) && ['guard','hmg','sniper'].includes(mode)) return edit(null,u);
@@ -126,5 +133,5 @@ export function postEditor({state,map,terrain,R,command,current,zone,hint}) {
     if (!matches(p) || mode==='choose') enter(p.building,p.floor);
     edit(p,person(p.unit));
   }
-  return {reset,restore,tap,update,focus,view:()=>({building,floor,mode,selected})};
+  return {reset,restore,tap,update,focus,pickRoom:()=>choose('room'),view:()=>({building,floor,mode,selected})};
 }
