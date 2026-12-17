@@ -1,7 +1,7 @@
 // Authoritative game simulation. No DOM, no rendering: the same module can run in a
 // Node/WebSocket server later. All game state is plain JSON (serialisable snapshot);
 // players change it only by sending commands through applyCommand().
-import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, roleTeam, ATTACKER_BASE, frozen, inPrep } from './invasion.js';
+import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, inNoPlayer, closeCells, roleTeam, ATTACKER_BASE, frozen, inPrep } from './invasion.js';
 import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
 import { luneCrossings } from './bridges.js';
 import { syncTraps, syncBarriers, ownWireCell, BAG_COST, trapCell, T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable, roadCentre } from './terrain.js';
@@ -785,6 +785,7 @@ function applyMuster(state, ctx, cmd) {
     if (m.posts.length >= RALLY.max) { say(`All ${RALLY.max} rally posts are placed`); return; }
     const sp = nearestVehicleSpot(terrain, cmd.x, cmd.y, RALLY.snap, true); if (!sp) { say('A rally post has to be on a road'); return; }
     if (m.team === roleTeam(state, 'defender') && inNoEntry(state, ctx, sp[0], sp[1])) { say('Not in the defenders\' no-entry zone'); return; }
+    if (inNoPlayer(state, ctx, sp[0], sp[1])) { say('Not in the no-player zone'); return; }
     if (musterPoints(state, m.team).some(q => Math.hypot(q.x - sp[0], q.y - sp[1]) < RALLY.apart)) { say('Too close to another rally post'); return; }
     let n = 1; while (m.posts.some(q => q.n === n)) n++;
     m.posts.push({ id: 'post-' + m.next++, n, name: `Rally post ${n}`, x: sp[0], y: sp[1] }); m.posts.sort((a, b) => a.n - b.n);
@@ -822,7 +823,8 @@ function applyMuster(state, ctx, cmd) {
   const base = musterPoints(state, m.team).find(q => q.base), foe = Object.entries(state.sides || {}).find(([t]) => t !== m.team), fb = foe && foe[1].base;
   const away = base && fb ? (() => { const d = Math.hypot(base.x - fb.x, base.y - fb.y) || 1; return [pt.x + (base.x - fb.x) / d * 2000, pt.y + (base.y - fb.y) / d * 2000]; })() : [pt.x, pt.y + 2000];
   const rear = pt.entry ? [pt.entry.ex, pt.entry.ey] : pt.base || !base || Math.hypot(base.x - pt.x, base.y - pt.y) < 150 ? away : [base.x, base.y];   // the defenders' rear: back towards their base (at the base: away from the enemy's)
-  const protectedRoad = initial ? (x,y) => inNoEntry(state,ctx,x,y) : null;
+  const protectedRoad = initial ? (x,y) => inNoEntry(state,ctx,x,y) && !inNoPlayer(state,ctx,x,y)
+    : state.invasion ? (x,y) => !inNoPlayer(state,ctx,x,y) : null;   // Dec 17: never a column into the no-player zone
   const col = setup ? null : roadChain(terrain, pt.x, pt.y, rear[0], rear[1], 800, protectedRoad);
   const firstSq = state.squads.length, firstUnit = state.units.length;
   const before = { nextId:state.nextId, rng:state.rng, counters:{...state.counters[m.team]} };
@@ -1568,6 +1570,7 @@ export function step(state, ctx, dt = TICK) {
   const prep=inPrep(state);
   syncTraps(terrain,state.traps); syncBarriers(terrain, state);
   state.time += dt; state.tick++;
+  { const Z = state.invasion?.noPlayer || null; if (ctx.terrain._closedFor !== Z) { if (Z) closeCells(ctx.terrain, Z); else { ctx.terrain.closed = null; ctx.terrain._closedFor = null; } } }   // the no-player zone on this terrain (a reloaded or different game)
   const ne = noEntryBefore(state, ctx);   // Invasion: defenders are kept out of the no-entry zone
   for (const u of state.units) {
     if (!u.alive) continue;
@@ -2739,7 +2742,15 @@ function engineerStep(state, ctx, u, dt) {
   return true;
 }
 function finishJob(state, g) {
-  const job = g.job; if (!job) return; const laid = job.tasks.filter(t => t.s === 2).length;
+  const job = g.job; if (!job) return;
+  if (job.shared != null) { g.job = null; return; }   // a squad that joined someone else's job (Dec 17): just stops
+  if (job.planId) {   // others still on the same job: hand it over to one of them
+    const keyOf = (sq, t) => t ? `${sq.id}${t.key}` : String(sq.id);
+    for (const sq of state.squads) for (const h of [sq, ...(sq.teams || [])]) { if (h === g || !h.job || h.job.tasks !== job.tasks) continue;
+      if (!state.units.some(u => u.alive && u.work && u.work.key === keyOf(sq, h === sq ? null : h))) continue;
+      delete h.job.shared; const plan = state.plans.flatMap(z => z.jobs).find(j => j.id === job.planId); if (plan) plan.squad = sq.id; g.job = null; return; }
+  }
+  const laid = job.tasks.filter(t => t.s === 2).length;
   state.log.push({ t: state.time, msg: job.what === 'traps' ? g.name+' built '+laid+' tank trap'+(laid===1?'':'s') : job.what === 'shelter' ? g.name+' built '+laid+' indirect fire shelter'+(laid===1?'':'s') : job.what === 'sandbags' ? g.name + ' finished ' + laid + ' sandbag sections' : job.what === 'wire' ? `${g.name}: barbed wire laid (${laid} of ${job.tasks.length} lengths)` : `${g.name}: ${laid} of ${job.tasks.length} anti-tank mines laid` });
   if (job.planId) {
     const plan = state.plans.flatMap(z => z.jobs).find(j => j.id === job.planId);

@@ -91,6 +91,14 @@ Bay Gateway (A683) until it meets the old line near Slyne. The edge runs 40 m no
 open to defenders. Three objective 1 sites fell inside it and were dropped: Beaumont Gate Farm, Watery Lane estate
 and Lancaster and Morecambe College.
 
+**No-player zone and the river line (Dec 17, Yusuf's drawing IMG_0346).** A strip in the north-west, around the old
+Morecambe HQ and off the north and west edges, is now a **no-player zone** (dark red wash, solid red edge): no soldier or
+vehicle of either side may go in, and paths route round it. The attackers' Morecambe HQ moved out of it to the nearest
+road about 940 m south-east (54.0645, -2.8244), and the computer attackers also come in from roads on the zone's edge.
+The defenders' no-entry zone now covers everything north of the River Lune, so no objective is on the far side of the
+river. Six sites there were dropped: Hammerton Hall Farm and Beaumont College (objective 1), Skerton Allotments,
+St Luke's Skerton, Asda superstore and Our Lady's Catholic College (objective 2).
+
 **Solo play** offers three choices.
 
 - **Defend against the computer** puts the attacking computer in charge of its £100M budget.
@@ -204,7 +212,10 @@ Tap any unclaimed objective in the list to plan ahead, even while paused.
   on site), the ammunition (rounds carried and crates there) and the troops requested for posts and squad areas.
 - **Building:** every soldier inside the objective helps build from a crate there, engineers first; only combat
   engineers lay mines. When preparation ends, anyone assigned to a post or squad area drops the work and goes to it;
-  the idle soldiers and engineers finish the building.
+  the idle soldiers and engineers finish the building. Combat engineers always keep building, even when they hold a
+  squad area (Dec 17): while any build job in the objective has supplies, every engineer there works, and an engineer
+  squad with no job of its own joins one under way. With nothing left to build with, idle engineers go into the
+  nearest building in the objective and take cover instead of standing about outside.
 - **Starting supplies:** Objective 1 always starts with one crate of sandbags and one of barbed wire.
 - **Logistics** sends an idle general truck to collect a squad at the army base, a crate at the warehouse,
   or a remaining crate at another friendly objective. Pick the destination objective first, choose a pickup and

@@ -247,6 +247,8 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
     cost = i => { const c = base(i); if (c === Infinity) return c;
       if (bit && (terrain.wireCells.get(i) & bit)) return Infinity;
       return bags && bags.has(i) ? c * BAG_COST : c; }; }
+  // Dec 17 (Yusuf): the no-player zone (terrain.closed, invasion.js) is a wall, unless he is already in it (then he can walk out).
+  if (terrain.closed && !terrain.closed[scy * w + scx]) { const base = cost, closed = terrain.closed; cost = i => closed[i] ? Infinity : base(i); }
   const deckOK = d => opts.indoor==null && (!veh || (terrain.deckVeh && terrain.deckVeh[d] && !trapCell(terrain,deckCells[d],1)));
   // Sent onto a lineside fence (a tap right on it): go to the nearest spot beside it, on the near side.
   if (!veh && type[tcy * w + tcx] === T.RAILFENCE && !(deckId && deckId[tcy * w + tcx] >= 0)) { let best = null, bd = Infinity;

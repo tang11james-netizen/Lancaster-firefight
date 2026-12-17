@@ -1055,7 +1055,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const IV = await import('../public/src/sim/invasion.js');
   const st = createGame(map, terrain, { seed: 11, muster: true, prep: 0 }), V = st.invasion;
   assert(V && V.objectives.length === 5, 'five objectives'); V.objectives.forEach((o, k) => { assert.equal(o.n, k + 1); assert(o.pick >= 0 && o.pick < IV.CANDIDATES[k].length && o.name && o.compound && o.poly.length >= 3); });
-  const picks = new Set(); for (let s = 1; s <= 40; s++) picks.add(createGame(map, terrain, { seed: s, muster: true, prep: 0 }).invasion.objectives[0].pick); assert(picks.size >= 4, 'objective 1 is picked at random');
+  const picks = new Set(); for (let s = 1; s <= 40; s++) picks.add(createGame(map, terrain, { seed: s, muster: true, prep: 0 }).invasion.objectives[0].pick); assert(picks.size === IV.CANDIDATES[0].length && picks.size >= 2, 'objective 1 is picked at random');
   assert.equal(createGame(map, terrain, { seed: 3 }).invasion, undefined, 'only in the Invasion games (muster), not the old tests');
   st.paused = false; const send = c => applyCommand(st, ctx, { team: 'blue', ...c });
   const roads = map.roads.filter(r => !r.bridge && !r.foot && !r.area && r.width >= 4), spot = roads[0].line[Math.floor(roads[0].line.length / 2)];

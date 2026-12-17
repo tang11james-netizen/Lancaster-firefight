@@ -326,6 +326,26 @@ for (const item of ['truck','tank']) {
   assert.equal(job.status,'Built');
   assert.equal(s.wire.length,2);
 }
+{   // Dec 17 (Yusuf): every engineer builds while there is work; out of supplies, they take cover inside
+  const setup=(metres)=>{
+    const s=start(), eng=[...buy(s,'engineer'),...buy(s,'engineer')];
+    for (const u of eng) Object.assign(u,{x:-19,y:-12,building:null,order:null,path:[]});
+    for (const y of [-40,-48,-56]) send(s,'plan',{action:'build',what:'wire',line:[[-60,y],[40,y]]});
+    const k={id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad('wire')}; k.n=metres; s.crates.push(k);
+    return {s,eng};
+  };
+  let {s,eng}=setup(600);
+  run(s,3);
+  const working=eng.filter(u=>u.work).length;
+  console.log('engineers building:',working,'of',eng.length);
+  assert(working>=eng.length-1,'both engineer squads build');
+  ({s,eng}=setup(60));
+  run(s,30);
+  assert(!s.crates.some(c=>c.ammo==='wire'),'the crate ran out');
+  const idle=eng.filter(u=>u.alive && !u.work), inside=idle.filter(u=>u.building!=null || u.order?.engCover).length;
+  console.log('out of wire: idle engineers inside or going in:',inside,'of',idle.length);
+  assert(idle.length>=10 && inside===idle.length,'out of supplies they take cover inside');
+}
 {
   const s=start(), eng=buy(s,'engineer');
   for(const what of ['sandbags','wire','mines']) send(s,'plan',{action:'build',what,line:[[-20,-15],[-8,-15]]});

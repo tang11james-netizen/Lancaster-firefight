@@ -198,7 +198,7 @@ export function runPlans(s, ctx) {
     // Dec 16 (Yusuf): once the preparation time is over, builders who hold a post or a squad area drop their tools
     // and take it up; only idle engineers and idle troops carry on building.
     const prep = inPrep(s), holder = new Map(z.posts.filter(p=>p.unit!=null).map(p=>[p.unit,p]));
-    if (!prep) for (const u of soldiers) if (u.work?.plan && (holder.has(u.id) || u.area)) {
+    if (!prep) for (const u of soldiers) if (u.work?.plan && (holder.has(u.id) || (u.area && !u.eng))) {   // (Dec 17: engineers keep building)
       u.work = null; u.order = null; u.path = [];
       if (holder.has(u.id)) sendToPost(ctx.terrain,u,holder.get(u.id));
     }
@@ -209,8 +209,8 @@ export function runPlans(s, ctx) {
       const crate = s.crates.find(k => !inUse(s,k) && k.team === team && k.ammo === supplyFor(job.what) && k.n >= pieceNeed(job.what) - 1e-6 && inside(o,k));
       // Any soldier on foot in the objective can build; only combat engineers lay mines. During the preparation time
       // soldiers holding posts or squad areas help too; afterwards only idle ones do.
-      const idle = u => !u.order || (prep && (u.order.post || u.order.area || u.order.reserve));
-      const busy = u => !prep && (holder.has(u.id) || u.area);
+      const idle = u => !u.order || (prep && (u.order.post || u.order.area || u.order.reserve)) || (u.eng && (u.order.engCover || u.order.area || u.order.reserve));
+      const busy = u => !prep && (holder.has(u.id) || (u.area && !u.eng));
       const engineers = soldiers.filter(u => (u.eng || job.what !== 'mines') && fit(u) && idle(u) && !busy(u) && !s.squads.find(q => q.id === u.squad)?.job)
         .sort((a,b) => (b.eng?1:0) - (a.eng?1:0));
       if (!crate || !engineers.length) {
@@ -225,6 +225,37 @@ export function runPlans(s, ctx) {
         u.work = { key:String(g.id), phase:'fetch', plan:true }; u.focus = null; u.order = null; u.path = [];
       }
     }
+    engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep);
+  }
+}
+
+// Dec 17 (Yusuf): while there is anything to build at the objective every combat engineer there builds: one whose
+// squad has no job of its own joins a job under way (same pieces, same crate). With nothing he can build (no job, or
+// no supplies left), he doesn't stand about: he goes into the nearest building in the objective and takes cover there.
+function engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep) {
+  const t = ctx.terrain, crateOk = j => { const k = s.crates.find(c => c.id === j.crate); return k && k.n >= pieceNeed(j.what) - 1e-6; };
+  const running = s.squads.filter(q => q.job && q.job.zone === index && q.job.planId && q.job.tasks.some(p => p.s === 0) && crateOk(q.job));
+  const men = soldiers.filter(u => u.eng && fit(u) && !u.work && !holder.has(u.id) && (!u.order || u.order.reserve || u.order.area || (u.order.engCover && !u.path.length)));
+  if (!men.length) return;
+  const occupied = new Set(soldiers.filter(u => u !== null).map(u => u.order || u).filter(p => !p.floor).map(p => t.at(p.x, p.y)));
+  let rooms = null;
+  for (const u of men) {
+    const q = s.squads.find(g => g.id === u.squad); if (!q) continue;
+    let job = q.job && q.job.zone === index && q.job.tasks.some(p => p.s === 0) && crateOk(q.job) ? q.job : null;
+    if (!job && !q.job) { const at = j => { const p = j.tasks.find(k => k.s === 0) || j.tasks[0], c = p.p || p.a; return { x: c[0], y: c[1] }; };
+      const r = running.slice().sort((a, b) => distance(at(a.job), u) - distance(at(b.job), u))[0];
+      if (r) { job = q.job = { what: r.job.what, crate: r.job.crate, tasks: r.job.tasks, planId: r.job.planId, zone: index, shared: r.id };
+        s.log.push({ t: s.time, msg: `${q.name} joins the ${ENG[r.job.what]?.name || r.job.what} work` }); } }
+    if (job) {
+      u.work = { key: String(q.id), phase: 'fetch', plan: true }; u.focus = null; u.order = null; u.path = []; continue; }
+    // nothing to build: into cover in a building, unless he is already inside one (or holding an area)
+    if (u.building != null || u.area || u.order?.engCover) continue;
+    rooms ||= indoorRooms(t, o);
+    const options = rooms.filter(r => !occupied.has(t.at(r.x, r.y))).sort((a, b) => distance(a, u) - distance(b, u));
+    for (const room of options.slice(0, 8)) if (sendToPost(t, u, room)) {
+      u.order.reserve = true; u.order.engCover = true; occupied.add(t.at(room.x, room.y));
+      if (!z.coverSaid || s.time - z.coverSaid > 20) { z.coverSaid = s.time; s.log.push({ t: s.time, msg: `${q.name}: nothing left to build with, taking cover inside` }); }
+      break; }
   }
 }
 
