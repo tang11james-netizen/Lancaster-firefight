@@ -28,7 +28,21 @@ const MAP_FORMAT = 7;   // bump when osmToGameMap's output changes
 async function loadMap() {
   const status = m => ($('loading').textContent = m);
   // 1) snapshot made by `npm run fetch-map`, 2) browser cache, 3) live Overpass queries (several, ~1-3 minutes).
-  try { status('Loading Lancaster map…'); const r = await fetch('data/lancaster.json'); if (r.ok) { const m = await r.json(); if (m.format === MAP_FORMAT) return m; } } catch {}
+  // Dec 17: a failed or cut-off load of the saved map (the server restarting after an update, a wifi blip, an expired
+  // password cookie) used to fall through to downloading the whole map from OpenStreetMap. Now it tries again, and
+  // only downloads when the server really has no saved map (404).
+  let missing = false;
+  for (let tries = 0; tries < 6; tries++) {
+    try {
+      status(tries ? `The map didn't load (the server may be restarting after an update). Trying again (${tries + 1} of 6)…` : 'Loading Lancaster map…');
+      const r = await fetch('data/lancaster.json', { cache: 'no-cache' });
+      if (r.status === 401) { location.reload(); await new Promise(() => {}); }   // signed out: the page asks for the password again
+      if (r.status === 404) { missing = true; break; }
+      if (r.ok) { const m = await r.json(); if (m.format === MAP_FORMAT) return m; missing = true; break; }   // an older saved map: rebuilt below
+    } catch {}
+    await new Promise(res => setTimeout(res, 2000 + tries * 3000));
+  }
+  if (!missing) { status('The map could not be loaded from the server. Check the connection and reload the page.'); await new Promise(() => {}); }
   // An older saved map: rebuild it from the saved raw OpenStreetMap download (no new download needed).
   try { const r = await fetch('data/lancaster-raw.json'); if (r.ok) { status('Updating the saved map to the new version…'); const raw = await r.json(); await new Promise(res => setTimeout(res, 30)); return osmToGameMap(raw, LANCASTER_BBOX); } } catch {}
   try { const c = localStorage.getItem(CACHE_KEY); if (c) return JSON.parse(c); } catch {}
