@@ -100,7 +100,7 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   while (s.time < s.invasion.prep) step(s,ctx);
   const red = s.units.filter(u=>u.team==='red');
   assert(red.length > 30 && red.some(u=>u.kind==='tank'), 'first wave bought: '+red.length);
-  assert(s.log.some(l=>/arrived at Morecambe HQ/.test(l.msg)) && s.log.some(l=>/arrived at the north edge/.test(l.msg)));
+  assert(s.log.some(l=>/arrived at HQ/.test(l.msg)) && s.log.some(l=>/arrived at the north edge/.test(l.msg)));
   // Dec 17 (Yusuf): spread out on their own lines of approach, a base of fire, a mortar on the objective
   for (let i=0;i<20*400;i++) step(s,ctx);
   // Dec 17 (Yusuf): every rifle squad has its own HMG team, and splits into a support group and a movement group

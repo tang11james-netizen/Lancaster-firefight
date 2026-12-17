@@ -68,7 +68,7 @@ function lobby() {
     };
     const pickSide = () => {
       show(`<header><h2>Start a game for two</h2></header><div class="body"><p>Which side do you play? The other player gets the other side.</p>
-        <button class="go" data-team="blue">Defend (army base)</button><button class="go red" data-team="red">Attack (deploy on protected roads)</button><button id="lbBack">Back</button></div>`);
+        <button class="go" data-team="blue">Defend (army base)</button><button class="go red" data-team="red">Attack (place your HQ in the blue zone)</button><button id="lbBack">Back</button></div>`);
       el.querySelectorAll('[data-team]').forEach(b => b.onclick = () => host(b.dataset.team)); $('lbBack').onclick = () => home();
     };
     const host = async team => {
@@ -969,7 +969,7 @@ async function start() {
     $('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
     $('pauseBtn').textContent = (st.paused ? 'Resume' : 'Pause') + KEYS(' (Space)');
     document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', +x.dataset.speed === server.speed));
-    $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory' : 'Defeat') + (st.winReason ? `: ${st.winReason}` : st.winner === TEAM ? ': area cleared' : '') : st.paused ? (M.view().rally && !mine().length ? TEAM === 'red' ? 'PAUSED · Choose a deployment pin' : firstObjectiveSetup(st,TEAM,0) ? 'PAUSED · Deploy at Objective 1 or the army base' : 'PAUSED · Buy at the army base, then resume' : 'PAUSED: give orders, then press Space') : `Enemies spotted: ${liveVisible.size}`;
+    $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory' : 'Defeat') + (st.winReason ? `: ${st.winReason}` : st.winner === TEAM ? ': area cleared' : '') : st.paused ? (M.view().rally && !mine().length ? TEAM === 'red' ? 'PAUSED · Place your HQ and rally posts, then buy' : firstObjectiveSetup(st,TEAM,0) ? 'PAUSED · Deploy at Objective 1 or the army base' : 'PAUSED · Buy at the army base, then resume' : 'PAUSED: give orders, then press Space') : `Enemies spotted: ${liveVisible.size}`;
     if (st.log.length !== lastLog) { lastLog = st.log.length; $('log').innerHTML = st.log.slice(-5).map(l => `${Math.floor(l.t / 60)}:${String(Math.floor(l.t % 60)).padStart(2, '0')} ${l.msg}`).join('<br>'); }
     requestAnimationFrame(frame);
   }

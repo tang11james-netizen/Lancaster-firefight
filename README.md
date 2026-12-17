@@ -99,6 +99,12 @@ The defenders' no-entry zone now covers everything north of the River Lune, so n
 river. Six sites there were dropped: Hammerton Hall Farm and Beaumont College (objective 1), Skerton Allotments,
 St Luke's Skerton, Asda superstore and Our Lady's Catholic College (objective 2).
 
+**Attacker HQ and rally posts (Dec 17).** The attacking player places their own HQ: **Move HQ**, then tap a road in
+the blue zone (the defenders' no-entry zone, outside the no-player zone). It can be moved until play starts and is then
+fixed. The suggested "Deploy here" road pins are gone: **Place rally posts** puts up to 6 rally posts on any road in the
+blue zone, at any time, and troops bought at a post arrive in a column along the road there. Tap a post's flag to buy
+there or remove it. The computer attacker keeps the default HQ.
+
 **Solo play** offers three choices.
 
 - **Defend against the computer** puts the attacking computer in charge of its £100M budget.

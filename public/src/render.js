@@ -1060,7 +1060,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x, b.y - 22 * k); ctx.stroke();   // flag
       ctx.fillStyle = `rgba(${col},1)`; ctx.beginPath(); ctx.moveTo(b.x, b.y - 22 * k); ctx.lineTo(b.x + 14 * k, b.y - 18 * k); ctx.lineTo(b.x, b.y - 14 * k); ctx.fill();
       ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
-      const label = `${side.warehouse ? 'ARMY BASE' : state.invasion && side.role==='attacker' ? 'MORECAMBE HQ' : 'SUPPLY BASE'}${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
+      const label = `${side.warehouse ? 'ARMY BASE' : state.invasion && side.role==='attacker' ? 'ATTACKER HQ' : 'SUPPLY BASE'}${t === team ? '' : ' (enemy)'}`; ctx.strokeText(label, b.x, b.y + 4 * k); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(label, b.x, b.y + 4 * k);
       if (side.warehouse) {
         const {x,y,r} = side.warehouse;
         ctx.strokeStyle = '#704b10'; ctx.fillStyle = '#e8b14560'; ctx.lineWidth = 2*k;
