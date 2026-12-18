@@ -87,11 +87,10 @@ function huntStep(s, ctx, canSee, u, tanks, A) {
 
 // A broken man inside a building (Dec 17: defenders prefer to stay in their buildings): he backs away from the enemy
 // to a spot of the same floor that the nearest enemy can't see, instead of running out into the open.
-export function fleeIndoors(s, ctx, u) {
+export function fleeIndoors(s, ctx, u, foe) {
   if (u.building == null) return false;
-  let foe = null, fd = Infinity;
-  for (const e of s.units) if (e.alive && e.team !== u.team && !e.mounted) { const d = Math.hypot(e.x - u.x, e.y - u.y); if (d < fd) { fd = d; foe = e; } }
-  if (!foe || fd < 12) return false;   // the enemy is at the door: run
+  if (!foe) return true; // keep the shelter of the building until he rallies
+  if (Math.hypot(u.x-foe.x,u.y-foe.y)<12) return false;
   const t = ctx.terrain, spot = spotIn(t, u, (x, y) => depthTowards(t, x, y, u.building, foe.x, foe.y) > WINDOW + 1);
   return !!spot && moveInside(s, t, u, spot[0], spot[1], 'flee');
 }

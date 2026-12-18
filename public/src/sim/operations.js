@@ -1,3 +1,4 @@
+import { withdraw } from './withdrawal.js';
 // The host owns plans, personnel assignments and truck reservations. The UI sends intent only.
 import { DEFENDER_LIMIT, defenderCount, fitsDrop } from './capacity.js';
 import { changeKit, releaseStation, staffPositions, rescueStep } from './garrison.js';
@@ -80,8 +81,9 @@ function erasePlans(s,z,cmd) {
   say(s,hits.size===1 ? 'Blueprint section erased' : hits.size+' blueprint sections erased');
 }
 
-export function planCommand(s, ctx, cmd) {
+export function planCommand(s, ctx, cmd, stopWork) {
   if (!valid(s, cmd)) return;
+  if (cmd.action==='retreat' || cmd.action==='haltRetreat') return withdraw(s,ctx,cmd,stopWork);
   const z = s.plans[cmd.zone], o = s.invasion.objectives[cmd.zone];
   if (cmd.action === 'kit') return changeKit(s,z,o,cmd);
   if (cmd.action === 'area' || cmd.action === 'unarea') return areaCommand(s,ctx,z,o,cmd);

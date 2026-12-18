@@ -14,25 +14,11 @@ function mark(t, costs, x, y, radius, weight) {
   }
 }
 
-export function routeCosts(s,t,team) {
+function routeCosts(s,t,team) {
   const costs=new Map();
   for(const p of s.losses||[]) if (p.team===team && p.until>s.time && !p.layer)
     mark(t,costs,p.x,p.y,14,16);
   return costs;
-}
-
-// Reserve only soft space. The next soldier prefers a parallel route where possible.
-export function spreadRoute(t,costs,u,goal,avoid) {
-  const path=findPath(t,u.x,u.y,goal.x,goal.y,[u.building,goal.building],
-    {team:u.team,startLayer:u.layer,through:true,avoid,lanes:costs,raw:true});
-  if (!path) return null;
-  let x=u.x,y=u.y;
-  for(const [px,py,layer] of path) {
-    const n=Math.max(1,Math.ceil(Math.hypot(px-x,py-y)/CELL));
-    if (!layer) for(let j=1;j<=n;j++) mark(t,costs,x+(px-x)*j/n,y+(py-y)*j/n,5,1.55);
-    x=px; y=py;
-  }
-  return path;
 }
 
 // A new casualty interrupts nearby routes, including a file following a lost
@@ -50,7 +36,10 @@ export function recordLosses(s) {
           v.rescue || v.patientOf || v.shelter || v.hide || v.broken || holdsFixedPost(s,v)) continue;
       const dx=u.x-v.x, dy=u.y-v.y, d=Math.hypot(dx,dy);
       if (d>55 || d>12 && dx*(v.order.x-v.x)+dy*(v.order.y-v.y)<0) continue;
-      v.rerouteAt=s.time+.35+(v.id%7)*.12;
+      // Re-route the group together instead of sending each follower off alone.
+      const leader=v.order.follow && s.units.find(w=>w.id===v.order.follow && w.alive && w.order?.lead);
+      const walker=leader || v;
+      walker.rerouteAt=s.time+.35+(walker.id%7)*.12;
     }
   }
 }
@@ -58,7 +47,7 @@ export function recordLosses(s) {
 export function divert(s,t,u) {
   if (!u.rerouteAt) return false;
   const o=u.order;
-  if (!o || o.kind!=='move' || u.board || u.pickup || u.shelter || u.reaction || u.broken || u.work) {
+  if (!o || o.kind!=='move' || o.follow!=null || u.board || u.pickup || u.shelter || u.reaction || u.broken || u.work) {
     delete u.rerouteAt; return false;
   }
   if (s.time<u.rerouteAt) return true;
@@ -69,9 +58,10 @@ export function divert(s,t,u) {
     mark(t,costs,v.x,v.y,5,2);
     for (const [x,y] of v.path.slice(0,5)) mark(t,costs,x,y,5,2);
   }
-  const path=spreadRoute(t,costs,u,o);
+  const path=findPath(t,u.x,u.y,o.x,o.y,[u.building,o.building],
+    {team:u.team,startLayer:u.layer,through:!!o.through,lanes:costs,raw:true});
   if (path) {
-    u.path=path; o.follow=null; o.lead=false; o.trail=null; o.pace=1;
+    u.path=path;
     u.divertedUntil=s.time+7;
   }
   return false;

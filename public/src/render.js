@@ -994,6 +994,17 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.strokeStyle = '#6c471b'; ctx.lineWidth = 2*k; ctx.stroke();
         label(x,y+20*k,'DELIVERY','#6c471b');
       }
+      if (plan.rally) {
+        const {x,y}=plan.rally;
+        ctx.save();
+        ctx.strokeStyle='#923b18'; ctx.lineWidth=2*k;
+        ctx.setLineDash([6*k,5*k]); ctx.beginPath(); ctx.moveTo(o.x,o.y); ctx.lineTo(x,y); ctx.stroke();
+        ctx.setLineDash([]); ctx.fillStyle='#fff5df';
+        ctx.beginPath(); ctx.arc(x,y,11*k,0,2*Math.PI); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x-5*k,y); ctx.lineTo(x+5*k,y); ctx.moveTo(x,y-5*k); ctx.lineTo(x,y+5*k); ctx.stroke();
+        label(x,y+26*k,'RALLY HERE','#843411');
+        ctx.restore();
+      }
       if (plan.spawn) {
         const {x,y}=plan.spawn;
         ctx.beginPath(); ctx.arc(x,y,9*k,0,Math.PI*2);

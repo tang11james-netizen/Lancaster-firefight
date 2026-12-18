@@ -131,6 +131,25 @@ assert(INVASION.income < 2 && INVASION.prep === 360);
   console.log('squad areas: floor, building (floors %s) and objective; HMG and sniper positions hold', [...new Set(b.map(u => u.floor))].join('/'));
 }
 
+// A retreat releases fixed posts, takes stairs and survives an interruption by shelling.
+{
+  const s=start(), men=buy(s,'rifle'), z=s.plans[0];
+  for (const [i,u] of men.entries())
+    Object.assign(u,{x:4+i*2,y:18,floor:2,building:0,order:null,path:[],atBase:false});
+  send(s,'plan',{action:'post',slot:'guard',x:8,y:18,floor:2});
+  run(s,3);
+  assert(z.posts[0].unit);
+  send(s,'plan',{action:'retreat',x:-95,y:-20});
+  assert(!z.posts[0].unit && z.withdrawal.units.length===9);
+  run(s,1);
+  assert(men.every(u=>u.building===0),'no teleporting off the upper floor');
+  G.shellImpact(s,ctx,{id:4001,x:8,y:18,team:'red',wpn:'m224',ammo:'smoke'});
+  assert(men.every(u=>u.shelter?.resume?.withdrawal));
+  run(s,260);
+  assert(men.every(u=>u.floor===0 && u.x<-70 && !u.order),'rallied after sheltering');
+  assert(!z.posts[0].unit,'post stays unfilled until new arrivals');
+}
+
 // Supply missions: several trucks fill up with what the objective needs, follow one route, park apart, unload.
 {
   const s = start(); s.crates = [];

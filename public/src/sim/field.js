@@ -92,6 +92,12 @@ const halt = u => { u.order = null; u.path = []; u.stairsLeft = 0; u.board = nul
 const objective = u => {
   const o = u.order;
   if (!o || !['move', 'floor'].includes(o.kind)) return null;
+  if (o.group || o.withdrawal) {
+    const resume={...o};
+    delete resume.departPath;
+    if (o.lead) resume.trail=[[u.x,u.y]];
+    return resume;
+  }
   const { x, y, building, floor, mode = 'normal', face, group } = o;
   return { x, y, building, floor, mode, face, group };
 };
@@ -99,7 +105,7 @@ const objective = u => {
 function walk(t, u, goal) {
   const { x, y, building = null, floor = 0 } = goal;
   const path = findPath(t, u.x, u.y, x, y, [u.building, building],
-    { startLayer: u.layer || 0, goalLayer: goal.layer });
+    { startLayer: u.layer || 0, goalLayer: goal.layer, through:goal.through });
   if (!path) return false;
   halt(u);
   u.order = { kind: 'move', mode: 'hurry', ...goal, building, floor };
@@ -174,7 +180,7 @@ export function takeCover(s, ctx, hit, stopWork) {
     if (holdsFixedPost(s, u)) continue;
     const resume = u.reaction ? u.reaction.goal : u.runner ? u.runner.resume : u.breach || u.work || u.fetch || u.board != null ? null : objective(u);
     u.reaction=null;
-    u.shelter = { until: s.time + COVER_TIME, resume };
+    u.shelter = { since:s.time, until: s.time + COVER_TIME, resume };
     stopWork(s, [u]);
     u.runner = null; u.breach = null; u.fetch = null; u.targetId = null;
     const near = u.building == null && freeShelter(s, ctx.terrain, u);   // men in a building stay in it (Dec 17): its walls are their cover
@@ -259,9 +265,10 @@ export function fieldStep(s, ctx, u, dt) {
   if (u.broken) { u.runner = null; u.breach = null; return; }
   if (u.shelter) {
     if (s.time + 1e-8 < u.shelter.until) return;
-    const goal = u.shelter.resume;
+    const { resume:goal, since } = u.shelter;
     u.shelter = null;
     halt(u);
+    if (goal?.withdrawal && goal.departAt>since) goal.departAt=s.time+goal.delay;
     if (goal && !walk(ctx.terrain, u, goal)) log(s, u.name + ' cannot return to the objective');
   }
   if (u.runner) runnerStep(s, ctx, u);

@@ -1,3 +1,4 @@
+import {suggestRally} from '../public/src/sim/withdrawal.js';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { openingPins, roadPin } from '../public/src/sim/attack.js';
@@ -31,6 +32,8 @@ for (const o of sites.values()) {
   assert(upstairs,'Upstairs position at '+o.name);
   const s=JSON.parse(JSON.stringify(game));
   s.invasion.objectives[o.n-1]=o;
+  const point=suggestRally(s,ctx,o.n-1);
+  assert(point && !inZone(o,point.x,point.y), 'reachable rally point for '+o.name);
   applyCommand(s,ctx,{type:'plan',action:'post',zone:o.n-1,team:'blue',slot:'reserve',floor:1,...upstairs});
   assert.equal(s.plans[o.n-1].posts[0]?.building,upstairs.building,o.name);
   const path = findPath(t,warehouse.x,warehouse.y,o.drop.x,o.drop.y,[],{vehicle:true});

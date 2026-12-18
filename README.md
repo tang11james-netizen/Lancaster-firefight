@@ -169,6 +169,17 @@ trucks. The **Supply warehouse** is a separate collection point nearby.
 
 Tap any unclaimed objective in the list to plan ahead, even while paused.
 
+**Retreat** previews a rally point outside the objective towards the next objective or the army base.
+Choose **Move rally point** and tap another clear spot to change it. The dashed line shows the
+direction. Each soldier finds a walkable route, including stairs and doors.
+
+**Start slow retreat** releases available foot soldiers from their posts and squad areas.
+Up to three leave every six seconds at Sneak pace. They face back towards the objective when
+they arrive. Vehicles, gun crews, medics doing rescues and troops already committed to transport
+stay out of the order. The panel shows progress and counts anyone who couldn't find a route.
+**Halt retreat** cancels pending departures and stops the march. A direct movement order takes
+priority for the selected troops. Leaving the objective can cost you control of it.
+
 - In **Defences**, tap **Tank traps** and tap once for each trap. One crate supplies ten traps.
   A dashed ring marks each blueprint. Once built, the trap blocks vehicles on both sides.
   Drivers reroute or stop. Soldiers on foot can cross. Drag to draw wire or sandbags.
@@ -331,14 +342,11 @@ number inside a building).
 - **The placed band stays on the map** (like Firefight's goto marker) while the group is selected: drag its middle
   to move it, its arrow to turn it, either end to stretch or shorten it (that sets the spacing, 1.5 to 12 m) and swing
   it round. The men follow each change. ([ and ] also change the spacing, and so does the mouse wheel while placing.)
-- On a longer move the group's **travel formation depends on the ground the leader is on** (the leader slows down
-  if the others fall behind), then at the end each man walks to his own place and turns to face the arrow:
-  - **Down a road or street:** two files, one hugging each side of the road (the pavement / the building fronts),
-    about 3 m apart. If the road is too narrow for two files they go in **one long line**, down the middle.
-  - **Tight ground** (an alley, a gap between fences, a path): one file.
-  - **On a bridge:** one file (and they step onto the bridge at its end, all the way across).
-  - **Open ground** (fields, parks, woods) with room on both sides for the whole formation: the formation you
-    picked (arrowhead, line, column...). The squad switches back and forth as the ground changes.
+- **Marching in formation** works for both sides, including fire teams. Line, column, double column
+  and arrowhead turn with the route and use the selected spacing on roads and open ground.
+  The leader slows for stragglers. Squads narrow their spacing when necessary, file through gaps
+  and over bridges, then form up again. Survivors can take over the lead after a casualty.
+  Each soldier turns to the final facing at the destination.
 - **Buildings:** if the formation lies over buildings, the men go inside: all into one building, or spread in order
   along the buildings the formation covers (for example a line across three houses puts two men in each).
   A line laid along the inside of a wall of windows puts the men at those windows (the windows in the wall the
@@ -522,7 +530,8 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
 - **Suppression:** every shot at a soldier, hit or miss, adds suppression, and so do near misses on their neighbours.
   Pinned soldiers (orange bar over 65) go prone, crawl slowly, fire less and shoot badly. It fades with time, faster in buildings.
 - **Morale:** drops when under heavy fire, when hit, and when a friend dies nearby. Below 20 a soldier breaks and flees
-  and ignores orders until morale recovers above 45.
+  and ignores orders until morale recovers above 45. He reacts to visible threats and recent
+  contacts. Without a contact he stays indoors or heads back towards his base.
 - **Facing:** a soldier sees and fights best to his front (a 120 degree arc, up to 250 m). An enemy who comes from the
   flank or behind is only noticed if heard, very close, or firing, and the soldier needs about 2 s (longer when
   suppressed) to turn before he can fire back. Shots into a flank or back
