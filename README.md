@@ -119,8 +119,12 @@ there or remove it. The computer attacker keeps the default HQ.
   The computer can buy another wave after losses and moves on after a capture.
   Leave **Allow attacking computer HE missions** checked for L118 and mortar HE support.
   Switch it off to keep mortar smoke support without computer HE missions.
-  Soldiers spread out on approach and can change route after a nearby friendly casualty.
-  When fired on, attackers can interrupt their advance and return fire or run for cover.
+  Squads choose separate entrances and reconsider them after repeated reports of fire or friendly losses.
+  They can aim at the same building from different directions. Support teams favour positions where more
+  of the team has a clear view. The computer uses reports available to its side.
+  On either side a moving formation under fire stops together to suppress the reported area or breaks
+  for nearby cover. Each fire team reacts separately if given its own order. Troops resume their route
+  when the response ends.
   A nearby attacker in another squad can pause to help. They fire into the reported area
   without receiving an enemy icon. A blocked shot can prompt a search for another angle.
   Clusters of HE and smoke impacts add lingering haze.
@@ -179,7 +183,8 @@ direction. Each soldier finds a walkable route, including stairs and doors.
 **Start slow retreat** releases available foot soldiers from their posts and squad areas.
 Two groups take turns every six seconds. One walks at Sneak pace while the other stops,
 faces the objective and can return fire. Both groups pause briefly as they swap. Once only
-one group remains on the move, it walks the rest of the way to the rally point. Vehicles, gun crews, medics doing rescues and troops already committed to transport
+one group remains on the move, it walks the rest of the way. Troops spread across the rally area in staggered rows
+and face back towards the objective. Vehicles, gun crews, medics doing rescues and troops already committed to transport
 stay out of the order. The panel shows progress and counts anyone who couldn't find a route.
 **Halt retreat** cancels pending departures and stops the march. A direct movement order takes
 priority for the selected troops. Leaving the objective can cost you control of it.
@@ -229,22 +234,19 @@ priority for the selected troops. Leaving the objective can cost you control of 
   - Choose **Edit soldier**, tap an individual soldier and choose **Rifle**, **Anti-tank** or **Sniper**.
     Tap a guard or reserve marker to set the equipment for that post, including future replacements.
     Changing roles costs no budget and preserves the remaining ammunition fraction.
-- **Supply mission** (the first choice under Logistics): tick any number of idle trucks and press **Start supply
-  mission**. The panel shows what they will load before you start. The trucks drive to the warehouse and fill up with
-  what the objective is short of (unbuilt defences first, then infantry ammunition, then shells for guns there, then
-  more ammunition and building stores), then all follow one blue route to the objective. The route is made at once
-  with a few white points; drag one to another spot a truck can drive to and the route is worked out again through it
-  (it stays as it was if there is no road that way). The trucks park apart in the objective and set every crate down.
-  Tick squads under **Troops to bring** to take them along: the trucks fetch them from the army base first (each squad
-  rides in one truck, two in the cab and the rest in the back), and their seats come off the crates. They get out at
-  the objective with the crates.
-  A **Chinook** can be ticked too (Dec 17, Yusuf): it flies straight to the army base (troops), the warehouse
-  (8 crates: 6 inside, 2 slung, and its 33 seats are separate) and the objective, landing on the nearest clear ground
-  each time. A mission of only Chinooks has no road route (a straight line is shown).
-  Routes are hidden until you press **Logistics** in the top bar (they also show in an objective's Logistics tab). That
-  button lists every mission: **Go to** sends it to another objective (a new route from the warehouse), **Show** frames
-  its route, **Cancel** stops it where it is. The × in the objective's list also cancels it; a direct move order takes
-  one truck off it.
+- Open an objective's **Logistics** tab and choose **Supply mission**. Select idle trucks or Chinooks,
+  then any squads waiting at the army base. Each squad rides together. Passengers reduce a truck's
+  cargo space. A Chinook has separate space for 33 soldiers and up to eight crates.
+  Use **Crates to deliver** to set the total across all vehicles. The slider starts at full capacity.
+  Pick zero to send troops alone. The preview lists the supplies, squad names and troop count.
+  Press **Start supply mission** to dispatch.
+- Vehicles collect troops first. They count crates already aboard towards the request and keep any
+  extras aboard. Vehicles that need more crates collect them at the warehouse, prioritising outstanding
+  building work, infantry ammunition and shells. They unload the requested crates in separate spaces
+  near the destination, aiming for a gap of at least 7 m wherever there is room.
+- The objective shows incoming supplies and troops under **On the way**. The top **Logistics** button
+  lists missions, their contents and progress. **Show** frames a route, **Go to** redirects the delivery
+  and **Cancel** stops it. Drag white points on the shared truck route to change it. Chinooks fly directly.
 - Arriving trucks never stop on top of each other: each one parks at least 11 m from the others inside the objective.
 - **The objective card** at the top of the panel lists the supplies requested (what the blueprints need and what is
   on site), the ammunition (rounds carried and crates there) and the troops requested for posts and squad areas.
@@ -289,6 +291,8 @@ Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 
 **Chinook** is in **Deploy → Logistics section**. It carries 33 passengers and eight crates,
 six inside and two slung underneath. Each external sling holds one crate or one L118.
+Two door gunners sit behind the cockpit, one on each side. Each heavy machine gun covers its
+own side with inaccurate bursts that suppress nearby enemies and briefly continue after losing sight.
 
 - Select a crewed, stationary gun with no active mission and tap **Pick up L118** in the Chinook panel.
   The pilot lands within 40 m and the crew takes eight seconds to attach the gun. Repeat for a second gun.

@@ -118,21 +118,36 @@ export function withdraw(s,ctx,cmd,stopWork) {
   const men=eligibleDefenders(s,zone);
   if (!men.length) return say(s,'No available foot soldiers in this objective');
   const w={id:s.nextId++,x,y,start:s.time,ox:o.x,oy:o.y,units:[],radius:5,blocked:0};
-  const occupied=s.units.filter(u=>u.alive && !u.mounted && distance(u,w)<40);
+  const occupied=s.units.filter(u=>u.alive && !u.mounted && distance(u,w)<86);
   const assignments=[];
-  // Alternate neighbours between the two parties.
-  men.sort((a,b)=>distance(a,w)-distance(b,w) || a.id-b.id);
+  // Keep the same lateral order from departure to arrival. Offset alternate
+  // rows and spread the rally across a wider frontage than its depth.
+  const a=Math.atan2(y-o.y,x-o.x), dx=Math.cos(a), dy=Math.sin(a);
+  const side=p=>(p.y-y)*dx-(p.x-x)*dy;
+  men.sort((a,b)=>side(a)-side(b) || a.id-b.id);
   const slots=[];
-  for (let i=0;i<320 && slots.length<men.length+12;i++) {
-    const a=i*2.4, r=2.25*Math.sqrt(i), px=x+r*Math.cos(a), py=y+r*Math.sin(a);
-    if (rallyGround(s,ctx,px,py) && occupied.every(v=>Math.hypot(px-v.x,py-v.y)>1.6))
-      slots.push({x:px,y:py});
+  for (let r=-9;r<=9;r++) for (let k=-11;k<=11;k++) {
+    const across=(k+(r%2)*.5)*8, along=r*7;
+    const px=x+dx*along-dy*across, py=y+dy*along+dx*across;
+    if (Math.hypot(across,along)>78 || !rallyGround(s,ctx,px,py) ||
+        occupied.some(v=>Math.hypot(px-v.x,py-v.y)<6)) continue;
+    slots.push({x:px,y:py,rank:Math.hypot(along*1.55,across)});
   }
+  slots.sort((a,b)=>a.rank-b.rank);
+  const line=slots.splice(0,men.length).sort((a,b)=>side(a)-side(b));
   for (const u of men) {
-    let path;
-    const k=slots.slice(0,4).findIndex(p=>(path=walkOut(s,ctx,u,p,team)));
-    if (k<0) { w.blocked++; continue; }
-    const [p]=slots.splice(k,1);
+    let path,p;
+    // If the first choice is cut off, try a different part of the rally area.
+    const choices=[...line.slice(0,4),...slots.slice(0,5),...line.slice(-2)];
+    for (const site of choices) {
+      path=walkOut(s,ctx,u,site,team);
+      if (!path) continue;
+      const list=line.includes(site)?line:slots;
+      list.splice(list.indexOf(site),1);
+      p={x:site.x,y:site.y};
+      break;
+    }
+    if (!p) { w.blocked++; continue; }
     w.radius=Math.max(w.radius,distance(p,w)+2);
     const order={kind:'move', ...p, building:null, floor:0, mode:'sneak', through:true,
       face:Math.atan2(o.y-p.y,o.x-p.x),withdrawal:w.id,party:w.units.length%2};

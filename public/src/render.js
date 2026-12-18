@@ -1,3 +1,4 @@
+import { DOOR } from './sim/air.js';
 import { COLLECT, defenceZone } from './sim/stores.js';
 import { CRAM, HOLE_RADIUS, SUPPLY_RADIUS, SHELTER } from './sim/field.js';
 import { BASE_RADIUS } from './sim/attack.js';
@@ -840,6 +841,19 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.fillStyle = '#3c4033'; ctx.fillRect(-L / 2 + 0.2, -W / 2 + 0.6, 4, W - 1.2); ctx.fillRect(L / 2 - 4.6, -0.6, 3, 1.2);   // engine pods / rear pylon
     for (let i = 0; i < Math.min(6, u.loads.length); i++) { ctx.save(); ctx.translate(-2.6 + i * 1.15, 0); ctx.scale(0.5, 0.5); crateShape(0, 0, u.loads[i].ammo, Math.PI / 2); ctx.restore(); }
     if (u.alive) { ctx.fillStyle = col; for (let k = 0; k < riders; k++) { ctx.beginPath(); ctx.arc(4.2 - Math.floor(k / 2) * 0.33, k % 2 ? 1.25 : -1.25, 0.17, 0, 7); ctx.fill(); } }
+    if (u.alive) for (const side of [-1,1]) {
+      const burst=u.doorFire?.[side], age=burst ? time-burst.t : Infinity;
+      ctx.save(); ctx.translate(DOOR.forward,side*DOOR.out);
+      ctx.fillStyle='#1a1e1b'; ctx.fillRect(-.78,-.6,1.56,1.2);
+      ctx.rotate(age<1.2 ? burst.angle : side*Math.PI/2);
+      ctx.fillStyle='#222828'; ctx.fillRect(.1,-.17,DOOR.barrel,.34);
+      ctx.fillStyle='#ada78b'; ctx.beginPath(); ctx.arc(-.2,0,.44,0,7); ctx.fill();
+      if (age<.18) {
+        ctx.fillStyle='#ffdd78'; ctx.beginPath(); ctx.moveTo(DOOR.barrel,-.42);
+        ctx.lineTo(DOOR.barrel+1.35,0); ctx.lineTo(DOOR.barrel,.42); ctx.fill();
+      }
+      ctx.restore();
+    }
     // rotors: a pale disc each, and the blades (turning while it is running)
     const running = u.alive && (alt > 0 || u.order), spin = running ? time * 25 : 0.4;
     for (const [hx, dir] of [[hub, 1], [-hub, -1]]) {
@@ -869,7 +883,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.restore();
   }
   function drawCrates(state,team,room) {
-    const list=state.crates || [], shown=new Set();
+    const list=state.crates || [], shown=new Set(), labels=[];
     for (const c of list) { if (c.x < vb[0] || c.x > vb[2] || c.y < vb[1] || c.y > vb[3]) continue;
       if (c.cache!=null) {
         // Do not reveal how a defended building is staffed through its supplies.
@@ -902,8 +916,34 @@ export function makeRenderer(canvas, map, assets = {}) {
       }
       if (cam.zoom < 0.8) { ctx.fillStyle = c.ammo === 'smoke' ? '#7b8577' : c.ammo === 'wire' ? '#4a4d50' : '#56602f'; ctx.fillRect(c.x - 2.5, c.y - 2.5, 5, 5); continue; }
       crateShape(c.x, c.y, c.ammo, c.a);
-      if (cam.zoom > 2.5) { const k = 1 / cam.zoom; ctx.font = `bold ${11 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
-        const t = c.ammo === 'traps' ? c.n+' tank trap'+(c.n===1?'':'s') : c.ammo === 'sandbags' ? Math.round(c.n)+' m sandbags' : c.ammo === 'infantry' ? (local ? (c.unpackAt>state.time ? 'Unpacking · '+Math.ceil(c.unpackAt-state.time)+' s':'Objective supplies') : 'Infantry · 100 m') : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
+      if (cam.zoom > 2.5) { const k = 1 / cam.zoom; ctx.font = `bold ${11 * k}px system-ui`;
+        const t = c.ammo === 'traps' ? c.n+' tank trap'+(c.n===1?'':'s') : c.ammo === 'sandbags' ? Math.round(c.n)+' m sandbags' : c.ammo === 'infantry' ? (local ? (c.unpackAt>state.time ? 'Unpacking · '+Math.ceil(c.unpackAt-state.time)+' s':'Objective supplies') : 'Infantry · 100 m') : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`;
+        labels.push({x:c.x,y:c.y,t,half:ctx.measureText(t).width/2+3*k});
+      }
+    }
+    if (!labels.length) return;
+    // Leave the crate icons exposed. Stagger nearby captions above and
+    // below the drop, with a short pointer for any displaced caption.
+    const k=1/cam.zoom, placed=[];
+    ctx.save();
+    ctx.font='bold '+11*k+'px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    for (const {x,y,t,half} of labels) {
+      for (let row=0;row<16;row++) {
+        const sign=row%2 ? 1 : -1, cy=y+sign*(1.6+(7+15*(row>>1))*k);
+        if (cy<vb[1]+7*k || cy>vb[3]-7*k ||
+            placed.some(p=>Math.abs(p.x-x)<p.half+half && Math.abs(p.y-cy)<14*k) ||
+            labels.some(p=>Math.abs(p.x-x)<half+1.5 && Math.abs(p.y-cy)<1.5+7*k)) continue;
+        placed.push({x,y:cy,half,t});
+        if (row>=2) {
+          ctx.strokeStyle='rgba(52,44,27,.75)'; ctx.lineWidth=k; ctx.beginPath();
+          ctx.moveTo(x,y+sign*1.2); ctx.lineTo(x,cy); ctx.stroke();
+        }
+        break;
+      }
+    }
+    ctx.strokeStyle='rgba(255,255,255,.9)'; ctx.lineWidth=3*k; ctx.fillStyle='#3b3320';
+    for (const {x,y,t} of placed) { ctx.strokeText(t,x,y); ctx.fillText(t,x,y); }
+    ctx.restore();
   }
   // Barbed wire: a concertina, drawn as a dark line with loops along it (the part still being laid grows as the man walks).
   function drawWire(list) {
@@ -1072,6 +1112,10 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.save();
         ctx.strokeStyle='#923b18'; ctx.lineWidth=2*k;
         ctx.setLineDash([6*k,5*k]); ctx.beginPath(); ctx.moveTo(o.x,o.y); ctx.lineTo(x,y); ctx.stroke();
+        if (plan.rally.radius>5) {
+          ctx.beginPath(); ctx.arc(x,y,plan.rally.radius,0,2*Math.PI);
+          ctx.fillStyle='rgba(177,99,37,.09)'; ctx.fill(); ctx.stroke();
+        }
         ctx.setLineDash([]); ctx.fillStyle='#fff5df';
         ctx.beginPath(); ctx.arc(x,y,11*k,0,2*Math.PI); ctx.fill(); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(x-5*k,y); ctx.lineTo(x+5*k,y); ctx.moveTo(x,y-5*k); ctx.lineTo(x,y+5*k); ctx.stroke();

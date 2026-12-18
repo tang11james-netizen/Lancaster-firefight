@@ -281,7 +281,9 @@ export const idleTruck = (s,t,team) => t?.alive && t.team === team && t.kind ===
 export function atBase(s,team) {
   const b = s.sides[team].base;
   if (!b) return [];
+  const claimed=new Set(s.units.filter(v=>v.alive && v.convoy).flatMap(v=>v.convoy.squads));
   return s.squads.filter(q => {
+    if (claimed.has(q.id)) return false;
     if (q.team !== team || q.kind) return false;
     const men = q.unitIds.map(id => unit(s,id)).filter(u => u?.alive);
     return men.length && men.every(u => !u.order && !u.work && !u.mounted && !u.broken && !u.shelter &&

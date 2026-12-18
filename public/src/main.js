@@ -885,8 +885,8 @@ async function start() {
       if (heli) {
         const crates=st.crates.filter(k=>k.team===TEAM && k.n>0 && !inUse(st,k));
         options($('airCrate'),crates.map(k=>[k.id,gridRef(map,k.x,k.y)+' · '+loadText(k)]),'No free crates');
-        $('airPickup').disabled=!crates.length || !!heli.run || !!heli.order || heli.alt>0 || freeCrates(st,heli)<1;
         const busy=!!(heli.run || heli.trip || heli.order || heli.convoy || heli.alt>0);
+        $('airPickup').disabled=busy || !crates.length || freeCrates(st,heli)<1;
         const guns=st.units.filter(g=>g.wpn==='l118' && canLiftGun(st,heli,g));
         options($('airGun'),guns.map(g=>[g.id,g.name+' · '+gridRef(map,g.x,g.y)]),
           freeCrates(st,heli)<1 || heli.slings?.length>=HELI.sling ? 'Slings full' : 'No available L118');
@@ -894,8 +894,8 @@ async function start() {
         $('dropGuns').hidden=!heli.slings?.length;
         $('dropGuns').disabled=busy;
       }
-      $('dropCrate').disabled = !tr.some(v => !v.trip && !v.towGun && !v.run && v.loads.length && (!v.heli || (!v.order && !v.alt)));
-      $('resupplyBtn').disabled = !tr.some(v => !v.trip && !v.towGun && !v.run && (v.heli ? freeCrates(st,v)>0 : rearSeats(v) - ridersOf(st, v).length >= TRUCK.crateSeats));
+      $('dropCrate').disabled = !tr.some(v => !v.trip && !v.convoy && !v.towGun && !v.run && v.loads.length && (!v.heli || (!v.order && !v.alt)));
+      $('resupplyBtn').disabled = !tr.some(v => !v.trip && !v.convoy && !v.towGun && !v.run && (v.heli ? freeCrates(st,v)>0 : rearSeats(v) - ridersOf(st, v).length >= TRUCK.crateSeats));
       document.querySelectorAll('#refillSlots .refillType').forEach((sel,i)=>{
         sel.hidden=!tr.some(v=>i<crateSlots(v));
       });
@@ -958,12 +958,13 @@ async function start() {
         : u.alive && u.shelter ? 'Taking cover · ' + Math.ceil(u.shelter.until - st.time) + ' s'
         : u.alive && u.hide ? 'Taking cover · Tank'
         : u.alive && u.reaction ? (u.reaction.armour?'Taking cover · Tank':'Taking cover · Under fire')
+        : u.alive && u.response ? (u.response.mode==='cover'?'Team taking cover':'Team returning fire')
         : u.alive && u.areaUntil>st.time ? 'Suppressing last contact'
         : u.alive && u.pressure>=.5 ? 'Under heavy fire'
         : u.alive && u.contact?.until>st.time && st.time-u.lastShot<2 ? 'Returning fire'
         : u.alive && u.breach ? 'Opening wall · ' + Math.ceil(u.breach.left) + ' s'
         : u.alive && u.runner ? (u.runner.carry ? 'Returning with supplies' : 'Fetching supplies') : u.fetch ? (u.fetch.n ? `carrying ${u.fetch.n} rounds back` : 'fetching rounds from the crate') : pat && u.alive ? (u.path.length ? `going to treat ${pat.name}` : `treating ${pat.name} (${Math.round(pat.hp)} hp)`) : doing;
-      const W = WEAPONS[u.weapon], short = ({ carbine: 'M4A1', m249: 'M249', m240: 'M240', door: 'M240H', dmr: 'M110A1', sniper: 'M2010', rifle: 'Rifle', lmg: 'LMG', smg: 'SMG' }[u.weapon] || W.name) + (u.at ? ` · ${AT[u.at.kind].short} ${u.at.n}` : '') + (u.glHe != null ? ` · ${GL.name} ${u.glHe} HE, ${u.glSmoke} smoke` : '');
+      const W = WEAPONS[u.weapon], short = ({ carbine: 'M4A1', m249: 'M249', m240: 'M240', door: 'HMG', dmr: 'M110A1', sniper: 'M2010', rifle: 'Rifle', lmg: 'LMG', smg: 'SMG' }[u.weapon] || W.name) + (u.at ? ` · ${AT[u.at.kind].short} ${u.at.n}` : '') + (u.glHe != null ? ` · ${GL.name} ${u.glHe} HE, ${u.glSmoke} smoke` : '');
       const stress = u.sup > 10 || u.morale < 60 ? ` · morale ${Math.round(u.morale)} · supp ${Math.round(u.sup)}` : '';
       return `<div class="u" title="${W.name}"><span>${u.fireteam ? `<i class="ft">${u.fireteam}</i> ` : ''}${u.name} <small style="color:#666">${u.role || ''}</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
         + `<div class="ud">${short} ${u.ammo}${u.mag!=null ? " · "+u.mag+" loaded" : ""} · ${u.frags} frag · ${u.smoke} smoke · ${doing2}${where ? ' · ' + where : ''}${stress}</div>`;

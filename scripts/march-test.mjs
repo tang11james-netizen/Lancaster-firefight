@@ -139,5 +139,7 @@ function defend() {
   run(s,330);
   assert(men.every(u=>!inZone(zone,u.x,u.y) && !u.order));
   assert.equal(withdrawalStatus(s,z.withdrawal).arrived,9);
+  const gaps=men.flatMap(a=>men.filter(b=>b!==a).map(b=>Math.hypot(b.x-a.x,b.y-a.y)));
+  assert(Math.min(...gaps)>6.5 && Math.max(...gaps)>25,'spread across the rally area');
 }
 console.log('Defender-only retreat, staged departures, halt, direct orders and rally OK');

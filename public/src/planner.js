@@ -7,7 +7,7 @@ import { firstObjectiveSetup, setupGround } from './sim/setup.js';
 import { lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft, TRUCK } from './sim/game.js';
 import { inZone } from './sim/zones.js';
 import { areaSquad, areaLabel } from './sim/areas.js';
-import { missionLoads, crateRoom, seatTroops, missionCraft, freeSeats } from './sim/missions.js';
+import { missionPlan, crateRoom, missionCraft, freeSeats } from './sim/missions.js';
 
 const $ = id => document.getElementById(id);
 const store = { traps:'Tank traps', wire:'Barbed wire', mines:'Mines', sandbags:'Sandbags' };
@@ -40,7 +40,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   const money=n=>'£'+n.toLocaleString('en-GB');
   let spawn=null, wasSetup=false, rally=null;
   const ctx={map,terrain};
-  const retreatText='Two groups take turns every six seconds. One watches the objective while the other walks to the rally point. Vehicles and weapon crews stay.';
+  const retreatText='Two groups take turns every six seconds. One watches the objective while the other moves. Troops spread out around the marker and face back towards the objective. Vehicles and weapon crews stay.';
   function showRally() {
     const s=state(), w=s.plans[zone].withdrawal;
     rally=w && withdrawalStatus(s,w).active ? {x:w.x,y:w.y} : suggestRally(s,ctx,zone);
@@ -79,7 +79,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       : name ? 'Drag a line inside the zone. Engineers build straight from a matching crate once it is inside the objective.'
       : tab === 'build' ? 'Mark the defences you want. Use Logistics to send engineers and matching supplies.'
       : tab === 'posts' ? 'Arriving infantry fill posts. Reserves wait indoors and relieve casualties.'
-      : 'Choose a free truck and a pickup. The truck stays here after delivery.');
+      : 'Choose transport and a load. Vehicles stay here after delivery.');
   };
   const switchTab = id => {
     if (tab==='posts') posts.restore();
@@ -98,6 +98,10 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   }
   function open(index) {
     if (team !== 'blue' || index < state().inv.cur) { close(); return; }
+    if (index!==zone) {
+      quantity=null;
+      for (const el of panel.querySelectorAll('#missionTrucks input,#missionTroops input')) el.checked=false;
+    }
     zone = index;
     panel.hidden = false; document.body.classList.add('planning');
     $('planTitle').textContent = current().n + ' · ' + current().name;
@@ -108,6 +112,24 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
 
   // What this objective asks for: construction supplies, ammunition on site and soldiers for its posts.
   const UNIT = { wire:' m wire', sandbags:' m sandbags', mines:' mines', traps:' tank traps' };
+  const describe=(s,entries)=>{
+    const cargo=new Map(), squads=[];
+    let men=0;
+    for (const {v,onboard,loads,men:n,squads:ids} of entries) {
+      for (const load of [...v.loads.slice(0,onboard),...loads]) {
+        const name=loadText(load);
+        cargo.set(name,(cargo.get(name)||0)+1);
+      }
+      if (n) {
+        men+=n;
+        for (const id of ids) squads.push(s.squads.find(q=>q.id===id)?.name);
+      }
+    }
+    const items=[...cargo].map(([name,count])=>count+' × '+name);
+    if (men) items.push(men+' troops ('+squads.filter(Boolean).join(', ')+')');
+    return items.join(' · ');
+  };
+  const manifest=(s,vs)=>describe(s,vs.map(v=>({v,...v.convoy})));
   function needsCard(s) {
     const N=objectiveNeeds(s,zone), el=$('zoneNeeds'); if (!N) { el.textContent=''; return; }
     const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -119,6 +141,14 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     el.innerHTML=`<div><b>Supplies requested</b> · ${req.length ? req.join(' · ') : 'none'}</div>`+
       `<div><b>Ammunition</b> · ${N.rounds.toLocaleString('en-GB')} rounds carried by ${N.men} soldiers${am.length ? ' · crates: '+esc(am.join(', ')) : ' · no crates'}</div>`+
       `<div><b>Troops requested</b> · ${N.postCount ? N.postCount+' for posts ('+posts.join(', ')+'), '+N.filled+' filled' : 'no posts'}${N.areas ? ' · '+N.areas+' squad area'+(N.areas>1?'s':'')+' ('+N.areaMen+' men)' : ''}</div>`;
+    const arrivals=[];
+    for (const m of s.missions||[]) if (m.zone===zone && m.team===team) {
+      const desc=manifest(s,s.units.filter(v=>v.alive && v.convoy?.id===m.id));
+      if (desc) arrivals.push(desc);
+    }
+    for (const v of s.units) if (v.team===team && v.alive && v.trip?.zone===zone)
+      arrivals.push(v.trip.label+(v.trip.men?' · '+v.trip.men.length+' troops':''));
+    if (arrivals.length) el.innerHTML+='<div class="incoming"><b>On the way</b> · '+arrivals.map(esc).join('<br>')+'</div>';
   }
   // Supply missions: tick the trucks to send; the load they will fill with is shown before you start.
   const PHASE = { toBase:'fetching troops', boarding:'troops boarding', toWarehouse:'to the warehouse', loading:'loading', onRoute:'on the route', parking:'parking', unloading:'unloading' };
@@ -131,19 +161,26 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       c.type='checkbox'; c.value=value; c.checked=was.has(+value); c.onchange=()=>update(); l.append(c,' '+label); box.append(l); }
     if (!rows.length) box.textContent=empty;
   }
+  let quantity=null, canSend=false;
+  const slider=$('missionQty');
+  slider.oninput=()=>{ quantity=+slider.value; update(); };
   function missionPicker(s) {
     const trucks=s.units.filter(t=>missionCraft(s,t,team));
-    checkList($('missionTrucks'),trucks.map(t=>[t.id,t.name+' · '+crateRoom(s,t)+(t.heli ? ' crates and '+freeSeats(s,t)+' seats' : ' crates or '+(TRUCK.seats+TRUCK.front-t.loads.length*TRUCK.crateSeats)+' seats')]),'No idle logistics truck or Chinook. Buy one at the army base.',new Set(picked()));
+    checkList($('missionTrucks'),trucks.map(t=>[t.id,t.name+' · '+(crateRoom(s,t)+t.loads.length)+(t.heli ? ' crates and '+freeSeats(s,t)+' seats' : ' crates or '+(TRUCK.seats+TRUCK.front-t.loads.length*TRUCK.crateSeats)+' seats')]),'No idle logistics truck or Chinook. Buy one at the army base.',new Set(picked()));
     const waiting=atBase(s,team), alive=q=>q.unitIds.filter(id=>s.units.some(u=>u.id===id && u.alive)).length;
     checkList($('missionTroops'),waiting.map(q=>[q.id,q.name+' · '+alive(q)+' men']),'No troops waiting at the army base.',new Set(pickedTroops()));
-    const chosen=picked().map(id=>s.units.find(u=>u.id===id)).filter(Boolean), {plan,left}=seatTroops(s,chosen,pickedTroops(),team,zone);
-    const menIn=v=>(plan[v.id]||[]).reduce((a,id)=>a+alive(s.squads.find(q=>q.id===id)),0);
-    const slots=chosen.reduce((a,v)=>a+crateRoom(s,v,menIn(v)),0);
-    const loads=missionLoads(s,zone,slots), count={};
-    for (const l of loads) { const t=loadText(l); count[t]=(count[t]||0)+1; }
-    const riders=chosen.reduce((a,v)=>a+menIn(v),0);
-    $('missionLoad').textContent=!chosen.length ? 'Tick the trucks (or Chinook) to send. They fill up with what this objective needs.'
-      : (slots ? 'Will load: '+Object.entries(count).map(([t,n])=>n>1?n+' × '+t:t).join(', ') : 'No room for crates')+(riders ? ' · '+riders+' soldiers ride along' : '')+(left.length ? ' · No seats for '+left.join(', ') : '');
+    const chosen=picked().map(id=>s.units.find(u=>u.id===id)).filter(Boolean);
+    const {capacity,count,left,entries}=missionPlan(s,team,zone,chosen,pickedTroops(),quantity);
+    canSend=!!entries.length;
+    if (!chosen.length) quantity=null;
+    slider.disabled=!capacity;
+    slider.max=capacity;
+    slider.value=count;
+    $('crateCount').textContent=count+' / '+capacity;
+    const cargo=describe(s,entries);
+    $('missionLoad').textContent=!chosen.length ? 'Choose transport to see capacity.'
+      : (cargo || 'Choose crates or troops.')+(left.length?' · No room for '+left.join(', '):'');
+
   }
   function update() {
     logiUpdate();
@@ -206,10 +243,10 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       }
       options($('crateList'),sources,'No crates at other objectives');
       $('dispatch').textContent = mode === 'mission' ? 'Start supply mission' : 'Send truck';
-      $('dispatch').disabled = mode === 'mission' ? !picked().length : !$('truckList').value || mode === 'troops' && !$('squadList').value || mode === 'transfer' && !$('crateList').value;
+      $('dispatch').disabled = mode === 'mission' ? !canSend : !$('truckList').value || mode === 'troops' && !$('squadList').value || mode === 'transfer' && !$('crateList').value;
       for (const m of s.missions || []) if (m.team === team && m.zone === zone) {
         const vs = m.trucks.map(id=>s.units.find(u=>u.id===id)).filter(v=>v?.alive && v.convoy?.id===m.id);
-        summary.push(['Supply mission · ' + vs.length + ' truck' + (vs.length===1?'':'s') + ' · ' + [...new Set(vs.map(v=>PHASE[v.convoy.phase]))].join(', '), 'mission:' + m.id]);
+        summary.push(['Supply mission · ' + vs.map(v=>v.name).join(', ') + ' · ' + [...new Set(vs.map(v=>PHASE[v.convoy.phase]))].join(', '), 'mission:' + m.id]);
       }
       for (const t of s.units) if (t.team === team && t.trip?.zone === zone) summary.push([t.name + ' · ' + t.trip.phase + ' · ' + t.trip.label]);
       for (const k of s.crates) if (k.team === team && inZone(current(),k.x,k.y)) summary.push([k.cache!=null
@@ -269,9 +306,10 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   $('tripType').onchange = update;
   $('dispatch').onclick = () => {
     if ($('tripType').value === 'mission') {
-      send({ type:'mission', zone, trucks:picked(), squads:pickedTroops() });
+      send({ type:'mission', zone, trucks:picked(), squads:pickedTroops(), quantity:+slider.value });
       for (const b of panel.querySelectorAll('#missionTrucks input, #missionTroops input')) b.checked=false;
-      hint('The trucks pick up any troops, fill up at the warehouse, then follow the blue route. Drag a white route point to change it. The Logistics button at the top shows every route and lets you cancel or redirect a mission.');
+      quantity=null; update();
+      hint('The selected cargo will be delivered to this objective. Drag a white route point to change it. The Logistics button at the top shows every route and lets you cancel or redirect a mission.');
       return;
     }
     const [cal,ammo] = $('stockList').value.split('/'), [source,crate] = $('crateList').value.split('/').map(Number);
@@ -306,12 +344,13 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     if (!routesOn) return;
     const s=state(), list=(s.missions||[]).filter(m=>m.team===team), objs=s.invasion?.objectives||[];
     const trucksOf=m=>m.trucks.map(id=>s.units.find(u=>u.id===id)).filter(v=>v?.alive && v.convoy?.id===m.id);
-    const key=JSON.stringify([s.inv?.cur,list.map(m=>[m.id,m.zone,trucksOf(m).map(v=>v.convoy.phase)])]), box=$('logiList');
+    const key=JSON.stringify([s.inv?.cur,list.map(m=>[m.id,m.zone,trucksOf(m).map(v=>[v.id,v.convoy.phase,v.convoy.men])])]), box=$('logiList');
     if (box.dataset.key===key) return; box.dataset.key=key; box.replaceChildren();
     if (!list.length) { box.textContent='No supply missions. Start one from an objective\'s Logistics tab.'; return; }
     for (const m of list) {
       const vs=trucksOf(m), row=document.createElement('div'); row.className='mrow';
       const head=document.createElement('div'); head.textContent=m.name+' · '+vs.map(v=>v.name+' '+PHASE[v.convoy.phase]).join(', ');
+      const cargo=document.createElement('div'); cargo.className='loads'; cargo.textContent=manifest(s,vs);
       const ctl=document.createElement('div'), sel=document.createElement('select'), stop=document.createElement('button');
       for (const [i,o] of objs.entries()) if (i>=s.inv.cur) sel.add(new Option('Go to '+o.n+' · '+o.name,i));
       sel.value=m.zone; sel.onchange=()=>send({type:'missionDest',mission:m.id,zone:+sel.value});
@@ -319,7 +358,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       const look=document.createElement('button'); look.textContent='Show';
       look.onclick=()=>{ const xs=m.line.map(p=>p[0]), ys=m.line.map(p=>p[1]); R.cam.x=(Math.min(...xs)+Math.max(...xs))/2; R.cam.y=(Math.min(...ys)+Math.max(...ys))/2;
         R.cam.zoom=Math.max(0.1,Math.min(2,0.8*Math.min(canvas.clientWidth/(Math.max(...xs)-Math.min(...xs)+100),canvas.clientHeight/(Math.max(...ys)-Math.min(...ys)+100)))); };
-      ctl.append(sel,look,stop); row.append(head,ctl); box.append(row);
+      ctl.append(sel,look,stop); row.append(head,cargo,ctl); box.append(row);
     }
   }
   // Drag one point of a supply mission's route to a new spot; the route is worked out again from it.
@@ -393,6 +432,6 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   return { open, close, update, routesShown, drawing:()=>!!tool || !!routeDrag, active:()=>zone>=0, routeDrag:()=>routeDrag,
     view:()=>zone<0 ? (routeDrag ? {zone:-1,routeDrag} : null) : {routeDrag,zone, tab, tool, line, room:tab==='posts'?posts.view():null,
       radius:eraseRadius(), erase:tool==='erase' && line ? eraserHits(state().plans[zone],line,eraseRadius()) : null,
-      rally:tab==='retreat' ? rally : null,
+      rally:tab==='retreat' && rally ? {...rally,radius:state().plans[zone].withdrawal?.radius || 0} : null,
       spawn:tab==='deploy' ? spawn || current().drop : null} };
 }
