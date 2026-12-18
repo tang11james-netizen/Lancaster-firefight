@@ -8,7 +8,7 @@ import { inZone } from './zones.js';
 import { roleTeam, inNoEntry, inNoPlayer } from './invasion.js';
 import { ENG, ART, TRUCK, makeLoad, loadText, rearSeats, rearTaken, seatsTaken, ridersOf, supplyBase, driveVia, dropCrate, driveDestination, nearestVehicleSpot, boardTruck, unloadTruck, freeCrates } from './game.js';
 import { HELI, aloft, landingSpot } from './air.js';
-import { DEFENDER_LIMIT, defenderCount } from './capacity.js';
+import { objectiveRoom } from './capacity.js';
 import { idleTruck, objectiveNeeds, parkingSpot, atBase } from './operations.js';
 
 const say = (s, msg) => s.log.push({ team: roleTeam(s,'defender'), t: s.time, msg });
@@ -33,7 +33,7 @@ const reached = (v, x, y, r) => v.heli ? !aloft(v) && !v.order && !!v.asked && M
 // the seats they take come off that truck's crates. Returns { truckId: [squad ids] } and the squads left behind.
 export function seatTroops(s, trucks, squadIds, team, zone) {
   const o = s.invasion?.objectives[zone], waiting = new Set(atBase(s, team).map(q => q.id)), seats = new Map(trucks.map(v => [v.id, freeSeats(s, v)]));
-  let room = o ? DEFENDER_LIMIT - defenderCount(s, o) : 0;
+  let room = o ? objectiveRoom(s, o) : 0;
   const plan = {}, left = [];
   for (const id of [...new Set(squadIds || [])]) {
     const q = s.squads.find(g => g.id === id), n = q && waiting.has(id) ? menOf(s, q).length : 0;

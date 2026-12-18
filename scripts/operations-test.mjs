@@ -5,7 +5,7 @@ import { buildTerrain, findPath, trapCell } from '../public/src/sim/terrain.js';
 import { controlRate, invasionStep } from '../public/src/sim/invasion.js';
 import { behindBags, idleTruck } from '../public/src/sim/operations.js';
 import { inZone } from '../public/src/sim/zones.js';
-import { defenderCount } from '../public/src/sim/capacity.js';
+import { defenderCount, heldDefenders, OBJECTIVE_LIMIT, DEFENDER_LIMIT } from '../public/src/sim/capacity.js';
 import * as G from '../public/src/sim/game.js';
 
 const map = osmToGameMap(makeFixture(),FIXTURE_BBOX);
@@ -76,17 +76,21 @@ const buy = (s,item) => {
   const s=start(), o=s.invasion.objectives[0];
   s.paused=true;
   const deploy=item=>send(s,'buy',{at:'objective-1',item});
-  for (let i=0;i<7;i++) deploy('rifle');
+  // Dec 18 (Yusuf): 50 defenders at most in one objective, 75 in all of them together
+  assert.equal(OBJECTIVE_LIMIT,50); assert.equal(DEFENDER_LIMIT,75);
+  for (let i=0;i<4;i++) deploy('rifle');
   deploy('hmg_team'); deploy('sniper_team'); deploy('medic');
-  assert.equal(defenderCount(s,o),70);
+  assert.equal(defenderCount(s,o),43);
   const budget=G.fundsLeft(s,'blue');
   deploy('rifle');
   assert.equal(G.fundsLeft(s,'blue'),budget);
   deploy('medic'); deploy('cram'); deploy('truck');
-  assert.equal(defenderCount(s,o),75,'Opening dismounts count, cab passengers do not');
+  assert.equal(defenderCount(s,o),48,'Opening dismounts count, cab passengers do not');
+  deploy('hmg_team');
+  assert.equal(defenderCount(s,o),50);
   assert(s.units.some(u=>u.kind==='truck' && !u.fixedGun));
-  for (let i=0;i<76;i++) send(s,'plan',{action:'post',x:-40+i%10*4,y:-40+Math.floor(i/10)*4,floor:0});
-  assert.equal(s.plans[0].posts.length,75);
+  for (let i=0;i<51;i++) send(s,'plan',{action:'post',x:-40+i%10*4,y:-40+Math.floor(i/10)*4,floor:0});
+  assert.equal(s.plans[0].posts.length,50);
   send(s,'plan',{action:'post',zone:1,x:160,y:0,floor:0});
   assert.equal(s.plans[1].posts.length,1);
 }
@@ -94,37 +98,41 @@ const buy = (s,item) => {
   const s=start(), [o,second]=s.invasion.objectives;
   s.invasion.objectives.length=s.plans.length=2;
   const troops=Array.from({length:8},()=>buy(s,'rifle')).flat().concat(buy(s,'medic'),buy(s,'hmg_team'),buy(s,'sniper_team')), v=buy(s,'truck')[0];
-  for (const u of troops.slice(0,75)) Object.assign(u,{x:1,y:-30,building:null,atBase:false});
+  for (const u of troops.slice(0,50)) Object.assign(u,{x:1,y:-30,building:null,atBase:false});
+  for (const u of troops.slice(50,75)) Object.assign(u,{x:150,y:-30,building:null,atBase:false});
   const [walker,...riders]=troops.slice(75);
   Object.assign(walker,{x:-65.02,y:-30,building:null,order:{kind:'move',x:-45,y:-30,floor:0,building:null,mode:'normal'},path:[[-45,-30,0]]});
   Object.assign(v,{x:0,y:-30});
   for (const u of riders) Object.assign(u,{ride:v.id,mounted:true,x:v.x,y:v.y});
   run(s,0.5);
-  assert.equal(defenderCount(s,o),75);
+  assert.equal(defenderCount(s,o),50); assert.equal(heldDefenders(s),75);
   assert(walker.x<-65 && walker.order,'A full objective holds walkers at the boundary');
   Object.assign(troops[0],{x:150,y:-30});
   run(s,0.5);
-  assert.equal(defenderCount(s,second),1);
+  assert.equal(defenderCount(s,second),26); assert.equal(defenderCount(s,o),49);
+  assert(walker.x<-65 && walker.order,'Room in this objective, but all the objectives together are full');
+  Object.assign(troops[1],{x:400,y:-30});
+  run(s,0.5);
   assert(walker.x>-65,'Pending move resumes when a place opens');
-  assert.equal(defenderCount(s,o),75);
+  assert.equal(defenderCount(s,o),49); assert.equal(heldDefenders(s),75);
   const unload=()=>send(s,'unload',{groups:[String(v.squad)]});
-  troops[1].alive=false;
+  troops[2].alive=false;
   unload();
   assert(riders.every(u=>u.mounted),'No partial delivery');
-  troops[2].alive=false; troops[3].alive=false;
+  troops[3].alive=false; troops[4].alive=false;
   unload();
   assert(riders.every(u=>!u.mounted));
-  assert.equal(defenderCount(s,o),75);
+  assert.equal(defenderCount(s,o),49); assert.equal(heldDefenders(s),75);
 }
 {
   const s=start(), o=s.invasion.objectives[0];
   s.invasion.objectives.length=s.plans.length=2;
   const v=buy(s,'truck')[0], incoming=buy(s,'rifle');
-  const here=Array.from({length:7},()=>buy(s,'rifle')).flat().concat(buy(s,'medic'),buy(s,'hmg_team'),buy(s,'sniper_team'));
+  const here=Array.from({length:4},()=>buy(s,'rifle')).flat().concat(buy(s,'medic'),buy(s,'hmg_team'),buy(s,'sniper_team'));
   for (const u of here) Object.assign(u,{x:-10,y:-30,building:null,atBase:false});
   const dispatch=()=>send(s,'dispatch',{truck:v.id,cargo:'troops',squad:incoming[0].squad});
   dispatch();
-  assert(!v.trip,'Cannot dispatch a squad of nine to five spaces');
+  assert(!v.trip,'Cannot dispatch a squad of nine to seven spaces');
   send(s,'pickupSoldiers',{truck:v.id,group:String(incoming[0].squad)});
   assert(v.trip);
   send(s,'dropSoldiers',{truck:v.id,x:10,y:-25});
@@ -134,13 +142,13 @@ const buy = (s,item) => {
   dispatch();
   for (let i=0;i<2000 && v.trip?.phase!=='Delivering';i++) G.step(s,ctx);
   assert.equal(v.trip.phase,'Delivering');
-  here[0].x=10; // Only eight places remain by the time the truck arrives.
+  for (const u of here.slice(0,3)) u.x=10; // Only eight places remain by the time the truck arrives.
   for (let i=0;i<3000 && v.trip;i++) G.step(s,ctx);
   assert(!v.trip && G.ridersOf(s,v).length===9);
-  assert.equal(defenderCount(s,o),67);
-  here[0].x=-80;
+  assert.equal(defenderCount(s,o),42);
+  for (const u of here.slice(0,3)) u.x=-80;
   send(s,'unload',{groups:[String(v.squad)]});
-  assert.equal(defenderCount(s,o),75);
+  assert.equal(defenderCount(s,o),48);
 }
 {
   const s=start();
@@ -477,6 +485,6 @@ for (const item of ['truck','tank']) {
   run(s,45);
   assert(!v.run && s.crates.some(k=>k.ammo==='cram'));
 }
-console.log('75-defender limit, reinforcements and point traps with physical crate delivery OK');
+console.log('50-per-objective / 75-in-all defender limits, reinforcements and point traps with physical crate delivery OK');
 console.log('Floor posts, individual kits, reserves, medic rescues and vehicle barriers OK');
 console.log('120-minute clock, capture, posts, reserves, blueprint erasure, passenger trips, transfers and crew replacement OK');

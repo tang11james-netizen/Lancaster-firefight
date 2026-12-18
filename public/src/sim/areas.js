@@ -7,6 +7,7 @@ import { T, wireCell } from './terrain.js';
 import { inPrep } from './invasion.js';
 import { inZone } from './zones.js';
 import { floorNodes, areaNodes, nodeStep } from './nodes.js';
+import { objectiveTactics, endDuty } from './objdefence.js';
 
 export const AREA_SCOPES = ['room', 'floor', 'building', 'objective'];
 export const ROOM = 6;   // a room: the part of a floor within this many metres of the spot chosen (my pick; the map has no inner walls)
@@ -50,6 +51,7 @@ export function dropArea(s, squad) {
   for (const z of s.plans || []) if (z.areas) z.areas = z.areas.filter(a => a.squad !== squad);
   for (const u of s.units) if (u.squad === squad && u.area) {
     if (u.order && u.order.area) { u.order = null; u.path = []; }
+    if (u.duty) endDuty(s, u);
     u.area = null; u.node = null;
   }
 }
@@ -101,13 +103,14 @@ function onFloor(ctx, o, id, floor, n, room = null) {
   const cells = buildingCells(ctx.terrain, o, id).filter(inRoom), edge = cells.filter(c => c.edge), c = centre(ctx.map.buildings[id].poly);
   return spread(edge.length ? edge : cells, n).map(p => ({ x: p.x, y: p.y, building: id, floor, face: Math.atan2(p.y - c.y, p.x - c.x) }));
 }
-function inBuilding(ctx, o, id, n) {
+export function inBuilding(ctx, o, id, n) {
   const levels = Math.max(1, ctx.map.buildings[id].levels || 1), per = Array(levels).fill(0);
   for (let k = 0; k < n; k++) per[k % levels]++;   // ground floor first, then up, round again
   return per.flatMap((m, f) => onFloor(ctx, o, id, f, m));
 }
-// Keep several approaches covered, even if the objective contains one large
-// building or a long wall. Occupied spots include the other squads' posts.
+// Whole objective (Dec 18, Yusuf): men prefer buildings, spread over every building and floor; fortifications and
+// open ground only take the men the buildings can't. Occupied spots include the other squads' posts.
+// Going out to a wall happens later, only when it makes sense (objdefence.js).
 function inObjective(ctx,o,n,forts=[],occupied=[],team='blue') {
   const t=ctx.terrain, c=centre(o.poly), guard=[], outside=[];
   const xs=o.poly.map(p=>p[0]),ys=o.poly.map(p=>p[1]);
@@ -123,19 +126,20 @@ function inObjective(ctx,o,n,forts=[],occupied=[],team='blue') {
   // Space the assignments across the footprint before taking a second
   // position near any soldier, including men from earlier squads.
   function pick(pool,count) {
-    const near=pool.map(p=>occupied.concat(guard).reduce((d,q)=>Math.min(d,distance(p,q)),Infinity));
+    // a floor apart counts as a few metres apart, so men spread up the floors as well as along the walls
+    const sep=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y,((p.floor||0)-(q.floor||0))*4);
+    const near=pool.map(p=>occupied.concat(guard).reduce((d,q)=>Math.min(d,sep(p,q)),Infinity));
     for(let k=0;k<count;k++) {
       let best=-1;
       for(let i=0;i<pool.length;i++) if(near[i]>=3 && (best<0 || near[i]>near[best])) best=i;
       if(best<0) break;
       guard.push(pool[best]);
-      for(let i=0;i<pool.length;i++) near[i]=Math.min(near[i],distance(pool[i],pool[best]));
+      for(let i=0;i<pool.length;i++) near[i]=Math.min(near[i],sep(pool[i],pool[best]));
     }
   }
-  pick(forts,Math.floor(n/4));
-  pick(windows,Math.ceil(n/3));
+  pick(windows,n);
+  pick(forts,n-guard.length);
   pick(outside,n-guard.length);
-  pick(windows,n-guard.length);
   return guard;
 }
 export function areaSpots(ctx, o, a, n) {
@@ -190,9 +194,11 @@ export function runAreas(s, ctx, index, o, z, walk) {
       for (const u of list) u.node=null;
       a.n=list.length; a.fortStamp=stamp;
     }
+    if (a.scope === 'objective') objectiveTactics(s, ctx, index, o, a, list, free);
+    else for (const u of list) if (u.duty) endDuty(s, u);
     const nodes = areaNodes(ctx, a, () => zoneBuildings(ctx.terrain, o).filter(b => buildingCells(ctx.terrain, o, b).length >= 2)).filter(n => inZone(o, n.x, n.y));
     list.forEach((u, i) => {
-      let p = a.spots[i % Math.max(1, a.spots.length)]; if (!p) return;
+      let p = u.duty?.spot || a.spots[i % Math.max(1, a.spots.length)]; if (!p) return;
       u.area = { zone: index, id: a.id };
       if (!free(u) || (u.order && !u.order.area)) return;
       // once he is on his spot (or has moved between nodes), his own state machine picks his node (nodes.js)

@@ -971,7 +971,8 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   // a 45 m line of wire across open ground near them
   let line = null; for (let a = 0; a < 16 && !line; a++) { const ang = a * Math.PI / 8, c = [wc.x + Math.cos(ang) * 25, wc.y + Math.sin(ang) * 25], L = [[c[0] - Math.sin(ang) * 22, c[1] + Math.cos(ang) * 22], c, [c[0] + Math.sin(ang) * 23, c[1] - Math.cos(ang) * 23]];
     const wa = Math.atan2(L[2][1] - L[0][1], L[2][0] - L[0][0]) + Math.PI / 2, open = d => terrain.type[terrain.at(L[1][0] + Math.cos(wa) * d, L[1][1] + Math.sin(wa) * d)] === T.OPEN;   // open ground either side (a tank drives across it below)
-    if (G.lineOk(terrain, L) && open(-15) && open(15) && findPath(terrain, men[0].x, men[0].y, ...L[0], [men[0].building])) line = L; }
+    // (on the far side from the mine crate: the two trucks park apart now, and the wire must not shut the engineers off from it)
+    if (G.lineOk(terrain, L) && open(-15) && open(15) && Math.hypot(c[0] - mc.x, c[1] - mc.y) > 30 && findPath(terrain, men[0].x, men[0].y, ...L[0], [men[0].building])) line = L; }
   assert(line, 'found open ground for the wire');
   applyCommand(st, ctx, { team: 'red', type: 'lay', groups: [ek], what: 'wire', line }); assert(!eng.job, 'only the owner gives orders');
   applyCommand(st, ctx, { team: 'blue', type: 'lay', groups: [ek], what: 'wire', line }); assert(eng.job && eng.job.what === 'wire', 'wire job started');

@@ -46,7 +46,7 @@ export function accessPoint(s,ctx,zone,key,x,y) {
 
 // Apply the same crossing rule to the map preview and the actual vehicle.
 // Test grid edges so a route cannot enter on the far side just to visit the gate.
-export function truckPath(s,ctx,x,y,tx,ty,layer=0) {
+export function truckPath(s,ctx,x,y,tx,ty,layer=0,avoid=null) {
   const t=ctx.terrain, masks=[];
   for (const [i,z] of (s.plans||[]).entries()) {
     if (!z.gate || i<s.inv.cur) continue;
@@ -57,7 +57,7 @@ export function truckPath(s,ctx,x,y,tx,ty,layer=0) {
       Math.hypot(b%t.w-gx,Math.floor(b/t.w)-gy)*CELL<=9);
   }
   const crossing=masks.length ? (a,b)=>masks.every(test=>test(a,b)) : null;
-  return findPath(t,x,y,tx,ty,[],{vehicle:true,startLayer:layer,crossing});
+  return findPath(t,x,y,tx,ty,[],{vehicle:true,startLayer:layer,crossing,avoid:avoid?.length ? avoid : undefined});
 }
 
 export function setAccess(s,ctx,cmd) {

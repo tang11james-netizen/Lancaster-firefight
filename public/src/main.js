@@ -1,6 +1,6 @@
 import { teamLog } from './net/sync.js';
 import { defenceZone } from './sim/stores.js';
-import { DEFENDER_LIMIT, defenderCount } from './sim/capacity.js';
+import { OBJECTIVE_LIMIT, defenderCount } from './sim/capacity.js';
 import { firstObjectiveSetup } from './sim/setup.js';
 import { planner, options } from './planner.js';
 import { inUse, passengerTruck, pickupGroups, canDropSoldiers, goToPlaces } from './sim/operations.js';
@@ -851,7 +851,7 @@ async function start() {
     const progress = Math.floor(I.hold / V.hold * 100);
     const pace = I.rate > 0 ? 'Capturing · ' + Math.ceil((V.hold-I.hold)/I.rate) + ' s'
       : I.rate < 0 && I.hold > 0 ? 'Recovering' : I.att === I.def && I.att ? 'Tied' : I.def ? 'Held' : 'Open';
-    const defending=o && !att ? defenderCount(st,o)+'/'+DEFENDER_LIMIT : I.def;
+    const defending=o && !att ? defenderCount(st,o)+'/'+OBJECTIVE_LIMIT : I.def;
     const line = prep ? '<b>Preparation time</b> · ' + (!att ? 'Deploy and build. All troops can help until preparation ends.' : left>180 ? 'Buy troops and plan your attack. Drone view unlocks with 3:00 left.' : 'Drone view available. Your units move when preparation ends.') : o ? '<b>' + esc(o.name) + '</b> · ' + I.att + ' attackers / ' + defending + ' defenders · ' + pace + ' · ' + progress + '%' +
       (I.def && !att ? ' · +£' + (V.income*1e6).toLocaleString('en-GB') + '/min' : '') : 'All objectives taken';
     const key = `${prep}|${I.cur}|${mm}:${ss}|${line}`; if (key === invKey && !el.hidden) return; invKey = key; el.hidden = false;

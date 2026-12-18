@@ -9,13 +9,15 @@ import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
 import { luneCrossings } from './bridges.js';
 import { syncTraps, syncBarriers, wireCell, BAG_COST, trapCell, T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable, roadCentre } from './terrain.js';
 
-import { DEFENDER_LIMIT, deploymentSize, defenderCount, fitsDrop, enforceCapacity } from './capacity.js';
+import { DEFENDER_LIMIT, OBJECTIVE_LIMIT, deploymentSize, defenderCount, objectiveRoom, fitsDrop, enforceCapacity } from './capacity.js';
 import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js';
 import { attacking, openingDeployment, captured, baseAt, roadPin, supplySites, closest } from './attack.js';
 import { inZone as inObjective } from './zones.js';
 import { dropArea } from './areas.js';
 import { createMission, moveRoutePoint, missionDest, cancelMission, leaveMission, missionStep } from './missions.js';
 import { truckPath } from './access.js';
+import { useCombat } from './objdefence.js';
+import { TRAFFIC, TANK_WATCH, vehicleSize as size3, freeSpot, others, inTheWay, touching, standing, sideRoom, bodyFits, untangle, logistics as isLogistics, spotTanks, tankAvoid, towardsTank } from './traffic.js';
 import { storeStep } from './stores.js';
 import { rotateWatch } from './withdrawal.js';
 import { contact, notifySquad, updatePressure, replying, react, respondTogether } from './reactions.js';
@@ -839,8 +841,8 @@ function applyMuster(state, ctx, cmd) {
   // Small map (Dec 18, Yusuf): attacking artillery must be outside the defenders' no-entry zone (where the HQ starts).
   if (state.invasion?.small && attacking(state,m.team) && c.section === 'Artillery section' && inNoEntry(state,ctx,pt.x,pt.y))
     return say(`Artillery can't be placed in the defenders' no-entry zone: buy the ${c.name} at a rally post outside it`);
-  if (setup && defenderCount(state,state.invasion.objectives[0])+deploymentSize(c)>DEFENDER_LIMIT)
-    return say('Not enough room at Objective 1 · 75 defenders maximum');
+  if (setup && deploymentSize(c)>objectiveRoom(state,state.invasion.objectives[0]))
+    return say(`Not enough room at Objective 1 · ${OBJECTIVE_LIMIT} defenders maximum`);
   const forward = pt.zone != null;
   if (forward && (!attacking(state,m.team) || !captured(state,pt.zone))) return;
   m.bought = m.bought || {};
@@ -1422,12 +1424,15 @@ function orderTank(state, ctx, key, g, u, x, y, facing, via = []) {
   if (u.lift) return false;
   if (u.heli) return orderHeli(state, ctx, key, g, u, x, y, facing);
   if (u.immobile) { state.log.push({ team: u.team, t: state.time, msg: `${u.name} can't move: its tracks were blown off` }); return false; }
-  const spot = driveDestination(ctx.terrain, x, y); if (!spot) return false;
+  let spot = driveDestination(ctx.terrain, x, y); if (!spot) return false;
+  { const want = spot; spot = freeSpot(state, ctx, u, spot);   // never park on top of another vehicle (Dec 18)
+    u.movedFor = spot !== want ? [x, y, spot[0], spot[1]] : null; }   // where it was asked to go, and the free spot it took instead
   const legs = [], pts = [...via, spot]; let ax = u.x, ay = u.y, layer = u.layer || 0;
   const logistics=u.kind==='truck' && u.team===roleTeam(state,'defender');
+  const avoid = isLogistics(u) ? tankAvoid(u) : [];   // round enemy tanks the truck has seen
   for (const [px, py] of pts) {
-    const leg=logistics ? truckPath(state,ctx,ax,ay,px,py,layer)
-      : findPath(ctx.terrain,ax,ay,px,py,[],{vehicle:true,startLayer:layer});
+    const leg=logistics ? truckPath(state,ctx,ax,ay,px,py,layer,avoid)
+      : findPath(ctx.terrain,ax,ay,px,py,[],{vehicle:true,startLayer:layer,avoid:avoid.length ? avoid : undefined});
     if (!leg) return false;
     legs.push(...leg); ax = px; ay = py; layer = leg.length ? leg[leg.length - 1][2] || 0 : layer; }
   if (legs.length && u.kind === 'gun' && !u.towTruck && !requestTow(state, ctx, u)) return false;
@@ -1457,7 +1462,22 @@ function tankMove(state, ctx, u, dt) {
   if (!o || !u.path.length) { u.side = u.offsetX = u.offsetY = u.pass = 0; u.passing = null; }
   if (!o) { u.speed = 0; return; }
   if (u.immobile) { u.speed = 0; u.path = []; u.order = null; return; }   // tracks blown off by a mine: it can still turn its turret, not move
-  if (!u.path.length) { u.speed = 0; if (!Number.isFinite(o.face) || turnTo(o.face, V.hullTurn) < 0.01) u.order = null; return; }
+  if (!u.path.length) { u.speed = 0; u.dodge = null; u.held = 0; if (!Number.isFinite(o.face) || turnTo(o.face, V.hullTurn) < 0.01) u.order = null; return; }
+  if (isLogistics(u) && (state.tick + u.id) % 20 === 0 && dodgeTanks(state, ctx, u)) return;
+  // Traffic (Dec 18): the vehicles round this one, and the nearest in its lane ahead.
+  const near = others(state, u), look = 4 + (u.speed || 0) ** 2 / (2 * V.brake) + TRAFFIC.gap;
+  const blocker = inTheWay(state, u, look, near);
+  if (blocker && blocker.gap < TRAFFIC.gap + 1 && standing(blocker.v) && (u.speed || 0) < 0.5) u.held = (u.held || 0) + dt; else if (!blocker) u.held = 0;
+  // Held up behind a stopped vehicle: steer round it on whichever side has room (off the road if need be).
+  if (blocker && u.held > TRAFFIC.stuck && (!u.dodge || u.dodge.id !== blocker.v.id)) {
+    const clear = blocker.clear + 0.3, h = u.facing || 0, off = Math.abs(blocker.across);
+    const prefer = blocker.across > 0 ? 1 : -1, need = d => d === prefer ? clear - off : clear + off;
+    const dir = [prefer, -prefer].find(d => sideRoom(terrain, u, d, h, need(d) + 0.5) >= need(d)) || 0;
+    if (dir) u.dodge = { id: blocker.v.id, dir, need: (u.side || 0) * dir + need(dir) };
+  }
+  if (blocker && u.held > TRAFFIC.stuck * 3 && !(u.rerouteT > state.time)) { u.rerouteT = state.time + 10; unblock(state, ctx, u, blocker.v); }
+  if (u.dodge) { const v = state.units.find(w => w.id === u.dodge.id), S = size3(u);
+    if (!v || !v.alive || ((v.x - u.x) * Math.cos(u.facing) + (v.y - u.y) * Math.sin(u.facing)) < -(S.len + size3(v).len) / 2 - 2) u.dodge = null; }
   // Down the middle of the road, pulling over to the left (UK) only while another vehicle comes the other way.
   if ((state.tick + u.id) % 5 === 0) { const v = oncoming(state, ctx, u); if (!v) { u.passing = null; u.pass = 0; } else if (u.passing !== v.id) { u.passing = v.id;
     // keep left (UK), unless the other one is already on this one's left: then away from it, to the right
@@ -1466,21 +1486,28 @@ function tankMove(state, ctx, u, dt) {
     u.pass = dir; } }
   // Follow the centre line independently of the passing offset. Moving only the next
   // waypoint barely separates vehicles when a straight road is hundreds of metres long.
-  const beforeX=u.x, beforeY=u.y, beforeLayer=u.layer;
+  const beforeX=u.x, beforeY=u.y, beforeLayer=u.layer, beforeSide=[u.side, u.offsetX, u.offsetY, u.facing], wasTouching=touching(state, u, near).length, beforeLen=u.path.length, firstStep=u.path[0];
   u.x -= u.offsetX || 0; u.y -= u.offsetY || 0;
   const [px, py, pl] = u.path[0], dx = px - u.x, dy = py - u.y, d = Math.hypot(dx, dy);
   const heading = Math.atan2(dy, dx);
   advanceVehicle();
   const side = u.side || 0;
-  const goal = u.pass && u.path.length ? Math.sign(u.pass) * passRoom(terrain, u, Math.sign(u.pass), heading) : 0;
+  const goal = u.dodge && u.path.length ? u.dodge.dir * Math.min(u.dodge.need, sideRoom(terrain, u, u.dodge.dir, heading, u.dodge.need))
+    : u.pass && u.path.length ? Math.sign(u.pass) * passRoom(terrain, u, Math.sign(u.pass), heading) : 0;
   u.side = side + Math.sign(goal - side) * Math.min(Math.abs(goal - side), 2 * dt);
   if (!u.path.length) u.side = 0;
   u.offsetX = Math.sin(heading) * u.side;
   u.offsetY = -Math.cos(heading) * u.side;
   if (u.side) {
-    if (!inLane(terrain, u.x + u.offsetX, u.y + u.offsetY, u.layer)) u.side = u.offsetX = u.offsetY = 0;
+    if (u.dodge ? !bodyFits(terrain, u, u.x + u.offsetX, u.y + u.offsetY, heading) : !inLane(terrain, u.x + u.offsetX, u.y + u.offsetY, u.layer)) u.side = u.offsetX = u.offsetY = 0;
   }
   u.x += u.offsetX; u.y += u.offsetY;
+  // Never drive into another vehicle: if this step would put it on top of one, it stays where it was.
+  if (touching(state, u, near).length > wasTouching) {
+    u.x = beforeX; u.y = beforeY; u.layer = beforeLayer; [u.side, u.offsetX, u.offsetY, u.facing] = beforeSide; u.speed = 0;
+    if (u.path.length < beforeLen) u.path.unshift(firstStep);
+    return;
+  }
   // A route may predate the obstacle. Check the actual movement, including
   // passing offsets, before committing it. Replan or stop on the near side.
   if (terrain.vehicleBlocks) {
@@ -1515,6 +1542,7 @@ function tankMove(state, ctx, u, dt) {
     }
     const left = turnTo(steer, V.hullTurn);
     let vmax = (u.layer ? VEH_SPEED.car : vehSpeedAt(terrain, terrain.at(u.x, u.y)) || 2) * PACE[o.mode || 'normal'];
+    if (blocker) vmax = Math.min(vmax, Math.sqrt(2 * V.brake * Math.max(0, blocker.gap - TRAFFIC.gap)), (blocker.v.speed || 0) + 2 * Math.max(0, blocker.gap - TRAFFIC.gap));   // keep its distance
     if (u.convoyLimit) vmax=Math.min(vmax,u.convoyLimit);
     const sl = u.layer ? 0 : slopeAt(terrain, u, dx, dy, d); if (sl > 0) vmax /= 1 + 2 * sl;
     if (left > 0.6) vmax = Math.min(vmax, 0.8); else if (left > 0.2) vmax *= 0.4;          // pivoting / steering hard
@@ -1525,6 +1553,28 @@ function tankMove(state, ctx, u, dt) {
     u.speed = (u.speed || 0) + Math.max(-V.brake * dt, Math.min(V.accel * dt, vmax - (u.speed || 0)));
     const s = u.speed * dt;
     if (s >= d) { u.x = px; u.y = py; u.layer = pl || 0; u.path.shift(); } else { u.x += dx / d * s; u.y += dy / d * s; }
+  }
+}
+
+// Still stuck behind a vehicle it can't steer round: find another way; failing that, a friendly vehicle that is just
+// parked there drives forward out of the road.
+function unblock(state, ctx, u, v) {
+  const o = u.order, avoid = [{ x: v.x, y: v.y, r: 9, w: 300 }, ...(isLogistics(u) ? tankAvoid(u) : [])];
+  const path = isLogistics(u) && u.team === roleTeam(state, 'defender') ? truckPath(state, ctx, u.x, u.y, o.x, o.y, u.layer || 0, avoid)
+    : findPath(ctx.terrain, u.x, u.y, o.x, o.y, [], { vehicle: true, startLayer: u.layer || 0, avoid });
+  // does a route pass within r m of a point (along its legs, not just at its turns)
+  const passes = (p, x, y, r) => { let ax = u.x, ay = u.y;
+    for (const [bx, by] of p) { const L = Math.hypot(bx - ax, by - ay) || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / (L * L)));
+      if (Math.hypot(ax + (bx - ax) * t - x, ay + (by - ay) * t - y) < r) return true; ax = bx; ay = by; }
+    return false; };
+  const through = p => passes(p, v.x, v.y, 7);
+  if (path && !through(path)) { u.path = path; u.dodge = null; u.held = 0; return; }
+  if (v.team !== u.team || v.order || v.immobile || v.towGun || v.towTruck || v.run || v.trip || v.convoy || (v.kind === 'gun' && v.deploy !== 'towing')) return;
+  const route = u.path;
+  for (let r = 15; r <= 60; r += 9) for (let k = 0; k < 12; k++) {
+    const a = (v.facing || 0) + k * Math.PI / 6, spot = nearestVehicleSpot(ctx.terrain, v.x + Math.cos(a) * r, v.y + Math.sin(a) * r, 5);
+    if (!spot || passes(route, spot[0], spot[1], 9) || Math.hypot(o.x - spot[0], o.y - spot[1]) < 12) continue;
+    if (driveVia(state, ctx, v, spot[0], spot[1], [])) { state.log.push({ team: v.team, t: state.time, msg: v.name + ' moves out of the way of ' + u.name }); return; }
   }
 }
 
@@ -1806,6 +1856,7 @@ export function step(state, ctx, dt = TICK) {
     truck.facing = gun.facing; truck.speed = gun.speed;
   }
   terrain.buildingWire=false;
+  untangle(state, ctx, dt);   // vehicles never left on top of each other (traffic.js)
   for (const u of state.units) if (isVehicle(u) && u.alive && !u.carried) vehicleHazards(state, ctx, u);   // wire flattened, mines set off
   if (state.tick % 20 === 0 || handover) {
     sweepJobs(state);
@@ -2144,7 +2195,7 @@ function mainAtVehicle(state, ctx, u, tgt, d, alive) {
   if (!hit) { blastEffect(state, { id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'blast', big: true, ax: bx, ay: by, bx, by, team: u.team, snd: 'shell', ttl: 0.9 + d / 1700, show: 0.9 }); burstAt(state, ctx, u, bx, by, ARMOUR.burst, alive, `a 120 mm round from ${u.name}`); return; }
   armourStrike(state, ctx, u, MAIN_AT, tgt, alive);
 }
-function throwFrag(state, ctx, u, tgt, d, alive) {
+export function throwFrag(state, ctx, u, tgt, d, alive) {
   u.frags--;
   u.cooldown = Math.max(u.cooldown, 1.5); u.lastShot = state.time; markShot(state, u, 1);
   u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
@@ -2717,7 +2768,9 @@ export function driveVia(state, ctx, v, x, y, via) { const g = state.squads.find
 export function driveTo(state, ctx, v, x, y) { const g = state.squads.find(q => q.id === v.squad); return !!g && orderTank(state, ctx, String(v.squad), g, v, x, y, undefined, []) && (v.path.length > 0 || Math.hypot(v.x - x, v.y - y) < 8 || (v.heli && landedFor(v, x, y))); }
 // A helicopter lands on the clear ground nearest the point it was sent to: it has arrived once it is down there.
 const landedFor = (v, x, y) => !!v.asked && !v.order && !aloft(v) && Math.hypot(v.asked[0] - x, v.asked[1] - y) < 1;
-const arrived = (v, x, y, r) => Math.hypot(v.x - x, v.y - y) <= r || (v.heli && landedFor(v, x, y));
+// (or parked at the nearest free spot because another vehicle was standing there)
+const arrived = (v, x, y, r) => Math.hypot(v.x - x, v.y - y) <= r || (v.heli && landedFor(v, x, y)) ||
+  (!v.order && !!v.movedFor && Math.hypot(v.movedFor[0] - x, v.movedFor[1] - y) < 1 && Math.hypot(v.movedFor[2] - v.x, v.movedFor[3] - v.y) < 3);
 function placeCrate(state, v, load, terrain = null, zone = null) {
   const f=v.facing||0, back=v.heli ? HELI.ramp+4 : TRUCK.len/2+1.5;
   const origin={x:v.x-Math.cos(f)*back,y:v.y-Math.sin(f)*back};
@@ -2814,6 +2867,29 @@ function dropGuns(s,ctx,h) {
   say(guns.map(g=>g.name).join(' and ')+' delivered · Crew setting up');
 }
 
+// A logistics truck that sees an enemy tank (Dec 18, Yusuf): it doesn't drive towards it, even on a supply mission.
+// It takes a route round the tank if there is one; otherwise it pulls back out of the way and waits. Returns true
+// when it has changed what it is doing this tick.
+function dodgeTanks(state, ctx, u) {
+  const tanks = spotTanks(state, ctx, u), o = u.order;
+  if (!tanks.length || !o || o.retreat || !u.path.length) return false;
+  const k = towardsTank(u, u.path, tanks); if (!k) return false;
+  const avoid = tankAvoid(u), logi = u.team === roleTeam(state, 'defender');
+  const route = (x, y) => logi ? truckPath(state, ctx, u.x, u.y, x, y, u.layer || 0, avoid) : findPath(ctx.terrain, u.x, u.y, x, y, [], { vehicle: true, startLayer: u.layer || 0, avoid });
+  const say = msg => state.log.push({ team: u.team, t: state.time, msg: u.name + ' · ' + msg });
+  const round = route(o.x, o.y);
+  if (round && !towardsTank(u, round, tanks)) { u.path = round; u.dodge = null; say('enemy tank seen, changing route'); return true; }
+  // Every way on leads past it: back away from the tank and wait.
+  const d = Math.hypot(u.x - k.x, u.y - k.y) || 1, bx = u.x + (u.x - k.x) / d * TANK_WATCH.back, by = u.y + (u.y - k.y) / d * TANK_WATCH.back;
+  const spot = nearestVehicleSpot(ctx.terrain, bx, by, 120) || nearestVehicleSpot(ctx.terrain, u.x, u.y, 60);
+  const back = spot && route(...spot);
+  u.tankWait = state.time + TANK_WATCH.wait;
+  if (back && !towardsTank(u, back, tanks)) { Object.assign(o, { x: spot[0], y: spot[1], face: undefined, retreat: true }); u.path = back; }
+  else { u.path = []; u.order = null; u.speed = 0; }
+  say('enemy tank seen, pulling back to wait');
+  return true;
+}
+
 function truckStep(state, ctx, u, dt) {
   u.sup = 0; u.morale = 100; u.broken = false;
   if (u.trip?.zone != null && (u.trip.zone < state.inv.cur || u.trip.source < state.inv.cur)) cancelTrip(state,u,'Objective lost');
@@ -2835,6 +2911,7 @@ function truckStep(state, ctx, u, dt) {
   }
   else if (u.order) { tankMove(state, ctx, u, dt); return; }
   u.speed = 0;
+  if (u.tankWait > state.time) { if (state.tick % 20 === u.id % 20) spotTanks(state, ctx, u); return; }   // waiting for an enemy tank to go
   if (u.trip) return tripStep(state, ctx, u, dt);
   if (u.convoy) return missionStep(state, ctx, u, dt);
   if (!r) return;
@@ -3407,3 +3484,5 @@ function claimAbandoned(s) {
     s.log.push({ team: g.team, t:s.time, msg:g.name + ' captured by ' + g.team });
   }
 }
+
+useCombat({ canSee, throwFrag, throwClear, isVehicle });
