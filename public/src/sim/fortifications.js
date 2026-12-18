@@ -2,6 +2,21 @@
 // or through both shelter doors. Positive local Y is the firing step.
 export const HASCO={length:7,height:2,step:1.25,climb:1.5,cost:150};
 export const SUPPLIES=500, PER_METRE=10;
+// The pointer starts at one end of the run. Snap to whole modules.
+// Local -Y is the wired face, so the same run drawn backwards still faces out.
+export function wallRun(o,line,flip=false) {
+  if (!Array.isArray(line) || line.length!==2 ||
+      !line.every(p=>Array.isArray(p) && p.length===2 && p.every(Number.isFinite))) return [];
+  const [[x,y],[bx,by]]=line, dx=bx-x, dy=by-y, length=Math.hypot(dx,dy);
+  const count=Math.round(length/HASCO.length);
+  if (!count || count>100) return [];
+  const inward=(x-o.x)*dy-(y-o.y)*dx<0;
+  const angle=Math.atan2(dy,dx)+(inward!==!!flip ? Math.PI : 0);
+  return Array.from({length:count},(_,i)=>{
+    const f=(i+.5)*HASCO.length/length;
+    return {p:[x+f*dx,y+f*dy],angle,s:0};
+  });
+}
 export function offset(h,along,across=0) {
   const c=Math.cos(h.angle||0), s=Math.sin(h.angle||0);
   return [h.x+along*c-across*s,h.y+along*s+across*c];
@@ -14,7 +29,7 @@ export function wallAtStep(walls,u) {
   if (u.kind || u.building!=null || u.layer || u.mounted) return;
   for(const h of walls||[]) {
     const [along,side]=local(h,u.x,u.y);
-    if(Math.abs(along)<=HASCO.length/2 && side>=.35 && side<=2.5) return h;
+    if(h.team===u.team && Math.abs(along)<=HASCO.length/2 && side>=.35 && side<=2.5) return h;
   }
 }
 export function climbStep(s,u,dt) {

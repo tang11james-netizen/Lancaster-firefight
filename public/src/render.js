@@ -498,7 +498,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (f.c) { ctx.lineWidth = 1.2 * k; ctx.beginPath(); ctx.moveTo(f.c[0], f.c[1]); ctx.lineTo(f.x, f.y); ctx.stroke(); }
       ctx.setLineDash([]);
       ctx.fillStyle = `rgba(${col},1)`; ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(f.mode === 'passengers' ? 'DROP OFF' : f.mode === 'supply' ? (f.bad ? (['infantry', 'cram', 'supplies', 'mines', 'traps'].includes(f.ammo) ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ traps: 'TANK TRAPS', sandbags: 'SANDBAGS', infantry: 'INFANTRY', cram: 'C-RAM', smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
+      ctx.fillText(f.mode === 'passengers' ? 'DROP OFF' : f.mode === 'supply' ? (f.bad ? (['infantry', 'cram', 'supplies', 'mines', 'traps'].includes(f.ammo) ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ traps: 'TANK TRAPS', sandbags: 'SANDBAGS', infantry: 'INFANTRY', cram: 'C-RAM', smoke: 'SMOKE', wire: 'BARBED WIRE', supplies: 'SUPPLIES', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
       if (f.mode === 'fire' && !f.bad) { ctx.font = `bold ${10 * k}px system-ui`; ctx.fillText(!f.spotter ? 'NO SPOTTER' : f.corrected ? `OBSERVED: ${f.spotter}` : 'WATCHED · awaiting first impact', f.x, f.y - 14 * k);
         if (f.danger) ctx.fillText('DANGER CLOSE: own troops near', f.x, f.y + 14 * k); } }
     // The tank's route: a line of dots (drag one to bend the route), bigger dots for the player's own route points; red if impossible.
@@ -700,6 +700,10 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.fillStyle = PD;
         if (p.kind === 'tank') { ctx.fillRect(sx - 7, py - 2, 14, 7); ctx.beginPath(); ctx.arc(sx, py - 2, 4, Math.PI, 0); ctx.fill(); ctx.fillRect(sx, py - 5, 9, 2); }   // a tank: hull, turret, gun
         else if (p.kind === 'heli') { ctx.fillRect(sx - 9, py - 2, 18, 5); ctx.lineWidth = 1.6; ctx.strokeStyle = PD; for (const hx of [-6, 6]) { ctx.beginPath(); ctx.moveTo(sx + hx - 7, py - 4); ctx.lineTo(sx + hx + 7, py - 4); ctx.stroke(); } }   // a helicopter: body and two rotors
+        else if (p.kind === 'apc') {
+          ctx.fillRect(sx-9,py-3,18,7);ctx.fillRect(sx-3,py-6,7,4);ctx.fillRect(sx+3,py-6,8,1.7);
+          for(const x of [-7,-2,3,8]) {ctx.beginPath();ctx.arc(sx+x,py+5,2,0,7);ctx.fill();}
+        }
         else if (p.kind === 'truck') { ctx.fillRect(sx - 9, py - 4, 12, 8); ctx.fillRect(sx + 4, py - 2, 5, 6); ctx.beginPath(); ctx.arc(sx - 5, py + 5, 2, 0, 7); ctx.arc(sx + 5, py + 5, 2, 0, 7); ctx.fill(); }   // a lorry
         else if (p.kind === 'gun') { ctx.beginPath(); ctx.arc(sx - 3, py + 3, 3.5, 0, 7); ctx.fill(); ctx.save(); ctx.translate(sx - 3, py + 1); ctx.rotate(-0.55); ctx.fillRect(0, -1.3, 12, 2.6); ctx.restore(); ctx.fillRect(sx - 9, py + 3, 8, 2); }   // a field gun: wheel, raised barrel, trail
         else if (p.kind === 'mortar') { ctx.save(); ctx.translate(sx, py + 4); ctx.rotate(-0.9); ctx.fillRect(0, -2, 13, 4); ctx.restore(); ctx.fillRect(sx - 7, py + 4, 11, 2.5); ctx.fillRect(sx + 2, py - 2, 1.6, 8); }   // a mortar: tube, base plate, bipod
@@ -796,8 +800,30 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (u.sup > 10) { ctx.fillStyle = u.sup >= 65 ? '#e0662a' : '#e8b03a'; ctx.fillRect(u.x - bw / 2, by - 0.7, bw * u.sup / 100, 0.4); } }
     ctx.globalAlpha = 1;
   }
+  function drawAPC(u,sel,riders) {
+    const z=cam.zoom, col=u.alive ? COLOURS[u.team] : '#59554c';
+    ctx.save();ctx.translate(u.x,u.y);ctx.rotate(u.facing);
+    const scale=Math.max(1,2.5/z);
+    ctx.scale(scale,scale);
+    ctx.strokeStyle=sel?'#ffd23a':col;ctx.lineWidth=sel ? .4 : .25;
+    ctx.fillStyle=u.alive?'#757a56':'#474333';
+    ctx.beginPath();ctx.moveTo(-3.5,-1.4);ctx.lineTo(2.4,-1.4);ctx.lineTo(3.5,-.9);
+    ctx.lineTo(3.5,.9);ctx.lineTo(2.4,1.4);ctx.lineTo(-3.5,1.4);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle='#282d29';
+    for(const i of [-2.9,-1.3,.55,2]) for(const side of [-1,1]) ctx.fillRect(i,side*1.4-.18,1,.36);
+    ctx.fillRect(2.28,-.97,.4,1.94);ctx.fillRect(-3.33,-1,.2,2);
+    ctx.fillStyle='#53563e';ctx.fillRect(-2.9,-1,2.5,2);
+    ctx.fillStyle='#e2dcb1';
+    for(let i=0;i<riders;i++) ctx.fillRect(-2.6+(i%3)*.73,-.8+Math.floor(i/3)*.62,.45,.36);
+    ctx.translate(.7,0);ctx.rotate((u.turret??u.facing)-u.facing);
+    ctx.fillStyle='#343934';ctx.beginPath();ctx.arc(0,0,.8,0,7);ctx.fill();
+    ctx.fillStyle=col;ctx.fillRect(-.45,-.5,1,.95);
+    ctx.fillStyle='#191f20';ctx.fillRect(.35,-.14,2.85,.28);
+    ctx.restore();
+  }
   // An M1083 MTV truck: cab at the front, cargo bed behind, with the pallet on it when loaded (and soldiers when carrying them).
   function drawTruck(u, sel, riders = 0) {
+    if (u.apc) return drawAPC(u,sel,riders);
     const col = u.alive ? COLOURS[u.team] : '#6b6b6b', z = cam.zoom, L = 7, W = 2.5;
     ctx.globalAlpha = u.alive ? 1 : 0.7;
     if (L * z < 14) { const w = 9 / z, h = 6 / z; ctx.fillStyle = col; ctx.strokeStyle = sel ? '#ffd23a' : '#f4f2ea'; ctx.lineWidth = (sel ? 2 : 1.2) / z;
@@ -1042,6 +1068,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     }
     ctx.strokeStyle=edge; ctx.lineWidth=.2;ctx.beginPath();
     ctx.moveTo(-3.5,.65);ctx.lineTo(3.5,.65);ctx.stroke();
+    wireShape([-3.5,-.44],[3.5,-.44],blueprint || '#2e332c');
     ctx.restore();
   }
   // A blueprint piece, drawn as the thing it will be, in blue (red while the eraser is over it).
@@ -1188,7 +1215,18 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.lineWidth=2*k; ctx.strokeStyle='#a22929'; ctx.stroke();
       } else if (plan.line && plan.tool==='traps') drawTrap(...plan.line[0],BLUEPRINT);
       else if (plan.line && plan.tool==='shelter') shelterShape(...plan.line[0],BLUEPRINT,plan.angle);
-      else if (plan.line && plan.tool==='hasco') hascoShape(...plan.line[0],BLUEPRINT,plan.angle);
+      else if (plan.walls) {
+        for (const w of plan.walls) hascoShape(...w.p,BLUEPRINT,w.angle);
+        if (plan.walls.length) {
+          const a=plan.walls[0], b=plan.walls[plan.walls.length-1];
+          ctx.save();ctx.translate((a.p[0]+b.p[0])/2,(a.p[1]+b.p[1])/2);
+          ctx.rotate(a.angle);ctx.translate(0,-.9);ctx.scale(k,k);
+          ctx.setLineDash([]);ctx.beginPath();
+          ctx.moveTo(-4,-3);ctx.lineTo(-4,-20);ctx.lineTo(-11,-20);ctx.lineTo(0,-34);
+          ctx.lineTo(11,-20);ctx.lineTo(4,-20);ctx.lineTo(4,-3);ctx.closePath();
+          ctx.fillStyle='#c63a25';ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.fill();ctx.stroke();ctx.restore();
+        }
+      }
       else if (plan.line && plan.tool==='mines') { stroke(plan.line,'rgba(31,111,214,.5)'); let left=0;
         for (let i=1;i<plan.line.length;i++) { const [ax,ay]=plan.line[i-1],[bx,by]=plan.line[i],d=Math.hypot(bx-ax,by-ay);
           for (let q=left;q<=d;q+=ENG.mines.gap) mineShape(ax+(bx-ax)*q/d,ay+(by-ay)*q/d,'rgba(200,225,255,.95)',BLUEPRINT); left=(left-d)%ENG.mines.gap; if (left<0) left+=ENG.mines.gap; } }

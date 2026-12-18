@@ -6,7 +6,7 @@ import { SMALL } from './smallmap.js';
 import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, inNoPlayer, inNoAttack, inRally, closeCells, roleTeam, ATTACKER_BASE, frozen, inPrep } from './invasion.js';
 import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
 import { luneCrossings } from './bridges.js';
-import { syncTraps, syncBarriers, ownWireCell, BAG_COST, trapCell, T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable, roadCentre } from './terrain.js';
+import { syncTraps, syncBarriers, wireCell, BAG_COST, trapCell, T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable, roadCentre } from './terrain.js';
 
 import { DEFENDER_LIMIT, deploymentSize, defenderCount, fitsDrop, enforceCapacity } from './capacity.js';
 import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js';
@@ -193,6 +193,7 @@ export const MEDIC = { range: 40, rate: 4, cap: 80, reach: 2.2 };
 const GUN_PACE = { sneak: 0.45, normal: 1, hurry: 1.25 };
 const GUN_NOISE = { still: 30, sneak: 90, normal: 180, hurry: 300 };
 export const isGun = u => u && u.kind === 'gun';
+export const APC = { seats:9, name:'Armoured personnel carrier' };
 export const isVehicle = u => u && (u.kind === 'tank' || u.kind === 'gun' || u.kind === 'truck');
 // --- Sides and supply ---
 // Each side has a role and a supply base: the defenders' at Lancaster University, the attackers' in Morecambe (Dec 15).
@@ -243,7 +244,7 @@ function placeBase(map, terrain, proj, def) {
     if (best) return { x: best[0], y: best[1], r: SUPPLY.baseR, name: def.name }; }
   return null;
 }
-const smallArmsProof = e => e.kind === 'tank' || e.kind === 'gun' || e.mounted || aloft(e);   // armour, or inside it: rifles can't hurt them, nobody shoots at them (a supply truck is soft-skinned: it can be shot up)
+const smallArmsProof = e => e.apc || e.kind === 'tank' || e.kind === 'gun' || e.mounted || aloft(e);   // armour, or inside it: rifles can't hurt them, nobody shoots at them (a supply truck is soft-skinned: it can be shot up)
 // Who can see where the shells land (the closest friendly soldier with a clear view of the spot), or null.
 export function spotterFor(state, terrain, team, x, y) {
   let best = null, bd = Infinity; const ti = terrain.at(x, y), tb = ti >= 0 && terrain.type[ti] === T.BUILDING ? terrain.building[ti] : null;   // a house as the target: seeing the house is enough
@@ -264,7 +265,7 @@ export const FRONT_ARC = Math.PI / 3, VIEW_RANGE = 250;
 export const MOVE_MODES = { sneak: { name: 'Sneak', speed: 0.5, hear: 12, aim: 0.6 }, normal: { name: 'Normal', speed: 1, hear: 35, aim: 0.5 }, hurry: { name: 'Hurry', speed: 1.45, hear: 90, aim: 0.3 } };
 const STILL_HEAR = 8, CLOSE = 15, SHOT_HEAR = 300, SHOT_MEMORY = 4, REACT = 2.2;
 const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return Math.abs(d); };
-export const lookDir = u => (u.kind === 'tank' ? u.turret ?? u.facing : u.facing) || 0;   // where his eyes (a tank: its sights) point
+export const lookDir = u => (u.kind === 'tank' || u.apc ? u.turret ?? u.facing : u.facing) || 0;   // where his eyes (a tank: its sights) point
 export const inFront = (u, x, y) => angDiff(Math.atan2(y - u.y, x - u.x), lookDir(u)) <= FRONT_ARC;
 export const SNIPER_VIEW = 450;   // a scoped rifle sees further ahead
 export const viewRange = u => u.kind === 'tank' ? TANK.view : u.weapon === 'sniper' || u.spotter ? SNIPER_VIEW : VIEW_RANGE;
@@ -347,6 +348,8 @@ export const CATALOGUE = [
   { id: 'hmg_team', section: 'Support teams', name: 'HMG team', cost: 0.5, men: 2, desc: 'M2 .50 cal gunner and assistant. Holds its position under shellfire.' },
   { id: 'sniper_team', section: 'Support teams', name: 'Sniper team', cost: 0.5, men: 2, desc: 'Sniper with an M2010 rifle and a spotter who sees as far as he does. Holds its position under shellfire.' },
   { id: 'medic', section: 'Medical section', name: 'Medic team', cost: 1.5, men: 3, desc: 'Three medics: each goes to wounded men within 40 m and patches them up (to 80 hp).' },
+  { id:'apc', section:'Armour', attackerOnly:true, name:'Armoured personnel carrier', cost:5, men:2,
+    desc:'Carries 9 soldiers behind armour. Select Suppress area to direct its M2 heavy machine gun. Vulnerable to anti-tank fire.' },
   { id: 'tank', section: 'Armour', name: 'M1A2 Abrams tank', cost: 20, men: 4, desc: 'Crew of 4. Rifles can\'t hurt it; 120 mm gun and coaxial machine gun.' },
 ];
 export const DEFAULT_ARMY = { rifle: 1, tank: 1, l118: 2, truck: 2 };   // the quick-start force (the old fixed scenario)
@@ -621,6 +624,21 @@ function forces(state, map, terrain) {
       return null;
     };
     const vsq = (kind, u, ids) => { state.squads.push({ id: u.squad, team, kind, name: u.name, unitIds: ids, formation: 'column', facing: face, spacing: SPACING, x: u.x, y: u.y, teams: [] }); };   // its marker starts where it stands
+    // Use the passenger vehicle movement and boarding system, without
+    // cargo bays or supply missions. The gunner controls a separate turret.
+    for(let k=0;k<(buy.apc||0);k++) {
+      const spot=roadSpot(c0[0],c0[1],[[-45,0]],12);
+      if(!spot) break;
+      numbered.apc=(numbered.apc||0)+1;
+      const v=add(team,...spot.slice(0,2),{kind:'truck',apc:true,name:'APC '+numbered.apc,
+        role:APC.name,fireteam:null,weapon:'hmg',ammo:WEAPONS.hmg.rounds,smoke:0,building:null,
+        morale:100,speed:0,facing:face,turret:face,squad:sid++,loads:[],run:null});
+      const crew=['Driver','HMG gunner'].map((role,i)=>add(team,v.x,v.y,{kind:'crew',role,
+        name:'Spc '+NAMES[state.nextId%NAMES.length],driver:i===0,tag:i?'MG':'D',vehicle:v.id,
+        weapon:'carbine',ammo:WEAPONS.carbine.rounds,smoke:0,building:null,squad:v.squad,mounted:true}));
+      vsq('truck',v,[v.id,...crew.map(u=>u.id)]);
+      state.squads[state.squads.length-1].apc=true;
+    }
     // Tanks: M1A2 Abrams.
     for (let k = 0; k < (buy.tank || 0); k++) {
       const spot = roadSpot(c0[0], c0[1], k ? [] : [[-25, 0]], 14); if (!spot) break;
@@ -816,7 +834,7 @@ function applyMuster(state, ctx, cmd) {
     if (!pin) return say('Choose a road in the protected starting area');
     pt = { ...pin, name:'deployment pin' };
   }
-  if (!c || !pt || state.winner) return;
+  if (!c || !pt || state.winner || c.attackerOnly && !attacking(state,m.team)) return;
   // Small map (Dec 18, Yusuf): attacking artillery must be outside the defenders' no-entry zone (where the HQ starts).
   if (state.invasion?.small && attacking(state,m.team) && c.section === 'Artillery section' && inNoEntry(state,ctx,pt.x,pt.y))
     return say(`Artillery can't be placed in the defenders' no-entry zone: buy the ${c.name} at a rally post outside it`);
@@ -855,7 +873,7 @@ function applyMuster(state, ctx, cmd) {
     if (u.kind === 'truck') u.loads = [];
   }
   for (const q of fresh) {
-    if (q.kind !== 'truck' || c.id === 'truck' || c.id === 'chinook') q.item = c.id;
+    if (q.kind !== 'truck' || c.id === 'truck' || c.id === 'chinook' || q.apc) q.item = c.id;
     if (pt.base && !q.kind) for (const u of state.units) if (u.squad === q.id) u.atBase = true;
   }
   m.spent += c.cost; m.money -= c.cost; m.bought[c.id] = (m.bought[c.id] || 0) + 1; const army = m.team === 'blue' ? state.army : state.redArmy;
@@ -989,7 +1007,7 @@ function orderGroup(state, ctx, key, g, mem, x, y, facing, floorCmd, via = [], f
 // --- Commands: the only way a client changes the game. Validated here (server-side later). ---
 export function applyCommand(state, ctx, cmd) {
   const { map, terrain } = ctx;
-  syncTraps(terrain,state.traps); syncBarriers(terrain, state); terrain.walker = cmd.team;
+  syncTraps(terrain,state.traps); syncBarriers(terrain, state); terrain.walker = cmd.team; terrain.buildingWire=false;
   if (cmd.type === 'plan') {
     planCommand(state,ctx,cmd,stopWork);
     syncTraps(terrain,state.traps);
@@ -1076,7 +1094,7 @@ export function applyCommand(state, ctx, cmd) {
       g.focus = f;
       for (const id of g.unitIds) { const u = state.units.find(v => v.id === id); if (!u || !u.alive) continue;
         u.focus = f ? { ...f } : null; u.supStopped = false; u.supActive = false;
-        if (f) { const a = Math.atan2(f.y - u.y, f.x - u.x); if (u.kind === 'tank') u.turretGoal = a; else if (u.order) u.order.face = a; else u.facing = a; } }
+        if (f) { const a = Math.atan2(f.y - u.y, f.x - u.x); if (u.kind === 'tank' || u.apc) u.turretGoal = a; else if (u.order) u.order.face = a; else u.facing = a; } }
     }
     return;
   }
@@ -1171,6 +1189,7 @@ export function applyCommand(state, ctx, cmd) {
     if (!Number.isFinite(cmd.x) || !Number.isFinite(cmd.y)) return;
     const ammo = ['smoke', 'supplies', 'mines', 'traps', 'infantry', 'cram'].includes(cmd.ammo) ? cmd.ammo : 'he', eng = freeDrop(ammo);
     for (const [key, g] of groups) { if (g.kind !== 'truck') continue; const v = state.units.find(u => u.id === g.unitIds[0]); if (!v || !v.alive) continue;
+      if (v.apc) continue;
       if (v.towGun || v.trip || v.run) { state.log.push({ team: cmd.team, t: state.time, msg: `${v.name}: already assigned` }); continue; }
       const fixed = v.fixedGun && state.units.find(g => g.id === v.fixedGun && g.alive);
       if (fixed && (Math.hypot(cmd.x-fixed.x, cmd.y-fixed.y) > SUPPLY.dropRange ||
@@ -1297,10 +1316,10 @@ export const ridersOf = (state, v) => state.units.filter(p => p.alive && p.ride 
 export const seatsTaken = (state, v) => state.units.filter(p => p.alive && !p.carried && (p.ride === v.id || p.board === v.id || (p.mounted && v.slings?.includes(p.vehicle)))).length;
 // A mortar riding with its section (Dec 17, Yusuf) takes one crate's worth of space.
 export const tubesAboard = v => (v.tubes || []).length;
-export const rearSeats = v => v.heli ? HELI.seats : TRUCK.seats - (v.loads.length + tubesAboard(v)) * TRUCK.crateSeats;
-export const seatCap = v => v.heli ? HELI.seats : rearSeats(v) + TRUCK.front;   // everyone a truck can carry now: the back (less crates) and the cab
+export const rearSeats = v => v.apc ? APC.seats : v.heli ? HELI.seats : TRUCK.seats - (v.loads.length + tubesAboard(v)) * TRUCK.crateSeats;
+export const seatCap = v => v.apc ? APC.seats : v.heli ? HELI.seats : rearSeats(v) + TRUCK.front;   // everyone a truck can carry now: the back (less crates) and the cab
 export const rearTaken = (state, v) => v.heli ? seatsTaken(state, v) : Math.max(0, seatsTaken(state, v) - TRUCK.front);   // passengers fill the cab first
-export const freeCrates = (state, v) => v.heli ? crateSlots(v) - v.loads.length - tubesAboard(v) : Math.floor((rearSeats(v) - rearTaken(state, v)) / TRUCK.crateSeats);
+export const freeCrates = (state, v) => v.apc ? 0 : v.heli ? crateSlots(v) - v.loads.length - tubesAboard(v) : Math.floor((rearSeats(v) - rearTaken(state, v)) / TRUCK.crateSeats);
 // cmd { type: 'board', groups: [squad or team keys], truck: unit id }: the men walk to the truck and climb in when it is
 // standing still. A group that would not fit stays where it is.
 export function boardTruck(state, ctx, cmd, groups) {
@@ -1320,6 +1339,7 @@ export function boardTruck(state, ctx, cmd, groups) {
 }
 // A mortar section's tube goes in with them and takes a crate's space. Returns false (and says why) if it won't fit.
 export function reserveTube(state, v, tube, men = 0) {
+  if (v.apc) return false;
   const room = v.heli ? freeCrates(state, v) >= 1 && seatsTaken(state, v) + men <= HELI.seats
     : rearSeats(v) - TRUCK.crateSeats >= Math.max(0, seatsTaken(state, v) + men - TRUCK.front);
   if (!room) { state.log.push({ team: v.team, t: state.time, msg: `${v.name}: no room for ${tube.name} (the mortar takes one crate space)` }); return false; }
@@ -1703,7 +1723,8 @@ export function step(state, ctx, dt = TICK) {
   for (const u of state.units) {
     if (!u.alive) continue;
     if (frozen(state, u)) { if (u.speed) u.speed = 0; continue; }   // preparation time: the attackers can't move yet
-    terrain.walker = u.work ? null : u.team;   // paths planned for this man keep off his own side's wire
+    terrain.walker=u.team;
+    terrain.buildingWire=!!u.work && state.squads.find(q=>q.id===u.squad)?.job?.what==='wire';
     if (u.kind === 'tank') { u.sup = 0; u.morale = 100; u.broken = false; tankMove(state, ctx, u, dt); continue; }   // armour: rifle fire does not pin a tank crew
     if (u.kind === 'gun') { gunMove(state, ctx, u, dt); continue; }
     if (u.kind === 'truck') { truckStep(state, ctx, u, dt); continue; }
@@ -1752,9 +1773,9 @@ export function step(state, ctx, dt = TICK) {
         const hill = sl > 0 ? 1 / (1 + 3.5 * sl) : 1 + Math.min(0.25, -sl * 0.6);   // slower up, a little faster down
         const crawl = isPinned(u) && !u.broken && !u.shelter ? 0.35 : 1, wired = !u.layer && !u.work && state.wire && state.wire.length && inWire(state, u.x, u.y) ? ENG.wire.slow : 1;   // getting through barbed wire
         const bagged = !u.layer && u.building == null && terrain.bagCells && inBags(state, u.x, u.y) ? ENG.sandbags.slow : 1;   // climbing over sandbags
-        // About to step onto his own side's finished wire (it went up after he set off): find a way round, or stop.
-        if (!u.layer && !u.work && terrain.wireCells && d > 0.01) { const st = Math.min(d, 1.5), ni = terrain.at(u.x + dx / d * st, u.y + dy / d * st), ci0 = terrain.at(u.x, u.y);
-          if (ni !== ci0 && ownWireCell(terrain, ni, u.team) && !ownWireCell(terrain, ci0, u.team)) {
+        // About to step onto finished wire (it went up after he set off): find a way round, or stop.
+        if (!u.layer && terrain.wireCells && d > 0.01) { const st = Math.min(d, 1.5), ni = terrain.at(u.x + dx / d * st, u.y + dy / d * st), ci0 = terrain.at(u.x, u.y);
+          if (ni!==ci0 && wireCell(terrain,ni,u.team,terrain.buildingWire) && !wireCell(terrain,ci0,u.team,terrain.buildingWire)) {
             const end = u.path[u.path.length - 1], p = findPath(terrain, u.x, u.y, end[0], end[1], [u.building, o.building], { startLayer: 0, team: u.team });
             if (p && p.length && !(p[0][0] === px && p[0][1] === py)) { u.path = p; continue; }
             u.path = []; if (o.follow == null) u.order = null; continue; } }
@@ -1775,6 +1796,7 @@ export function step(state, ctx, dt = TICK) {
     truck.x = gun.x; truck.y = gun.y; truck.layer = gun.layer;
     truck.facing = gun.facing; truck.speed = gun.speed;
   }
+  terrain.buildingWire=false;
   for (const u of state.units) if (isVehicle(u) && u.alive && !u.carried) vehicleHazards(state, ctx, u);   // wire flattened, mines set off
   if (state.tick % 20 === 0) {
     sweepJobs(state);
@@ -1796,7 +1818,7 @@ export function step(state, ctx, dt = TICK) {
     if (u.order?.reacting && u.path.length) { u.targetId=null; u.supActive=false; continue; }
     if (u.collect) { u.targetId=null; u.supActive=false; continue; }
     if (prep) { if (!frozen(state,u)) reloading(state,u); continue; }
-    if (state.tick%5===u.id%5 && !u.mounted && (!u.kind || u.kind==='tank' || u.kind==='crew')) {
+    if (state.tick%5===u.id%5 && !u.mounted && (!u.kind || u.kind==='tank' || u.apc || u.kind==='crew')) {
       const old=u.sight || {}, next={};
       if (!u.broken && !u.stairsLeft && !u.shelter?.at) for (const e of alive) {
         if (e.team===u.team || !e.alive || e.mounted || isVehicle(e)) continue;
@@ -1811,7 +1833,7 @@ export function step(state, ctx, dt = TICK) {
 
     u.cooldown -= dt;
     if (!u.kind && state.tick % 10 === u.id % 10) u.conc = Math.round(concealment(terrain, u, isPinned(u)) * 100) / 100;
-    if (u.kind === 'tank') { tankFire(state, ctx, u, alive, dt); continue; }
+    if (u.kind === 'tank' || u.apc) { tankFire(state, ctx, u, alive, dt); continue; }
     if (u.kind === 'gun') { if (u.wpn !== 'cram') gunFire(state, ctx, u, dt); continue; }
     if (u.heli) { heliFire(state, ctx, u, alive); continue; }
     if (u.kind === 'truck' || u.mounted || u.patientOf || u.rescue || (u.shelter?.at && inShelter(state,u))) continue;
@@ -1948,7 +1970,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   const { terrain } = ctx;
   u.cooldown = W.interval * (0.8 + rng(state) * 0.4);
   u.ammo = Math.max(0, u.ammo - spend(u,W.burst)); u.lastShot = state.time; markShot(state, u, W.burst > 3 ? 2 : 1);
-  if (u.kind !== 'tank') u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
+  if (u.kind !== 'tank' && !u.apc) u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
   let p = W.acc * (1 - d / (range * 1.2));
   if (!u.kind) p *= steadyAim(state, u) * aimMult(state, u);       // braced and still: better shots (Dec 17); difficulty
   if (u.path.length && (u.hide || u.order?.reacting || !replying(state,u))) p *= u.kind === 'tank' ? 0.85 : MOVE_MODES[(u.order && u.order.mode) || 'normal'].aim;   // shooting on the move (hurrying: badly; a tank's gun is stabilised)
@@ -2023,13 +2045,24 @@ function heliFire(state,ctx,h,alive) {
   }
 }
 function tankFire(state, ctx, u, alive, dt) {
-  const { terrain } = ctx, W = WEAPONS.coax, f = u.focus; u.mainCd = Math.max(0, (u.mainCd || 0) - dt);
+  const { terrain } = ctx, W = u.apc ? WEAPONS.hmg : WEAPONS.coax, f = u.focus; u.mainCd = Math.max(0, (u.mainCd || 0) - dt);
   if (u.turret == null) u.turret = u.facing || 0;
+  if (u.apc) {
+    u.supActive=false;
+    if (f?.mode==='suppress') {
+      u.targetId=null;
+      u.turretGoal=Math.atan2(f.y-u.y,f.x-u.x);
+      const da=wrapA(u.turretGoal-u.turret);
+      u.turret=wrapA(u.turret+Math.sign(da)*Math.min(Math.abs(da),TANK.turretTurn*dt));
+      if (Math.abs(da)<.08) suppressiveFire(state,ctx,u,W,alive,dt);
+      return;
+    }
+  }
   if (state.tick % 5 === u.id % 5) {
     let best = null, bd = Infinity, heard = null, hd = Infinity;
     for (const e of alive) {
-      if (!e.alive || e.team === u.team || e.mounted || aloft(e)) continue;
-      const d = Math.hypot(e.x - u.x, e.y - u.y); if (d > Math.max(TANK.view, W.range) || !notices(state, u, e, d)) continue;
+      if (!e.alive || e.team === u.team || e.mounted || aloft(e) || u.apc && isVehicle(e)) continue;
+      const d = Math.hypot(e.x - u.x, e.y - u.y); if (d > (u.apc ? W.range : Math.max(TANK.view, W.range)) || !notices(state, u, e, d)) continue;
       if (f && f.mode === 'watch' && !inZone(f, e.x, e.y) && d > 40) { if (d < hd) { hd = d; heard = e; } continue; }
       const score = (f && inZone(f, e.x, e.y) ? d * 0.5 : d) + (inFront(u, e.x, e.y) ? 0 : 60);   // what is in the sights already comes first
       if (score >= bd) continue;
@@ -2056,6 +2089,11 @@ function tankFire(state, ctx, u, alive, dt) {
   if (!tgt || u.reactLeft > 0) return;
   const d = Math.hypot(tgt.x - u.x, tgt.y - u.y), bearing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
   if (angDiff(u.turret, bearing) > 0.05) return;                                         // still swinging round
+  if (u.apc) {
+    if (u.cooldown<=0 && u.ammo>0 && d<=W.range && !friendInLine(alive,u,tgt.x,tgt.y))
+      fireAt(state,ctx,u,tgt,W,W.range,d,alive);
+    return;
+  }
   const danger = alive.some(o => o.team === u.team && o !== u && Math.hypot(o.x - tgt.x, o.y - tgt.y) < 20);
   const group = alive.filter(o => o.team === tgt.team && Math.hypot(o.x - tgt.x, o.y - tgt.y) < 8).length;
   if (isVehicle(tgt)) { if (u.mainCd <= 0 && u.shells > 0 && d >= MAIN.min && d <= MAIN_AT.max) mainAtVehicle(state, ctx, u, tgt, d, alive); return; }   // the coaxial gun can't hurt a vehicle
@@ -2223,7 +2261,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
   if (!memory && !u.supSees) return;
   u.supActive = !memory;
   if (u.kind === 'tank') { u.turretGoal = Math.atan2(f.y - u.y, f.x - u.x); if (angDiff(u.turret, u.turretGoal) > 0.08) return; }   // the turret swings onto it first
-  else if (!inFront(u, f.x, f.y) && !u.path.length) u.facing = Math.atan2(f.y - u.y, f.x - u.x);
+  else if (!u.apc && !inFront(u, f.x, f.y) && !u.path.length) u.facing = Math.atan2(f.y - u.y, f.x - u.x);
   if (u.cooldown > 0) return;
   if (!aim) {
     const a=rng(state)*Math.PI*2, r=f.r*Math.sqrt(rng(state));
@@ -2238,7 +2276,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
   u.lastImpact={x:bx,y:by};
   if (memory) u.areaUntil=state.time+1.6;
   for (const o of alive) {
-    if (!o.alive || o.team === u.team || smallArmsProof(o)) continue; const dd = Math.hypot(o.x - bx, o.y - by); if (dd > (u.door ? 12 : 7)) continue;
+    if (!o.alive || o.team === u.team || smallArmsProof(o)) continue; const dd = Math.hypot(o.x - bx, o.y - by); if (dd > (u.door || u.apc ? 12 : 7)) continue;
     o.sup = Math.min(100, o.sup + W.sup * 0.9 * (o.building != null ? 0.5 : 1 - coverAt(ctx.terrain, o.x, o.y) * 0.4)); o.shotAt = state.time;
     // Nearby teammates can hear the report even if the shot missed them.
     if (state.ai?.team===o.team && !(o.contact?.until>state.time)) notifySquad(state,alive,o,u);

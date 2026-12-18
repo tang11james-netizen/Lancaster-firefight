@@ -52,7 +52,7 @@ assert(INVASION.income === 0.05 && INVASION.prep === 360);
   console.log('preparation time: attackers held for %d s, then moved', INVASION.prep);
 }
 
-// Own wire: a wall for your own men (they go round), not for the enemy. Sandbags slow everyone.
+// Completed wire stops both sides. Sandbags slow everyone.
 {
   const s = start();
   s.wire = [{ id: 1, team: 'blue', a: [-40, -50], b: [-40, 0] }];
@@ -60,7 +60,7 @@ assert(INVASION.income === 0.05 && INVASION.prep === 360);
   const own = findPath(terrain, -55, -25, -25, -25, [], { team: 'blue' }), foe = findPath(terrain, -55, -25, -25, -25, [], { team: 'red' });
   assert(own && foe);
   const crosses = p => { let prev = -55; for (const [x, y] of p) { if ((prev < -40) !== (x < -40) && y > -50 && y < 0) return true; prev = x; } return false; };
-  assert(!crosses(own) && crosses(foe), 'own troops route round their wire, the enemy goes through');
+  assert(!crosses(own) && !crosses(foe), 'both teams route around wire');
   const men = buy(s, 'rifle'); for (const u of men) Object.assign(u, { x: -55, y: -25, building: null, order: null, path: [] });
   send(s, 'squadMove', { groups: [sq(men)], x: -25, y: -25 });
   let caught = 0; for (let i = 0; i < 20 * 90; i++) { G.step(s, ctx); for (const u of men) if (Math.abs(u.x + 40) < 1 && u.y > -50 && u.y < 0) caught++; }
@@ -68,7 +68,7 @@ assert(INVASION.income === 0.05 && INVASION.prep === 360);
   assert(men.filter(u => u.x > -40).length >= 7, 'got round it: ' + men.map(u => Math.round(u.x)).join(','));
   s.sandbags = [{ a: [-10, -60], b: [-10, -45] }]; syncBarriers(terrain, s);
   assert(G.inBags(s, -10, -50) && !G.inBags(s, -5, -50));
-  console.log('own wire: men walked round it, enemies path through; sandbags slow (x%s)', G.ENG.sandbags.slow);
+  console.log('both teams route around wire; sandbags slow (x%s)', G.ENG.sandbags.slow);
 }
 
 // Shelter: planned, built straight from supplies inside the objective (no trips to the crate), men run into it.
@@ -114,7 +114,8 @@ assert(INVASION.income === 0.05 && INVASION.prep === 360);
   const spread = list => Math.min(...list.flatMap((u, i) => list.slice(i + 1).filter(v => v.floor === u.floor).map(v => Math.hypot(u.x - v.x, u.y - v.y))));
   assert(spread(a) >= 3, 'spread along the walls');
   assert.deepEqual([...new Set(b.map(u => u.floor))].sort(), [0, 1, 2], 'floors shared out');
-  assert(g.every(u => u.building === 0), 'the objective squad found the building');
+  assert(g.filter(u=>u.building==null).length>=5,'leave the occupied building to the other squads');
+  assert(spread(g)>=3 && new Set(g.map(u=>(u.x>0)+':'+(u.y>0))).size===4,'whole objective covers all four approaches');
   // a direct order ends the area
   send(s, 'squadMove', { groups: [sq(a)], x: -40, y: -40 });
   assert.equal(z.areas.length, 2); assert(a.every(u => !u.area));
@@ -426,3 +427,64 @@ for (const what of ['wire','sandbags']) {
   assert(G.canSee(terrain,a,b,s),'can still shoot over sandbags');
 }
 console.log('Typed cargo, supplies pooling, shelter doors, wall sight lines, firing steps and attack plans OK');
+// Dragged runs are charged as complete sections; reversing the drag
+// preserves the enemy face. Flip swaps the wired edge and firing step.
+{
+  const s=start(), workers=buy(s,'engineer');
+  for(const u of workers) Object.assign(u,{x:1,y:-22,building:null,atBase:false});
+  const line=[[-14,-30],[7,-30]];
+  const build=(line,flip=false)=>send(s,'plan',{action:'build',what:'hasco',line,flip});
+  const funds=G.fundsLeft(s,'blue');
+  s.crates=[{id:s.nextId++,team:'blue',x:-42,y:30,...G.makeLoad('supplies')}];
+  build(line);
+  const tasks=s.plans[0].jobs[0].tasks;
+  assert.deepEqual(tasks.map(t=>t.p),[[-10.5,-30],[-3.5,-30],[3.5,-30]]);
+  assert(tasks.every(t=>Math.cos(t.angle)>.99));
+  assert.equal(objectiveNeeds(s,0).need.supplies,450);
+  build([[-10,-62],[-10,-81]]);
+  assert.equal(s.plans[0].jobs.length,1,'reject the entire out-of-zone run');
+  run(s,120);
+  assert.equal(s.hasco.length,3);
+  assert.equal(s.crates[0].n,50);
+  assert.equal(s.musters.blue.spent,1.5,'only the engineers cost money');
+  assert(G.fundsLeft(s,'blue')>=funds);
+  build([[7,-40],[-14,-40]]);
+  assert(s.plans[0].jobs.at(-1).tasks.every(t=>Math.cos(t.angle)>.99));
+  build([[7,-50],[-14,-50]],true);
+  assert(s.plans[0].jobs.at(-1).tasks.every(t=>Math.cos(t.angle)<-.99));
+  const across=findPath(terrain,-5,-45,-5,-15,[],{team:'red'});
+  assert(across?.some(p=>p[0]<-14 || p[0]>7),'enemy detours around the wired HASCO wall');
+  console.log('Wired HASCO runs, orientation, stock accounting and free building supplies OK');
+}
+{
+  const s=start(), soldiers=s.units.filter(u=>u.team==='red' && !u.kind);
+  Object.assign(s.sides.red.base,{x:-130,y:0});
+  assert.equal(buy(s,'apc').length,0,'attacker shop only');
+  send(s,'buy',{team:'red',at:'base',item:'apc'});
+  const v=s.units.find(u=>u.apc);
+  assert(v,'attacker can buy an APC');
+  const groups=[String(v.squad)];
+  assert.equal(G.seatCap(v),9);
+  assert.equal(G.freeCrates(s,v),0);
+  assert.equal(G.musterBought(s,'apc','red'),1);
+  Object.assign(v,{x:-50,y:-40,facing:0,turret:0});
+  for (const u of soldiers) Object.assign(u,{x:-52,y:-40,floor:0,building:null});
+  send(s,'board',{team:'red',groups:[sq(soldiers)],truck:v.id});
+  run(s,1);
+  assert.equal(G.ridersOf(s,v).length,9);
+  const enemy=buy(s,'rifle');
+  for (const u of enemy) Object.assign(u,{x:45,y:-40,building:null,ammo:0});
+  send(s,'focus',{team:'red',groups,mode:'suppress',x:45,y:-40,r:7});
+  let peak=0;
+  for(let i=0;i<80;i++){ G.step(s,ctx);peak=Math.max(peak,...enemy.map(u=>u.sup)); }
+  assert(v.ammo<G.WEAPONS.hmg.rounds && v.lastImpact && peak>20,'APC fires suppressive bursts');
+  assert(Math.hypot(v.lastImpact.x-45,v.lastImpact.y+40)<=7.01);
+  send(s,'unload',{team:'red',groups});
+  assert.equal(G.ridersOf(s,v).length,0);
+  assert(soldiers.every(u=>!u.mounted && u.alive));
+  Object.assign(soldiers[0],{x:45,y:-40});
+  const ammo=v.ammo;
+  run(s,2);
+  assert.equal(v.ammo,ammo,'lift area fire for friendly infantry');
+  console.log('Attacker APC, squad boarding, HMG area suppression, dismount and fire safety OK');
+}

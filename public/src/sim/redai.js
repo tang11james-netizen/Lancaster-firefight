@@ -26,7 +26,7 @@ export const AI = {
   lead: 20,            // seconds before the preparation time ends that the first wave is bought (it can't move until then)
   think: 2,            // seconds between decisions
   // the opening wave: every rifle squad with its own HMG team (Dec 17, Yusuf; not on Easy)
-  first: ['rifle', 'hmg_team', 'rifle', 'hmg_team', 'rifle_rpg', 'hmg_team', 'rifle_wpn', 'hmg_team', 'rifle', 'hmg_team', 'rifle', 'hmg_team', 'm252', 'tank'],
+  first: ['rifle', 'hmg_team', 'rifle', 'hmg_team', 'rifle_rpg', 'hmg_team', 'rifle_wpn', 'hmg_team', 'rifle', 'hmg_team', 'rifle', 'hmg_team', 'm252', 'tank', 'apc'],
   next: ['rifle', 'hmg_team', 'rifle', 'hmg_team', 'rifle_rpg', 'hmg_team', 'rifle', 'hmg_team'],   // each later wave (plus a tank if none is left and it can pay)
   again: 0.45,         // buy the next wave when fewer than this share of the last one is still fighting
   gap: 150,            // and at least this many seconds after the last one
@@ -187,7 +187,7 @@ function buyWave(s, ctx, items) {
   for (const item of items) {
     if (item === 'hmg_team' && !level(s).hmg) continue;
     if (cost(item) > m.money + 1e-9) continue;
-    const vehicle = item === 'tank';
+    const vehicle = item === 'tank' || item==='apc';
     // tanks come in by road from the north edge where there is one; mortars set up at the base; infantry from every entry in turn
     for (let tries = 0; tries < points.length; tries++) {
       // an HMG team comes in with the squad bought just before it
@@ -675,19 +675,41 @@ export function aiStep(s, ctx, dt) {
   const units = s.units.filter(u => u.alive && u.team === A.team && !u.mounted);
   const nearest = units.reduce((d, u) => u.kind ? d : Math.min(d, distance(u)), Infinity);
   gunSupport(s,ctx,o,nearest);
-  for (const v of units) if (v.kind === 'tank') {
+  for (const v of units) if (v.kind === 'tank' || v.apc) {
     const lead = nearest - distance(v);
     v.convoyLimit = !Number.isFinite(nearest) || lead < -55 ? null : lead > 45 ? 0.7 : 1.8;
   }
   const live = A.squads.map(id => s.squads.find(g => g.id === id));
   const owners=new Set(live.flatMap(q=>[String(q.id),q.id+'A',q.id+'B']));
   A.spots=(A.spots||[]).filter(p=>owners.has(p.q));
-  plan(s, ctx, A, o, zone, live.filter(q => q.kind !== 'tank' && q.kind !== 'mortar'));
+  plan(s, ctx, A, o, zone, live.filter(q => !q.apc && q.kind !== 'tank' && q.kind !== 'mortar'));
   for (const q of live) {
     if (q.kind === 'mortar') { mortarStep(s, ctx, A, q, o, live); continue; }
     if (q.type === 'hmg_team') {   // runs with its squad; on its own (its squad gone) it supports the attack on the objective
       if (!live.some(g => g.hmg === q.id && g.ai)) { const c = centre(alive(s, q)); hmgStep(s, ctx, A, q, { ai: { phase: 'fight', bearing: Math.atan2(c[1] - o.y, c[0] - o.x) } }, { x: o.x, y: o.y, b: null }); }
       continue; }
+    if (q.apc) {
+      const v=alive(s,q).find(u=>u.apc);
+      if (!v) continue;
+      if (q.ai?.zone!==zone) {
+        q.ai={zone,gx:goal.x,gy:goal.y,t:-1e9};
+        applyCommand(s,ctx,{team:A.team,type:'focus',groups:[String(q.id)]});
+      }
+      const tgt=pickTarget(s,ctx,A,q,o);
+      const d=Math.hypot(tgt.x-v.x,tgt.y-v.y);
+      // Cover a reported contact or the approach into the objective.
+      // Do not keep driving through the infantry once a firing lane opens.
+      const clear=d<420 && lineOfSight(ctx.terrain,v.x,v.y,2.4,tgt.x,tgt.y,1.5,tgt.b==null?[]:[tgt.b]).clear;
+      if (clear) {
+        if (v.order) applyCommand(s,ctx,{team:A.team,type:'stop',groups:[String(q.id)]});
+        groupFire(s,ctx,A,{g:q,key:String(q.id)},tgt,14);
+      } else if (!v.order && s.time-q.ai.t>8) {
+        const [x,y]=nearestVehicleSpot(ctx.terrain,goal.x,goal.y,100) || [goal.x,goal.y];
+        applyCommand(s,ctx,{team:A.team,type:'squadMove',groups:[String(q.id)],x,y,mode:'normal'});
+        q.ai.t=s.time;
+      }
+      continue;
+    }
     if (q.kind !== 'tank') { squadStep(s, ctx, A, q, o, zone); continue; }
     // The tank: straight for the objective's drop point, at the infantry's pace.
     const mem = alive(s, q); if (!mem.length) continue;

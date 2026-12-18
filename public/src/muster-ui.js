@@ -42,7 +42,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
       </details>
     </div>
     <div id="mShop" hidden><div class="at"><b id="mAt"></b><button id="mRemove">Remove post</button><button id="mClose">Close</button></div>
-      <div class="list">${sections.map(sec => `<h3>${esc(sec)}</h3>` + CATALOGUE.filter(c => c.section === sec).map(c => `<div class="item" data-id="${c.id}">
+      <div class="list">${sections.map(sec => `<h3>${esc(sec)}</h3>` + CATALOGUE.filter(c => c.section === sec && (!c.attackerOnly || attack)).map(c => `<div class="item" data-id="${c.id}">
         <span class="nm">${esc(c.name)}<span class="cost">${money(c.cost)}</span></span><button data-buy="${c.id}">Buy</button>
         <small>${c.men} ${c.men === 1 ? 'man' : 'men'}. ${esc(c.desc)} <em></em></small></div>`).join('')).join('')}</div></div></div>`;
   const touch = () => matchMedia('(pointer: coarse)').matches;

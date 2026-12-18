@@ -3,7 +3,7 @@ import { offset, HASCO } from './fortifications.js';
 // floor of a building, a whole building, or the whole objective, and the squad spreads itself over it as well as it
 // can: men along the outside walls (where the windows are) facing out, spread apart, floors shared out in turn.
 // The host owns the assignments. A squad holds one area at a time; any direct order to the squad ends it.
-import { T } from './terrain.js';
+import { T, wireCell } from './terrain.js';
 import { inPrep } from './invasion.js';
 import { inZone } from './zones.js';
 import { floorNodes, areaNodes, nodeStep } from './nodes.js';
@@ -106,17 +106,37 @@ function inBuilding(ctx, o, id, n) {
   for (let k = 0; k < n; k++) per[k % levels]++;   // ground floor first, then up, round again
   return per.flatMap((m, f) => onFloor(ctx, o, id, f, m));
 }
-// The whole objective: the biggest buildings first, a share of the men each, every building that can hold some.
-function inObjective(ctx, o, n) {
-  const t = ctx.terrain, ids = zoneBuildings(t, o).map(id => ({ id, cells: buildingCells(t, o, id).length })).filter(b => b.cells >= 2).sort((a, b) => b.cells - a.cells);
-  if (!ids.length) {   // open ground: round the inside of the outline, facing out
-    const c = centre(o.poly), ring = o.poly.map(([x, y]) => { const d = Math.hypot(x - c.x, y - c.y) || 1, k = Math.max(0, d - 6) / d; return { x: c.x + (x - c.x) * k, y: c.y + (y - c.y) * k }; })
-      .filter(p => { const i = t.at(p.x, p.y); return i >= 0 && t.type[i] !== T.WATER && t.type[i] !== T.VOID && t.type[i] !== T.RAILFENCE; });
-    return spread(ring, n).map(p => ({ x: p.x, y: p.y, building: null, floor: 0, face: Math.atan2(p.y - c.y, p.x - c.x) }));
+// Keep several approaches covered, even if the objective contains one large
+// building or a long wall. Occupied spots include the other squads' posts.
+function inObjective(ctx,o,n,forts=[],occupied=[],team='blue') {
+  const t=ctx.terrain, c=centre(o.poly), guard=[], outside=[];
+  const xs=o.poly.map(p=>p[0]),ys=o.poly.map(p=>p[1]);
+  const [a,b]=t.toCell(Math.min(...xs),Math.min(...ys)), [endX,endY]=t.toCell(Math.max(...xs),Math.max(...ys));
+  for(let j=b;j<=endY;j+=2) for(let i=a;i<=endX;i+=2) {
+    if(!t.inside(i,j)) continue;
+    const index=j*t.w+i, [x,y]=t.cellCentre(i,j);
+    if(!inZone(o,x,y) || wireCell(t,index,team) || t.wallCells?.has(index) ||
+       [T.BUILDING,T.RAILFENCE,T.VOID,T.WATER].includes(t.type[index])) continue;
+    outside.push({x,y,building:null,floor:0,face:Math.atan2(y-c.y,x-c.x)});
   }
-  const use = ids.slice(0, Math.max(1, Math.min(ids.length, Math.ceil(n / 2)))), share = Array(use.length).fill(0);
-  for (let k = 0; k < n; k++) share[k % use.length]++;
-  return use.flatMap((b, i) => inBuilding(ctx, o, b.id, share[i]));
+  const windows=objectiveBuildings(ctx,o).flatMap(id=>inBuilding(ctx,o,id,Math.max(6,n)));
+  // Space the assignments across the footprint before taking a second
+  // position near any soldier, including men from earlier squads.
+  function pick(pool,count) {
+    const near=pool.map(p=>occupied.concat(guard).reduce((d,q)=>Math.min(d,distance(p,q)),Infinity));
+    for(let k=0;k<count;k++) {
+      let best=-1;
+      for(let i=0;i<pool.length;i++) if(near[i]>=3 && (best<0 || near[i]>near[best])) best=i;
+      if(best<0) break;
+      guard.push(pool[best]);
+      for(let i=0;i<pool.length;i++) near[i]=Math.min(near[i],distance(pool[i],pool[best]));
+    }
+  }
+  pick(forts,Math.floor(n/4));
+  pick(windows,Math.ceil(n/3));
+  pick(outside,n-guard.length);
+  pick(windows,n-guard.length);
+  return guard;
 }
 export function areaSpots(ctx, o, a, n) {
   if (a.scope === 'objective') return inObjective(ctx, o, n);
@@ -158,12 +178,16 @@ export function runAreas(s, ctx, index, o, z, walk) {
     const list = q ? men(s, q) : [];
     if (!list.length) continue;
     list.sort((x, y) => x.id - y.id);
-    const stamp=a.scope==='objective' ? (s.hasco?.length||0)+':'+(s.sandbags||[]).filter(w=>!w.to).length : '';
+    const stamp=a.scope==='objective' ? [
+      (s.hasco||[]).filter(h=>inZone(o,h.x,h.y)).length,
+      (s.wire||[]).filter(w=>!w.to && inZone(o,...w.a)).length,
+      (s.sandbags||[]).filter(w=>!w.to && inZone(o,...w.a)).length
+    ].join(':') : '';
     if (!a.spots || a.n!==list.length || stamp!==a.fortStamp) {
-      const cover=stamp ? coverSpots(s,ctx.terrain,o,z,a,q.team).slice(0,Math.ceil(list.length/3)) : [];
-      const base=areaSpots(ctx,o,a,list.length);
-      a.spots=[...cover,...base].slice(0,list.length).map(p=>({...p,x:Math.round(p.x*10)/10,
-        y:Math.round(p.y*10)/10,face:Math.round(p.face*100)/100}));
+      const taken=z.areas.filter(v=>v!==a).flatMap(v=>v.spots||[]).concat(z.posts);
+      const base=stamp ? inObjective(ctx,o,list.length,coverSpots(s,ctx.terrain,o,z,a,q.team),taken,q.team) : areaSpots(ctx,o,a,list.length);
+      a.spots=base.map(p=>({...p,x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10,face:Math.round(p.face*100)/100}));
+      for (const u of list) u.node=null;
       a.n=list.length; a.fortStamp=stamp;
     }
     const nodes = areaNodes(ctx, a, () => zoneBuildings(ctx.terrain, o).filter(b => buildingCells(ctx.terrain, o, b).length >= 2)).filter(n => inZone(o, n.x, n.y));
@@ -174,7 +198,10 @@ export function runAreas(s, ctx, index, o, z, walk) {
       // once he is on his spot (or has moved between nodes), his own state machine picks his node (nodes.js)
       if(p.fort) u.node=null;
       const arrived = u.node || (u.building === p.building && (u.floor || 0) === p.floor && distance(u, p) < 1.5);
-      if (arrived && !p.fort && !inPrep(s)) { const n = nodeStep(s, ctx, u, nodes, list); if (n) p = n; }
+      if (arrived && !p.fort && !inPrep(s)) {
+        const local=a.scope==='objective' ? nodes.filter(n=>n.building===p.building && distance(p,n)<16) : nodes;
+        const n = nodeStep(s, ctx, u, local, list); if (n) p = n;
+      }
       const here = u.building === p.building && (u.floor || 0) === p.floor && distance(u,p)<(p.fort ? .4 :1.2);
       if (here) { if (!u.order && Number.isFinite(p.face) && !u.targetId && !(u.contact?.until>s.time)) u.facing = p.face; return; }
       if (u.order && u.order.area && Math.hypot(u.order.x - p.x, u.order.y - p.y) < 0.5) return;   // on his way

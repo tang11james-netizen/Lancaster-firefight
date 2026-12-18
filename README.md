@@ -203,11 +203,11 @@ priority for the selected troops. Leaving the objective can cost you control of 
   what will be removed when you release. Sections already under construction and completed defences stay.
   Tap **Eraser** again to pan. Use **×** in the list to discard an entire waiting blueprint.
   If supplies run out, unfinished sections wait for the next delivery. Sandbags give nearby soldiers cover across the wall while allowing them to fire.
-- Each **Supplies** crate holds 500 units. The two starting crates give Objective 1 a total of 1,000.
+- Each **Supplies** crate is free and holds 500 units. The two starting crates give Objective 1 a total of 1,000.
   Builders can draw on several partial crates in the same objective. To share those supplies,
   unload them inside the zone. Mines, tank traps and ammunition have their own crates.
-- **Barbed wire** and **Sandbags** cost 10 supplies per metre. Friendly troops avoid their own wire.
-  Enemies move slowly through it. Both sides cross sandbags at 30% speed. Waist-high sandbags
+- **Barbed wire** and **Sandbags** cost 10 supplies per metre. Infantry on both sides
+  go around completed wire and cross sandbags at 30% speed. Waist-high sandbags
   reduce the chance of a hit and improve stationary soldiers' accuracy when firing across the wall
   from directly behind it. Shots from the exposed side bypass the cover.
 - **Indirect fire shelter** costs 300 supplies, takes 60 seconds to build and holds ten soldiers.
@@ -217,17 +217,21 @@ priority for the selected troops. Leaving the objective can cost you control of 
   The lighter row is the firing step. Select nearby infantry and tap **Climb HASCO wall** to send
   up to three soldiers onto the step. They can fire over the wall with improved accuracy and
   protection. They are still visible and can be hit.
-- Tap to place a shelter or wall. Drag from its centre to set the angle, or use the 15° rotation
-  buttons and **Flip** before placing it. Blue shapes show unbuilt plans.
+- Drag a straight line to place a connected run of 7 m HASCO sections. The preview shows the
+  supply total and a red arrow marking the wired side. Wire faces away from the centre of the
+  objective by default. Press **Flip** before drawing to reverse it. Drag in a different direction
+  to rotate the line. The full run must fit on clear ground inside the zone.
+- Tap to place a shelter, drag from its centre for an angle, or use the 15° rotation buttons.
+  Blue shapes show unbuilt plans.
 - Attackers can select **Defences** at a later objective, enter it and build with their own troops
   and supplies after preparation. Capture progress only counts in the current objective.
   Attacking squads consider visible fortifications when choosing routes. Squads defending the
   whole objective can occupy finished walls without moving soldiers assigned to a specific floor.
 - **Posts** opens the building planner.
   - **Squad areas** (Dec 16): pick a rifle squad and tap **Whole objective**, or tap a building and choose **Whole
-    building** or **Defend this floor**. The squad spreads itself out: along the outside walls (where the windows are),
-    facing out, floors shared out in turn for a building, the biggest buildings first for the whole objective (round
-    the outline on open ground). Each man's spot shows as a small green ring with a tick. Men return to their spot
+    building** or **Defend this floor**. Whole-objective squads spread across open approaches, buildings
+    and finished cover. They avoid posts already held by other squads. Up to a quarter of a squad takes
+    prepared wall positions automatically. Building and floor assignments stay inside. Each man's spot shows as a small green ring with a tick. Men return to their spot
     after taking cover. Any direct order to the squad ends its area. A squad holds one area at a time.
   - **HMG** and **Sniper** are fixed positions like **Guard**: whoever holds one gets an M2 .50 cal heavy machine gun
     (1,000 m, heavy suppression) or a sniper rifle. Guards, HMG and sniper positions do not move, even under shellfire. Tap a building, choose a floor and tap once per position.
@@ -461,8 +465,7 @@ number inside a building).
   mines), walks to the next open piece of the line and lays it (wire about 0.4 m a second per man; a mine takes 20 s to
   dig in and arm, one every 6 m), then goes back for more until the line is done or the crate is empty. The plan shows
   as a dashed line; a man pinned down stops work until it is safe. Any new order (move, stop, formation, get in a
-  truck) stops the work. **Wire** slows soldiers crossing it to about an eighth of their speed; any vehicle driving
-  over it flattens a gap its width. **Mines** are only shown to the side that laid them: an enemy truck or towed gun
+  truck) stops the work. **Wire** blocks infantry from both teams. Vehicles can flatten a gap in freestanding wire. **Mines** are only shown to the side that laid them: an enemy truck or towed gun
   that drives over one is destroyed, an enemy tank loses 60 hp and its tracks (it can't move again but its turret still
   fires). Your own vehicles don't set off your own mines (they know where they are). Amounts and times are my picks.
 - **Ammunition at the guns.** Each gun keeps at most **10 shells of each kind (HE, smoke) ready** beside it (it starts
@@ -675,7 +678,7 @@ Higher floors see over hedges and low buildings and get a little more range.
 ## Code layout
 
 ```
-server.mjs                 file server + online rooms (pairs two players by code), optional password
+server.mjs                 file server + online rooms (up to four players per team), optional password
 scripts/fetch-map.mjs      download + convert OSM data to public/data/lancaster.json
 public/src/sim/osm.js      Overpass query, lat/lon -> metres projection, OSM -> game map
 public/src/sim/detail.js   gardens and fences, terrace splitting, doors and windows, railway fences
@@ -687,8 +690,8 @@ public/src/sim/redai.js    the computer's attack: waves, squad controller (suppo
 public/src/sim/npc.js      difficulty, behaviour numbers, soldier state machines, reloading, steady aim, reservation
 public/src/sim/nodes.js    defender nodes (window, door, cover) and the cover / reoccupy / relocate rules
 public/src/net/local.js    in-page "server" running the sim
-public/src/net/online.js   two players: Link (room connection), HostServer, RemoteServer
-public/src/net/sync.js     state deltas: Encoder (host), applyDelta / smooth (other player)
+public/src/net/online.js   team rooms, Link, HostServer, RemoteServer
+public/src/net/sync.js     state deltas: Encoder (host), applyDelta / smooth (guests)
 public/src/render.js       canvas renderer (reads state only)
 public/src/main.js         input, HUD, fog of war, game loop
 ```
@@ -702,25 +705,37 @@ two at Halton), the **Lune Aqueduct** towpath and (since Dec 16, so trucks never
 the end onto the line) the **Carlisle Bridge** railway take **infantry only**; every other Lune bridge (Greyhound, Skerton, the M6 and Bay Gateway, Station Road and Low Road at Halton) takes **anything**, and vehicles can
 drive over them. Other bridges: road bridges take vehicles, foot and cycle bridges and railways only infantry.
 
-### Two players online (Dec 13)
+### Attacker armoured personnel carrier
 
-The solo choices let you play either side against the computer or practise attacking without opposition.
-For two players, tap **Start a game for two**, pick a side and share the four-letter code. The other player
-enters the code under **Join a game**. Both players buy units on the map and can pause, resume or change speed.
+Under **Armour**, attackers can buy an **Armoured personnel carrier** for £5M. It has a driver,
+a gunner, nine passenger seats and an M2 heavy machine gun. Use **Pick up troops** and
+**Drop off soldiers**, or select infantry and choose **Board vehicle**. The passenger compartment
+has no cargo bays. Rifle fire cannot damage the hull. Anti-tank weapons and mines can destroy it.
 
-Each player sees their own information log plus shared preparation and objective announcements.
-The host filters hidden enemy units, opposing squads and private messages before sending updates
-and reconnection snapshots. The host browser still runs both sides of the simulation.
+Select **Suppress area** (F) and tap a point or drag to adjust the radius. The gunner fires bursts
+throughout the designated area even without a visible target. Friendly soldiers entering the area
+cause the gunner to hold fire. **Clear** ends the order. Computer attackers can use an APC
+to cover the objective or a reported contact.
 
-The starting player's page runs the simulation (`HostServer` in `net/online.js`, a
-`LocalServer` that also sends the state). `server.mjs` only pairs the two pages by code (`/play`
-WebSocket) and passes messages between them. The host sends the state ten times a second as a delta
-(`net/sync.js`: only changed keys per soldier, numbers rounded to cm, every new shot/explosion once;
-about 10 KB/s with compression for ~200 soldiers). The other page (`RemoteServer`) applies it, glides
-soldiers between updates and sends its orders back; the host always stamps them with the other team,
-and `applyCommand()` ignores orders for units that are not that team's. If the other player drops, the
-game pauses and they can join again with the same code; if the host's line drops it reconnects by itself
-(the room waits 10 minutes). The host's screen must stay open (an iPad stops the page in the background).
+### Online teams
+
+Choose the map, tap **Host a team game** and select the number of players on each side,
+including yourself. Select **Computer** for one side to play co-op. For three people try two
+defenders and one attacker, or three attackers against the computer. For four try 2v2 or 3v1.
+Each side supports up to four players.
+
+Choose your side and share the four-letter room code. Everyone else enters the code under
+**Join a game** and chooses a side if both have space. Preparation starts once everyone has
+loaded the map. Teammates share their budget and units. A later order to a unit replaces the
+previous order. All players can pause, resume and change speed.
+
+The host browser runs the simulation and must stay open. The server assigns each command its
+sender's side and routes updates by team. The host encodes a separate view for each team with
+its own unit visibility, plans and log. Guests receive changes ten times per second. When a
+guest drops, the game pauses and they can return using the same code. Resume when ready.
+If the host loses the connection, the room waits ten minutes for automatic reconnection.
+
+Run `npm run test:rooms` to exercise room capacity, team routing and reconnections on a local port.
 
 Online hosting: `server.mjs` uses `PORT` and, if `GAME_PASSWORD` is set, asks every visitor for that
 password once (cookie for a year; also guards the WebSocket). `render.yaml` describes the free Render

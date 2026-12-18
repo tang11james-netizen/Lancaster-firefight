@@ -1,8 +1,5 @@
-// The game's web server: sends the game files, and pairs two players for online games.
-// Runs on Yusuf's PC (npm start) or on a host such as Render (it uses the PORT it is given).
-// Online games: the first player's page asks for a room and gets a 4-letter code; the second player's page joins
-// with that code; from then on the server just passes messages between the two pages (the first player's page runs
-// the game). Optional password: set GAME_PASSWORD and every visitor has to type it once (remembered for a year).
+// The host simulates the battlefield. The server owns room seats and routes
+// each side's snapshots only to players sitting on that team.
 import http from 'http';
 import fs from 'fs';
 import crypto from 'crypto';
@@ -13,7 +10,7 @@ import zlib from 'zlib';
 import { WebSocketServer } from 'ws';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
-const port = +process.env.PORT || 8080;
+const port = Number(process.env.PORT ?? 8080);
 const PASSWORD = process.env.GAME_PASSWORD || '';
 const TOKEN = PASSWORD ? crypto.createHash('sha256').update('lancaster-firefight:' + PASSWORD).digest('hex').slice(0, 32) : '';
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg' };
@@ -56,7 +53,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 // --- Online rooms ---
-const rooms = new Map();   // code -> { host, guest, hostTeam, hostGone }
+const rooms = new Map();   // code -> room
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';   // no I or O (they look like 1 and 0)
 const newCode = () => { for (;;) { const c = Array.from({ length: 4 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join(''); if (!rooms.has(c)) return c; } };
 const tell = (ws, m) => { if (ws && ws.readyState === 1) ws.send(typeof m === 'string' ? m : JSON.stringify(m)); };
@@ -65,43 +62,105 @@ server.on('upgrade', (req, socket, head) => {
   if (new URL(req.url, 'http://x').pathname !== '/play' || !allowed(req)) { socket.destroy(); return; }
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
 });
+const sides = ['blue', 'red'];
+function seats(r, team) {
+  return r.slots[team] - Number(r.hostTeam === team) - [...r.players.values()].filter(p => p.team === team).length;
+}
+function broadcast(r, message, team) {
+  const data = JSON.stringify(message);
+  for (const [ws, p] of r.players) if (!team || p.team === team && p.ready) tell(ws, data);
+}
+function roster(r) {
+  const counts = side => [...r.players.values()].filter(p => p.ready && p.team === side).length;
+  const m = { t:'roster', blue:counts('blue'), red:counts('red'), slots:r.slots, hostTeam:r.hostTeam };
+  tell(r.host, m);
+  broadcast(r, m);
+}
 wss.on('connection', ws => {
-  let room = null, role = null;
+  let room = null;
+  const fail = msg => { tell(ws, { t:'error', msg }); ws.close(); };
   ws.isAlive = true; ws.on('pong', () => { ws.isAlive = true; });
-  ws.on('message', (data, isBinary) => {
-    const s = data.toString();
-    if (!room) {   // the first message says who this is
-      let m; try { m = JSON.parse(s); } catch { return; }
-      if (m.t === 'host' && (m.team === 'blue' || m.team === 'red')) {
-        const code = newCode(); room = { code, host: ws, guest: null, hostTeam: m.team, hostGone: null }; rooms.set(code, room); role = 'host';
-        tell(ws, { t: 'room', code });
-      } else if (m.t === 'rejoin' && rooms.has(String(m.code))) {   // the host's line dropped and came back
-        room = rooms.get(String(m.code)); clearTimeout(room.hostGone); room.host = ws; role = 'host';
-        tell(ws, { t: 'room', code: room.code, back: true }); tell(room.guest, { t: 'hostup' });
+  ws.on('message', data => {
+    let m;
+    try { m = JSON.parse(data.toString()); } catch { return; }
+    if (!m || m.t === 'ping') return;
+    if (!room) {
+      if (m.t === 'host' && sides.includes(m.team)) {
+        const slots = m.slots || { blue:1, red:1 };
+        if (!sides.every(k => Number.isInteger(slots[k]) && slots[k]>=0 && slots[k]<=4) ||
+            !slots[m.team] || slots.red+slots.blue<2) return fail('Choose 2–4 players together or up to four per side.');
+        const code = newCode();
+        room = { code, host:ws, token:crypto.randomBytes(24).toString('hex'), players:new Map(),
+          hostTeam:m.team, slots, small:!!m.small };
+        rooms.set(code, room);
+        tell(ws, { t:'room', code, token:room.token });
+      } else if (m.t === 'rejoin') {
+        const r = rooms.get(m.code);
+        if (!r || m.token !== r.token) return fail('Host session expired.');
+        room = r;
+        clearTimeout(r.hostGone);
+        const old = r.host;
+        r.host = ws;
+        old?.close();
+        tell(ws, { t:'room', code:r.code, back:true });
+        broadcast(r, { t:'hostup' });
+        roster(r);
       } else if (m.t === 'join') {
         const r = rooms.get(String(m.code || '').trim().toUpperCase());
-        if (!r) { tell(ws, { t: 'error', msg: 'No game with that code. Check the letters, or ask the other player to start a new game.' }); ws.close(); return; }
-        if (r.guest && r.guest.readyState === 1) { tell(ws, { t: 'error', msg: 'That game already has two players.' }); ws.close(); return; }
-        room = r; role = 'guest'; r.guest = ws;
-        tell(ws, { t: 'joined', code: r.code, team: r.hostTeam === 'blue' ? 'red' : 'blue' }); tell(r.host, { t: 'peer' });
-      } else { tell(ws, { t: 'error', msg: 'Unknown request.' }); ws.close(); }
+        if (!r) return fail('No game with that code. Check the letters or ask for a new code.');
+        const open = sides.filter(k => seats(r,k)>0);
+        if (!open.length) return fail('That game is full.');
+        if (!m.team && open.length>1) {
+          tell(ws, { t:'choose', blue:seats(r,'blue'), red:seats(r,'red') });
+          return;
+        }
+        const team = m.team || open[0];
+        if (!open.includes(team)) return fail('That team is full. Join again to see available places.');
+        room = r;
+        r.players.set(ws, { team, ready:false });
+        tell(ws, { t:'joined', code:r.code, team, small:r.small });
+        roster(r);
+      } else fail('Unknown request.');
       return;
     }
-    if (s === '{"t":"ping"}') return;
-    tell(role === 'host' ? room.guest : room.host, s);   // pass it on to the other player
+    if (room.host === ws) {
+      if (m.t==='cancel') {
+        broadcast(room,{t:'closed'});
+        rooms.delete(room.code);
+        room.host=null;
+        return;
+      }
+      if ((m.t === 'full' || m.t === 'd') && sides.includes(m.team)) broadcast(room, m, m.team);
+      return;
+    }
+    const p = room.players.get(ws);
+    if (!p) return;
+    if (m.t === 'ready' && !p.ready) {
+      p.ready = true;
+      roster(room);
+    } else if (p.ready && (m.t === 'cmd' || m.t === 'spd')) {
+      tell(room.host, { t:m.t, c:m.c, v:m.v, team:p.team });
+    }
   });
   ws.on('close', () => {
     if (!room) return;
-    if (role === 'guest' && room.guest === ws) { room.guest = null; tell(room.host, { t: 'left' }); }
-    if (role === 'host' && room.host === ws) {   // keep the room 10 minutes in case the host comes back
-      room.host = null; tell(room.guest, { t: 'hostdown' });
-      const r = room; r.hostGone = setTimeout(() => { if (!r.host) { tell(r.guest, { t: 'closed' }); rooms.delete(r.code); } }, 10 * 60 * 1000);
+    if (room.players.delete(ws)) roster(room);
+    if (room.host === ws) {
+      room.host = null;
+      broadcast(room, { t:'hostdown' });
+      const r = room;
+      r.hostGone = setTimeout(() => {
+        if (r.host) return;
+        broadcast(r, { t:'closed' });
+        rooms.delete(r.code);
+      }, 10 * 60 * 1000);
     }
   });
 });
 setInterval(() => { for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; try { ws.ping(); } catch {} } }, 30000);
 
 server.listen(port, '0.0.0.0', () => {
+  const port = server.address().port;
   console.log(`Lancaster Firefight running.${PASSWORD ? ' (password protected)' : ''}\n  On this computer:  http://localhost:${port}`);
   const lan = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address);
   for (const a of lan) console.log(`  On iPad / phone (same wifi):  http://${a}:${port}`);
