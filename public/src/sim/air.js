@@ -3,14 +3,13 @@
 // (besides the 2 pilots and the 2 door gunners), 6 crates in the cabin and 2 more slung underneath. Crates take no
 // seats. It is a "truck" to the rest of the game (kind 'truck', heli: true), so boarding, unloading, crates and the
 // Resupply menu work the same; only the driving is different.
-// My picks: climb/descent 8 m/s to a 60 m cruise, 4 m/s² to speed up and slow down; nothing on the ground can hit it
-// while it is in the air (there are no anti-aircraft weapons yet); landed, it is a soft target like a truck.
+// A sling can carry one L118 instead of an external crate. Its crew travel in cabin seats.
 import { T, CELL } from './terrain.js';
 
 export const HELI = { name: 'CH-47 Chinook', seats: 33, crates: 6, sling: 2, speed: 300 / 3.6, accel: 4, climb: 8, cruise: 60, lift: 12, turn: 0.8,
   len: 30, wid: 3.8, rotor: 9.1, boardR: 10, ramp: 9, clear: 10, apart: 32, armour: 0.35, eye: 2.5 };
 export const aloft = u => (u?.alt || 0) > 2;
-export const crateSlots = v => v.heli ? HELI.crates + HELI.sling : 3;
+export const crateSlots = v => v.heli ? HELI.crates + HELI.sling - (v.slings?.length || 0) : 3;
 
 const wrapA = a => { a %= Math.PI * 2; if (a > Math.PI) a -= Math.PI * 2; if (a < -Math.PI) a += Math.PI * 2; return a; };
 

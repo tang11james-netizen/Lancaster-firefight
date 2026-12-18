@@ -5,7 +5,7 @@ import { idleTruck } from './operations.js';
 import { inZone } from './zones.js';
 import { objectiveBuildings } from './areas.js';
 
-const roster=['rifle_wpn','rifle_cg','rifle_mk','rifle'];
+const roster=['rifle_wpn','rifle_rpg','rifle','rifle'];
 function buy(s,ctx,send,item,at) {
   const team=s.defenderAI.team, n=s.squads.length;
   send(s,ctx,{team,type:'buy',at,item});

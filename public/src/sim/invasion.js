@@ -153,7 +153,7 @@ export function noEntryAfter(state, ctx, before) {
     const t = u.team === def ? test : att; if (!t) continue;
     if (t(u.x, u.y) && !t(p[0], p[1])) { const south = u.team !== def && !!na && na(u.x, u.y);
       u.x = p[0]; u.y = p[1]; u.path = []; u.order = null; if (u.speed) u.speed = 0;
-      if (!I.warned || state.time - I.warned > 8) { I.warned = state.time; state.log.push({ t: state.time, msg: u.team === def ? `${u.name} stopped: defenders may not enter the no-entry zone` : (south ? `${u.name} stopped: only defenders may go south of the line` : `${u.name} stopped: nobody may enter the no-player zone`) }); }
+      if (!I.warned || state.time - I.warned > 8) { I.warned = state.time; state.log.push({ team: u.team, t: state.time, msg: u.team === def ? `${u.name} stopped: defenders may not enter the no-entry zone` : (south ? `${u.name} stopped: only defenders may go south of the line` : `${u.name} stopped: nobody may enter the no-player zone`) }); }
     } }
 }
 
@@ -168,7 +168,7 @@ export function controlRate(a, d) {
 export function invasionStep(state, dt) {
   const V = state.invasion, I = state.inv; if (!V || !I || state.winner) return;
   const def = roleTeam(state, 'defender'), att = roleTeam(state, 'attacker'), o = V.objectives[I.cur];
-  if (V.prep && !I.prepDone && state.time >= V.prep) { I.prepDone = true; state.log.push({ t: state.time, msg: 'Preparation time is over: the attackers can move' }); }
+  if (V.prep && !I.prepDone && state.time >= V.prep) { I.prepDone = true; state.log.push({ team: 'all', t: state.time, msg: 'Preparation time is over: the attackers can move' }); }
   if (o) {
     if (!o.bb) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const [x, y] of o.poly) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } Object.defineProperty(o, 'bb', { value: [a, b, c, d], enumerable: false }); }
     const [a, b, c, d] = o.bb; let nd = 0, na = 0;
@@ -181,10 +181,10 @@ export function invasionStep(state, dt) {
     if (na > nd) {
       if (I.hold + 1e-8 >= V.hold) {
         I.taken.push(Math.round(state.time)); I.cur++; I.hold = 0; I.rate = 0; I.def = I.att = 0;
-        state.log.push({ t: state.time, msg: `Objective ${o.n}, ${o.name}, has fallen to the attackers` });
-        const am = state.musters && state.musters[att]; if (am) { am.money += V.bonus; state.log.push({ t: state.time, msg: `Attackers get £${V.bonus}M for taking it` }); }
+        state.log.push({ team: 'all', t: state.time, msg: `Objective ${o.n}, ${o.name}, has fallen to the attackers` });
+        const am = state.musters && state.musters[att]; if (am) { am.money += V.bonus; state.log.push({ team: att, t: state.time, msg: `Attackers get £${V.bonus}M for taking it` }); }
         if (I.cur >= V.objectives.length) { state.winner = att; state.winReason = 'all five objectives taken'; return; }
-        const nx = V.objectives[I.cur]; state.log.push({ t: state.time, msg: `Next: objective ${nx.n}, ${nx.name}` });
+        const nx = V.objectives[I.cur]; state.log.push({ team: 'all', t: state.time, msg: `Next: objective ${nx.n}, ${nx.name}` });
       }
     }
   }

@@ -273,25 +273,28 @@ Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 
 | Section | Item | Cost | Men |
 |---|---|---|---|
-| Rifle | Rifle squad (Alpha + Bravo, as below; the Alpha grenadier has an M320 grenade launcher: 1 HE, 4 smoke, 200 m) | £1.1M | 9 |
-| Rifle | Rifle squad, Bravo = **Carl Gustaf anti-tank team** (team leader, M3E1 84 mm gunner with 6 rounds out to 700 m, assistant gunner, M249) | £4.5M | 9 |
+| Rifle | Rifle squad (Alpha + Bravo, as below; the Alpha grenadier has an M320 grenade launcher: 1 HE, 4 smoke, 200 m) | £1M | 9 |
+| Rifle | **RPG-7 team** with two fire teams, each with a gunner carrying five rockets | £2M | 9 |
 | Rifle | **Weapons squad**: squad leader, two Javelin gunners (reusable launch unit, 2 missiles each, 2.5 km, one hit kills a tank) and a rifleman; Bravo = team leader, two M240 machine gunners (600 m) and two riflemen | £3M | 9 |
-| Rifle | Rifle squad, Bravo = **marksman team** (team leader, two snipers with M2010 rifles: very accurate, 900 m, see 450 m ahead; spotter with an M110A1) | £4.5M | 9 |
 | Combat engineer | Engineer squad (A/B teams; fights as infantry for now) | £1.5M | 9 |
 | Artillery | British L118 105 mm Light Gun | £1.5M | 6 |
-| Artillery | M120 120 mm heavy mortar | £8M | 8 |
 | Artillery | M252 81 mm medium mortar, carried by its section | £5M | 9 |
-| Artillery | M224 60 mm light mortar, carried by its section | £3M | 9 |
 | Air defence | C-RAM | £8M | 2 |
 | Logistics | M1083 supply truck (driver, two cab seats) | £1M | 1 |
-| Support | HMG team (M2 .50 cal gunner + assistant; holds under shellfire) | £1.5M | 2 |
-| Support | Sniper team (M2010 sniper + spotter who sees as far; holds under shellfire) | £1.5M | 2 |
+| Support | HMG team (M2 .50 cal gunner + assistant; holds under shellfire) | £500k | 2 |
+| Support | Sniper team (M2010 sniper + spotter who sees as far; holds under shellfire) | £500k | 2 |
 | Medical | Medic team (3 medics) | £1.5M | 3 |
 | Armour | M1A2 Abrams tank | £20M | 4 |
 | Logistics | CH-47 Chinook (2 pilots and 2 door gunners) | £50M | 4 |
 
 **Chinook** is in **Deploy → Logistics section**. It carries 33 passengers and eight crates,
-six inside and two slung underneath. Select the helicopter, then choose one of these actions.
+six inside and two slung underneath. Each external sling holds one crate or one L118.
+
+- Select a crewed, stationary gun with no active mission and tap **Pick up L118** in the Chinook panel.
+  The pilot lands within 40 m and the crew takes eight seconds to attach the gun. Repeat for a second gun.
+  Two complete crews take 12 seats, leaving room for 21 passengers and six internal crates.
+- Fly to clear ground and tap **Drop artillery here** after landing. Both crews set up their guns and unpack
+  the gun pallets. Their assigned trucks stay behind. A gun in transit cannot join a fire mission.
 
 - **Resupply** collects your choice of up to eight crates and returns to the starting point.
 - **Pick up crate** retrieves a friendly crate from the map. Choose it by grid reference.
@@ -314,15 +317,11 @@ roads behind them.
 - **Anti-tank gunners** fire by themselves: at enemy vehicles they see first, otherwise at enemies holding a building
   (the round bursts inside: the men on that floor are hurt and pinned). Never with friends within 12 m of the target.
   Trucks go with one hit. Tanks: see **Tank armour** under Combat model.
-- **Mortar sections** (60 / 81 mm) move like a squad (9 men, marked "M": section sergeant, squad leader, gunner,
-  assistant gunner, 3 ammunition bearers, forward observer, radio operator). When they stop, the mortar is set up next to
-  the gunner (8 s for the 60 mm, 12 s for the 81 mm; never inside a building) and takes fire missions exactly like a
-  gun (R). Moving the section cancels the mission. 60 mm: 70 m - 3.5 km, a round every 3 s, small blast; 81 mm: 80 m -
-  5.9 km, every 4 s. The **120 mm heavy mortar** is towed like the L118: 200 m - 7.2 km, every 8 s, a blast a bit
-  bigger than the 105 mm. Smaller rounds leave smaller craters.
-- **Ammunition per weapon:** each weapon only uses its own calibre. A supply run fetches rounds for the weapon nearest
-  where you drop the crate (doubled Dec 16: 105 mm: 48 a pallet, 120 mm: 60, 81 mm: 144, 60 mm: 192); the crew keep 10 (105 / 120 mm),
-  24 (81 mm) or 30 (60 mm) of each kind ready, and mortar crews carry 4 bombs a trip.
+- The **M252 medium mortar** moves with its nine soldiers. When they stop outdoors, they take 12 seconds
+  to set up. Use **Fire mission** (R) for targets from 80 m to 5.9 km. It fires every four seconds.
+  Moving the section cancels the mission. The mortar takes one crate space in a truck or Chinook.
+- An L118 pallet carries 48 rounds and an M252 pallet carries 144. The crews keep 10 or 24 rounds
+  of each kind ready respectively. Mortar crews carry four bombs per trip.
 - **Medics** (marked "+") without a treatment point go to the nearest wounded man of yours within 40 m (when you haven't just ordered them to
   move and they are not pinned down), and patch him up at 4 hp a second, to 80 hp. Two medics never treat the same man.
 - **Combat engineers** complete defence blueprints once the matching supplies arrive.
@@ -400,7 +399,7 @@ number inside a building).
   120 mm round.
 - **Artillery** includes the British L118 Light Gun with a six-person crew. Select the gun or one
   of its crew to give orders. Shift-select additional sections to include them in the same mission.
-  - **Transport** is included with each L118, heavy mortar and C-RAM. Its assigned truck moves the unit,
+  - **Transport** is included with each L118 and C-RAM. Its assigned truck moves the unit,
     crew and supplies. It waits between orders and can collect supplies for its own team. General trucks can
     still resupply these units. Select the unit to replace a lost truck for £1M or a lost crew for 25% of
     the unit price. Replacement crews leave the army base by assigned truck if available, otherwise on foot.
@@ -608,8 +607,7 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
   fires HE on the objective and smoke in front of the squads. All numbers are my picks (AI in redai.js).
 - **Soldiers' state machines (sim/npc.js):** every soldier is in one state: broken, pinned, reload, cover, relocate,
   bound, move, assault, suppress, engage, hold or idle, with a role (support, movement, assault, hmg, defend) and a
-  destination. Press **I** (or the button at the top of Instructions) for the AI debug overlay: each man's state, role
-  and a dashed line to where he is going, and each computer squad's phase, which team moves and what it is waiting for.
+  destination.
 - **Both sides (Dec 17):** a man who has stood still 1.5 s aims 30% better; every weapon has a magazine or belt and he
   reloads when it runs dry (2.5-8 s, slower when suppressed); nobody fires when a friend is within 1.3 m of the line of
   fire, and suppressive fire lifts when their own men reach the area; no two men are ever sent to the same spot.
@@ -625,9 +623,12 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
 - **Tank armour (Dec 17, Yusuf):** which side a round strikes is judged by the hull (front: within 50 degrees of the
   nose; rear: within 45 degrees of the tail; the rest is side). An anti-tank round, missile or tank shell on the front
   glances off 70% of the time and bursts 15-45 m away off to one side (hurting men there); otherwise it does 0.6x its
-  usual damage. A side hit destroys the tank 75% of the time, a rear hit 90% (otherwise 1.3x / 1.6x damage, and the
+  usual damage. The RPG-7 requires two direct side or rear hits to destroy a full-strength tank.
+  For other weapons a side hit destroys the tank 75% of the time, a rear hit 90% (otherwise 1.3x / 1.6x damage, and the
   tracks may go). Hit chance falls with range (to a quarter at the weapon's maximum) and falls again on a moving
   vehicle (0.55x; the Javelin's seeker 0.75x). Tanks now fire their main gun at enemy vehicles with the same rules.
+  The RPG-7 has a 500 m maximum range in this game and retains a quarter of its normal accuracy against
+  moving ground vehicles. It can engage a flying helicopter and destroy it with one direct hit.
   Rockets and missiles leave a smoke trail that drifts and fades over about 4 s.
 - **Shells by floor (Dec 17, Yusuf):** shells and mortar bombs suppress the top floor of a building 1.6x, a middle
   floor 0.8x and the ground floor (with floors above it) 0.5x; men in the open 1.5x. Being shaken lasts longer too.
@@ -697,7 +698,11 @@ The solo choices let you play either side against the computer or practise attac
 For two players, tap **Start a game for two**, pick a side and share the four-letter code. The other player
 enters the code under **Join a game**. Both players buy units on the map and can pause, resume or change speed.
 
-How it works: the starting player's page runs the simulation (`HostServer` in `net/online.js`, a
+Each player sees their own information log plus shared preparation and objective announcements.
+The host filters hidden enemy units, opposing squads and private messages before sending updates
+and reconnection snapshots. The host browser still runs both sides of the simulation.
+
+The starting player's page runs the simulation (`HostServer` in `net/online.js`, a
 `LocalServer` that also sends the state). `server.mjs` only pairs the two pages by code (`/play`
 WebSocket) and passes messages between them. The host sends the state ten times a second as a delta
 (`net/sync.js`: only changed keys per soldier, numbers rounded to cm, every new shot/explosion once;

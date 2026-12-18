@@ -8,6 +8,9 @@ const round = (k, v) => k !== 'money' && typeof v === 'number' && !Number.isInte
 const enc = v => JSON.stringify(v, round);
 const LISTS = ['units', 'squads'];   // arrays of objects with an id: sent per object, per key
 
+// Messages default to private. Explicitly shared entries are match events.
+export const teamLog=(state,team)=>state.log.filter(l=>l.team===team || l.team==='all');
+
 export class Encoder {
   constructor() { this.last = null; this.fx = []; this.fxSeen = new Set(); }
   // Called by the host after every simulation tick: remember effects that appeared (some are gone before the next send).

@@ -80,7 +80,7 @@ export function claimed(s, u, x, y, ok, floor = 0, gap = NPC.reserve, unassigned
 }
 
 // --- Each soldier's state machine. The game loop does the shooting and walking; this decides which state he is in,
-// remembers since when, and the squad controllers and defender nodes act on it (and the debug overlay shows it).
+// remembers since when, and the squad controllers and defender nodes act on it.
 // States: broken, pinned, reload, cover, relocate, bound, move, assault, suppress, engage, hold, idle.
 export const STATES = ['broken', 'pinned', 'reload', 'cover', 'relocate', 'bound', 'move', 'assault', 'suppress', 'engage', 'hold', 'idle'];
 export function fsmStep(s, u) {

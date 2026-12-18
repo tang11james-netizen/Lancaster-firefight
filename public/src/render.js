@@ -462,7 +462,6 @@ export function makeRenderer(canvas, map, assets = {}) {
       const fs = Math.max(3, Math.min(a.r * 0.9, 16 / cam.zoom)); ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = `rgba(214,58,40,${0.9 * al})`; ctx.fillText('?', a.x, a.y);
       ctx.restore();
     }
-    if (view.debug) drawDebug(state);
     // Orders for selected units.
     ctx.setLineDash([2, 2]); ctx.strokeStyle = 'rgba(42,92,184,.8)'; ctx.lineWidth = 0.5;
     for (const u of state.units) if (selected.has(u.id) && u.path.length && u.kind !== 'tank') { ctx.beginPath(); ctx.moveTo(u.x, u.y); for (const [x, y] of u.path) ctx.lineTo(x, y); ctx.stroke(); }
@@ -604,7 +603,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       }
       if (u.kind === 'tank') { drawTank(u, sel); return; }
       if (u.kind === 'gun') { drawGun(u, sel); return; }
-      if (u.heli) { drawHeli(u, sel, state.units.filter(p => p.alive && p.ride === u.id && !p.carried).length, state.time); return; }
+      if (u.heli) { drawHeli(u, sel, state.units.filter(p => p.alive && (p.ride === u.id || (p.mounted && u.slings?.includes(p.vehicle))) && !p.carried).length, state.time); return; }
       if (u.kind === 'truck') { drawTruck(u, sel, state.units.filter(p => p.alive && p.ride === u.id && !p.carried).length); return; }
       if (u.mounted) return;   // riding in a truck
       ctx.globalAlpha = u.alive ? 1 : 0.6;
@@ -823,6 +822,17 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.save(); ctx.translate(u.x, u.y); ctx.rotate(u.facing || 0);
     ctx.fillStyle = col; ctx.globalAlpha *= 0.55; ctx.fillRect(-L / 2 - 0.4, -W / 2 - 0.4, L + 0.8, W + 0.8); ctx.globalAlpha = u.alive ? 1 : 0.7;
     if (sel) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = Math.max(0.25, 2 / z); ctx.strokeRect(-L / 2 - 0.6, -W / 2 - 0.6, L + 1.2, W + 1.2); }
+    // Offset the two sling loads so the gun trails and cables show under the rotors.
+    for (let i=0;i<(u.slings?.length||0);i++) {
+      ctx.save(); ctx.translate(i ? 3.7 : -3.7, W/2+3);
+      ctx.strokeStyle='#20251b'; ctx.lineWidth=.18;
+      ctx.beginPath(); ctx.moveTo(-2,0); ctx.lineTo(0,-3); ctx.lineTo(1.8,0); ctx.stroke();
+      ctx.fillStyle='#292c23'; ctx.fillRect(-.6,-1.4,1,2.8);
+      ctx.fillStyle='#9b9f77'; ctx.fillRect(-1,-.65,1.7,1.3); ctx.fillRect(.6,-.2,2.6,.4);
+      ctx.strokeStyle='#69714e'; ctx.lineWidth=.38;
+      for (const side of [-1,1]) { ctx.beginPath(); ctx.moveTo(-.6,side*.3); ctx.lineTo(-3,side*.9); ctx.stroke(); }
+      ctx.restore();
+    }
     // slung crates (the 7th and 8th) hang under the middle; the cabin's six go in a row inside
     for (let i = 6; i < u.loads.length; i++) { ctx.save(); ctx.translate((i - 6.5) * 1.8, W / 2 + 1.4); ctx.scale(0.8, 0.8); crateShape(0, 0, u.loads[i].ammo, 0); ctx.restore(); }
     ctx.fillStyle = '#4d5140'; ctx.beginPath(); ctx.moveTo(L / 2, 0); ctx.lineTo(L / 2 - 1.2, -W / 2); ctx.lineTo(-L / 2 + 0.8, -W / 2); ctx.lineTo(-L / 2, -W / 2 + 0.6); ctx.lineTo(-L / 2, W / 2 - 0.6); ctx.lineTo(-L / 2 + 0.8, W / 2); ctx.lineTo(L / 2 - 1.2, W / 2); ctx.closePath(); ctx.fill();
@@ -1208,30 +1218,6 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.font = `bold ${11 * k}px system-ui`; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)'; const label = `RALLY POST ${q.n}`;
       ctx.strokeText(label, q.x, q.y + 6 * k); ctx.fillStyle = '#2a5cb8'; ctx.fillText(label, q.x, q.y + 6 * k);
     }
-  }
-  // AI debug overlay (Dec 17): each soldier's state and role (npc.js fsmStep), a dashed line to where he is going,
-  // and each computer squad's phase, which group moves and what it is attacking.
-  const FSM_COL = { broken: '#d02020', pinned: '#e07020', reload: '#b08000', cover: '#8a5cc0', relocate: '#2a8ac0', bound: '#1f7a30', move: '#3b6a3b', assault: '#c0306a', suppress: '#d04010', engage: '#d04010', hold: '#4a4a4a', idle: '#888' };
-  function drawDebug(state) {
-    const k = 1 / cam.zoom, fs = Math.max(0.9, 10 * k);
-    ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = Math.max(0.25, 1 * k);
-    for (const u of state.units) {
-      const f = u.fsm; if (!u.alive || !f || u.mounted || u.x < vb[0] - 20 || u.x > vb[2] + 20 || u.y < vb[1] - 20 || u.y > vb[3] + 20) continue;
-      const col = FSM_COL[f.s] || '#444';
-      if (f.dest && Math.hypot(f.dest[0] - u.x, f.dest[1] - u.y) > 2) { ctx.setLineDash([2 * k, 2 * k]); ctx.strokeStyle = col; ctx.globalAlpha = 0.7; ctx.beginPath(); ctx.moveTo(u.x, u.y); ctx.lineTo(f.dest[0], f.dest[1]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
-      if (cam.zoom < 1.3) continue;
-      ctx.font = `bold ${fs}px system-ui`; const t = f.s + (f.role ? ' · ' + f.role : '');
-      ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 3 * k; ctx.strokeText(t, u.x, u.y - 1.6); ctx.fillStyle = col; ctx.fillText(t, u.x, u.y - 1.6); ctx.lineWidth = Math.max(0.25, 1 * k);
-    }
-    for (const q of state.squads) {
-      const P = q.ai; if (!P || !P.phase) continue;
-      const mem = q.unitIds.map(id => state.units.find(u => u.id === id)).filter(u => u && u.alive); if (!mem.length) continue;
-      const cx = mem.reduce((a, u) => a + u.x, 0) / mem.length, cy = mem.reduce((a, u) => a + u.y, 0) / mem.length;
-      if (P.tgt) { ctx.setLineDash([4 * k, 3 * k]); ctx.strokeStyle = 'rgba(200,30,30,.6)'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(P.tgt.x, P.tgt.y); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(P.tgt.x, P.tgt.y, 3, 0, 7); ctx.stroke(); }
-      ctx.font = `bold ${fs * 1.15}px system-ui`; const t = `${q.name}: ${P.phase}${P.mover ? ' · team ' + P.mover + ' moves' : ''}${P.why ? ' · ' + P.why : ''}`;
-      ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 3 * k; ctx.strokeText(t, cx, cy - 6); ctx.fillStyle = '#7a1010'; ctx.fillText(t, cx, cy - 6); ctx.lineWidth = Math.max(0.25, 1 * k);
-    }
-    ctx.restore();
   }
   // Track marks across soft ground (sim/tracks.js): two ruts per vehicle, darker and wider for a tank, with tread
   // bars when zoomed right in.

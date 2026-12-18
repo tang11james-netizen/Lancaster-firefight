@@ -16,7 +16,7 @@ const run = (s, sec) => { for (let i = 0; i < sec * 20; i++) step(s, ctx); };
   const v = { x: 0, y: 0, facing: 0, turret: Math.PI };
   assert.equal(aspectOf(v, 100, 5), 'front'); assert.equal(aspectOf(v, 0, 100), 'side'); assert.equal(aspectOf(v, -100, -3), 'rear');
 }
-// 2. Armour: front hits mostly glance off; side and rear hits mostly destroy it.
+// 2. Armour: front hits mostly glance off; RPG-7 takes two weak-side hits.
 {
   const s = createGame(map, terrain, { seed: 4, army: { rifle: 1, tank: 1 }, redArmy: { rifle: 1 } });
   const tank = s.units.find(u => u.kind === 'tank'), gunner = s.units.find(u => u.team === 'red' && !u.kind), alive = s.units.filter(u => u.alive);
@@ -25,23 +25,28 @@ const run = (s, sec) => { for (let i = 0; i < sec * 20; i++) step(s, ctx); };
       const before = s.log.length; armourStrike(s, ctx, u, A, v, alive);
       if (s.log.slice(before).some(l => /glanced/.test(l.msg))) glance++; if (!v.alive) dead++; }
     s.log.length = 0; return { glance: glance / n, dead: dead / n }; };
-  const front = trial(300, 0, AT.cg), side = trial(0, 300, AT.cg), rear = trial(-300, 0, AT.cg), jav = trial(0, -300, AT.javelin);
-  console.log('Carl Gustaf: front', front, 'side', side, 'rear', rear, '| Javelin side', jav);
+  const front = trial(300, 0, AT.rpg7), side = trial(0, 300, AT.rpg7), rear = trial(-300, 0, AT.rpg7), jav = trial(0, -300, AT.javelin);
+  console.log('RPG-7: front', front, 'side', side, 'rear', rear, '| Javelin side', jav);
   assert(front.glance > 0.6 && front.glance < 0.8 && front.dead < 0.05, 'the front glances most of the time and almost never kills');
-  assert(side.dead > 0.65 && rear.dead > side.dead && side.glance === 0, 'sides and rear are the weak spots');
+  assert(!side.dead && !rear.dead && side.glance===0 && jav.dead>.65);
+  for (const [dx,dy] of [[0,300],[-300,0]]) {
+    const v={...tank,hp:100,alive:true,facing:0}, u={...gunner,x:v.x+dx,y:v.y+dy};
+    armourStrike(s,ctx,u,AT.rpg7,v,alive); assert(v.alive && v.hp<=50);
+    armourStrike(s,ctx,u,AT.rpg7,v,alive); assert(!v.alive);
+  }
   // the round that glanced off bursts somewhere else, not on the tank
   const B = s.effects.filter(e => e.kind === 'blast' && e.big && Math.hypot(e.ax - tank.x, e.ay - tank.y) >= ARMOUR.glance[0] - 0.5);
   assert(B.length > 0, 'glancing rounds burst away from the tank');
   // a soft vehicle still goes with one hit
-  const truck = { ...tank, kind: 'truck', hp: 100, alive: true }; armourStrike(s, ctx, gunner, AT.cg, truck, alive); assert(!truck.alive, 'a truck goes with one hit');
+  const truck = { ...tank, kind: 'truck', hp: 100, alive: true }; armourStrike(s, ctx, gunner, AT.rpg7, truck, alive); assert(!truck.alive, 'a truck goes with one hit');
 }
 // 3. Hit chance: lower further away, lower again when the vehicle is moving.
 {
   const still = { path: [], order: null }, moving = { path: [[1, 1]], order: { kind: 'move' } };
-  const near = atHitChance(AT.cg, 100, still), far = atHitChance(AT.cg, 600, still), farMoving = atHitChance(AT.cg, 600, moving);
-  console.log('Carl Gustaf hit chance: 100 m', near.toFixed(2), '| 600 m', far.toFixed(2), '| 600 m moving', farMoving.toFixed(2));
-  assert(near > far && far > farMoving, 'range and movement both lower the chance');
-  assert(atHitChance(AT.javelin, 1500, moving) > atHitChance(AT.cg, 600, moving), 'the Javelin seeker copes better');
+  const near = atHitChance(AT.rpg7, 100, still), far = atHitChance(AT.rpg7, 450, still), farMoving = atHitChance(AT.rpg7, 450, moving);
+  console.log('RPG-7 hit chance: 100 m', near.toFixed(2), '| 450 m', far.toFixed(2), '| 450 m moving', farMoving.toFixed(2));
+  assert(near > far && farMoving < far * .35 && AT.rpg7.max < AT.javelin.max, 'range and movement both lower the chance');
+  assert(atHitChance(AT.javelin, 1500, moving) > atHitChance(AT.rpg7, 450, moving), 'the Javelin seeker copes better');
 }
 // 4. Shells suppress the top floor much more than the floors below, and men outside more still.
 {

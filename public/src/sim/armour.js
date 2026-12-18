@@ -56,7 +56,7 @@ export function armourStep(s, ctx, canSee, AT) {
     const threat = tanks.filter(k => seenFrom(s, ctx, canSee, k, u, u.x, u.y));
     if (threat.length) {   // he is at a window a tank can see: away from it
       const spot = spotIn(t, u, (x, y) => !tanks.some(k => seenFrom(s, ctx, canSee, k, u, x, y)));
-      if (spot && moveInside(s, t, u, spot[0], spot[1], 'hide')) { if (!u.hide) { u.hide = { x: u.x, y: u.y, face: u.facing, t: s.time }; s.log.push({ t: s.time, msg: `${u.name} pulls back from the window: tank` }); } u.hide.t = s.time; }
+      if (spot && moveInside(s, t, u, spot[0], spot[1], 'hide')) { if (!u.hide) { u.hide = { x: u.x, y: u.y, face: u.facing, t: s.time }; s.log.push({ team: u.team, t: s.time, msg: `${u.name} pulls back from the window: tank` }); } u.hide.t = s.time; }
       continue;
     }
     if (u.hide && !u.order) {   // hidden: go back once no tank could see his old spot for a while

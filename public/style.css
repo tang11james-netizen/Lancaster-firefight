@@ -205,10 +205,11 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #refillSlots { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0; }
 #refillSlots select { flex:1 1 30%; min-width:0; }
 #refillSlots select[hidden] { display:none; }
-#airPickupCtl:not([hidden]) { display:flex; gap:5px; margin:5px 0; }
-#airCrate { min-width:0; flex:1; font:inherit; }
-#airPickup { white-space:nowrap; }
-@media (pointer:coarse) { #airPickup, #airCrate { min-height:42px; } }
+#airPickupCtl:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px; margin:6px 0; }
+#airPickupCtl > * { min-width:0; font:inherit; border:1px solid #939485; border-radius:5px; padding:5px; }
+#airPickupCtl button:enabled { background:#234f59; color:white; cursor:pointer; }
+#dropGuns { grid-column:1 / -1; }
+@media (pointer:coarse) { #airPickupCtl > * { min-height:42px; } }
 
 /* One banner across the top (Dec 17): game controls, deploy, objectives and instructions. Deploy and the
    instructions drop down below it; the objectives fill a second row of the banner. */
@@ -265,8 +266,6 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #lobby .lvl { align-items: center; gap: 6px; font-size: 15px; }
 #lobby .lvl button { flex: 1; min-height: 40px; padding: 6px; }
 #lobby .lvl button.on { background: #44607a; color: #fff; }
-.dbgBtn { font: inherit; padding: 4px 10px; margin-bottom: 6px; border: 1px solid #8a8470; border-radius: 5px; background: #fff; cursor: pointer; }
-.dbgBtn.on { background: #44607a; color: #fff; }
 #lobby .cpuOption { display:flex; align-items:center; gap:8px; padding:8px 0; cursor:pointer; font-size:14px; }
 #computerHE { width:20px; height:20px; margin:0; }
 

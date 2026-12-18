@@ -11,7 +11,7 @@ import { HELI, aloft, landingSpot } from './air.js';
 import { DEFENDER_LIMIT, defenderCount } from './capacity.js';
 import { idleTruck, objectiveNeeds, parkingSpot, atBase } from './operations.js';
 
-const say = (s, msg) => s.log.push({ t: s.time, msg });
+const say = (s, msg) => s.log.push({ team: roleTeam(s,'defender'), t: s.time, msg });
 const unit = (s, id) => s.units.find(u => u.id === id);
 const r1 = v => Math.round(v * 10) / 10;
 // A Chinook's crates hang in their own space (6 inside, 2 slung): its seats are separate.

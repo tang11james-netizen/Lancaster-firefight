@@ -28,20 +28,20 @@ export function areaCommand(s, ctx, z, o, cmd) {
   const area = { id: s.nextId++, squad: q.id, scope: cmd.scope, building: null, floor: 0 };
   if (cmd.scope !== 'objective') {
     const b = ctx.map.buildings[cmd.building];
-    if (!b || !buildingCells(ctx.terrain, o, cmd.building).length) return s.log.push({ t: s.time, msg: 'Choose a building inside the objective' });
+    if (!b || !buildingCells(ctx.terrain, o, cmd.building).length) return s.log.push({ team: cmd.team, t: s.time, msg: 'Choose a building inside the objective' });
     area.building = cmd.building;
     if (cmd.scope === 'floor' || cmd.scope === 'room') {
       if (!Number.isInteger(cmd.floor) || cmd.floor < 0 || cmd.floor >= (b.levels || 1)) return;
       area.floor = cmd.floor;
     }
     if (cmd.scope === 'room') {
-      if (!Number.isFinite(cmd.x) || !Number.isFinite(cmd.y) || ctx.terrain.building[ctx.terrain.at(cmd.x, cmd.y)] !== cmd.building) return s.log.push({ t: s.time, msg: 'Tap inside the building to choose the room' });
+      if (!Number.isFinite(cmd.x) || !Number.isFinite(cmd.y) || ctx.terrain.building[ctx.terrain.at(cmd.x, cmd.y)] !== cmd.building) return s.log.push({ team: cmd.team, t: s.time, msg: 'Tap inside the building to choose the room' });
       Object.assign(area, { x: Math.round(cmd.x * 10) / 10, y: Math.round(cmd.y * 10) / 10, r: ROOM });
     }
   }
   dropArea(s, q.id);
   z.areas.push(area);
-  s.log.push({ t: s.time, msg: q.name + ' defends: ' + areaLabel(area) + (o ? ' · ' + o.name : '') });
+  s.log.push({ team: cmd.team, t: s.time, msg: q.name + ' defends: ' + areaLabel(area) + (o ? ' · ' + o.name : '') });
 }
 
 // Take a squad off its area (a new order, or reassigned). Men already on their spots just stay where they are.

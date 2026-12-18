@@ -47,7 +47,7 @@ const buy = (s,item) => {
   assert.equal(squad.length,9);
   assert(squad.every(u=>Math.hypot(u.x+20,u.y+15)<20 && u.ammo>0));
   send(s,'buy',{at:'objective-1',item:'l118'});
-  assert.equal(G.fundsLeft(s,"blue"),67.4e6);
+  assert.equal(G.fundsLeft(s,"blue"),67.5e6);
   assert.equal(s.units.find(u=>u.kind==='gun').cargo,0);
   assert.deepEqual(s.units.find(u=>u.kind==='truck').loads,[]);
   const line=[[-20,-15],[-8,-15]], plan={action:'build',what:'wire',line};
@@ -61,7 +61,7 @@ const buy = (s,item) => {
   }
   assert.equal(s.plans[0].jobs.length,4);
   assert(s.plans[0].jobs.every(j=>j.status==='Waiting'));
-  assert.equal(G.fundsLeft(s,"blue"),67.4e6);
+  assert.equal(G.fundsLeft(s,"blue"),67.5e6);
   const n=s.units.length;
   s.paused=false; run(s,2); s.paused=true;
   const funds=G.fundsLeft(s,'blue');

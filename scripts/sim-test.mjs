@@ -791,20 +791,20 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
 {
   const G = await import('../public/src/sim/game.js');
   const { CATALOGUE, BUDGET, cleanArmy, armyCost, DEFAULT_ARMY, groupOf, gunOfGroup, crewOf, crewWork, ART, AT, MEDIC, isVehicle } = G;
-  assert.equal(armyCost(DEFAULT_ARMY), 26.1); assert(armyCost(cleanArmy({ tank: 8, rifle: 8 })) <= BUDGET, 'never over budget');
+  assert.equal(armyCost(DEFAULT_ARMY), 26); assert(armyCost(cleanArmy({ tank: 8, rifle: 8 })) <= BUDGET, 'never over budget');
   assert.deepEqual(cleanArmy({ tank: 6 }), { tank: 5 }, 'five tanks is the whole budget'); assert.deepEqual(cleanArmy({ rifle: 99 }), { rifle: 8 }, 'at most 8 of each');
-  const army = { rifle: 2, rifle_cg: 1, rifle_wpn: 1, rifle_mk: 1, engineer: 1, medic: 1, m252: 1, m224: 1, l118: 1, m120: 1, truck: 2 };
+  const army = { rifle: 2, rifle_rpg: 1, rifle_wpn: 1, sniper_team: 1, engineer: 1, medic: 1, m252: 1, l118: 1, truck: 2 };
   console.log('bought: £%sM of £%sM', armyCost(army), BUDGET); assert(armyCost(army) <= BUDGET);
   const st = createGame(map, terrain, { seed: 4, army }); st.paused = false;
   const blueSq = st.squads.filter(q => q.team === 'blue'), ids = new Set(st.squads.map(q => q.id));
   assert.equal(ids.size, st.squads.length, 'group ids unique'); assert(st.squads.filter(q => q.team === 'red').every(q => q.id > 100), 'red groups 101+');
   const types = blueSq.map(q => q.type || q.kind); console.log('blue groups:', blueSq.map(q => `${q.id} ${q.name}`).join(', '));
-  assert.equal(types.filter(t => t && t.startsWith('rifle')).length, 5); assert(types.includes('engineer') && types.includes('medic'));
-  assert.equal(st.units.filter(u => u.kind === 'gun').length, 4, 'l118, heavy mortar, two carried mortars'); assert.equal(st.units.filter(u => u.kind === 'truck').length, 4);
+  assert.equal(types.filter(t => t && t.startsWith('rifle')).length, 4); assert(types.includes('engineer') && types.includes('medic'));
+  assert.equal(st.units.filter(u => u.kind === 'gun').length, 2, 'L118 and one medium mortar'); assert.equal(st.units.filter(u => u.kind === 'truck').length, 3);
   for (const q of blueSq.filter(q => q.kind === 'mortar' || q.kind === 'gun')) { const men = q.unitIds.length - (q.kind === 'gun' ? 1 : 0); assert.equal(men, q.kind === 'mortar' ? 9 : st.units.find(u => u.id === q.unitIds[0]).wpn === 'l118' ? 6 : 8, q.name); }
   const veh = st.units.filter(u => isVehicle(u) && !u.carried);
   for (const a of veh) for (const b of veh) if (a !== b) assert(Math.hypot(a.x - b.x, a.y - b.y) >= 11.9, 'vehicles parked apart');
-  const at = st.units.filter(u => u.at); assert.deepEqual(at.map(u => u.at.kind).sort(), ['cg', 'javelin', 'javelin']); assert(at.filter(u => u.at.kind === 'javelin').every(u => u.at.n === 2), 'two missiles per Javelin gunner'); assert.equal(st.units.filter(u => u.weapon === 'm240').length, 2, 'two M240s'); assert.equal(st.units.filter(u => u.weapon === 'sniper').length, 2);
+  const at = st.units.filter(u => u.at); assert.deepEqual(at.map(u => u.at.kind).sort(), ['javelin', 'javelin', 'rpg7', 'rpg7']); assert(at.filter(u => u.at.kind === 'javelin').every(u => u.at.n === 2), 'two missiles per Javelin gunner'); assert.equal(st.units.filter(u => u.weapon === 'm240').length, 2, 'two M240s'); assert.equal(st.units.filter(u => u.weapon === 'sniper').length, 1);
   const engSq = blueSq.find(q => q.type === 'engineer'); assert(engSq.teams.length === 2 && engSq.unitIds.length === 9);
   JSON.parse(JSON.stringify(st));
   for (const u of st.units) if (u.team === 'red') { u.x = u.y = -1e6; u.building = null; u.ammo = 0; }
@@ -827,15 +827,15 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   for (i = 0; i < 20 * 3; i++) step(st, ctx); assert.equal(tube.deploy, 'carried'); assert(Math.hypot(tube.x - gunner.x, tube.y - gunner.y) < 0.01, 'carried by the gunner');
   // supply: a truck brings 81 mm rounds for the mortar (calibre follows the weapon it is dropped by)
   for (i = 0; i < 20 * 60 && tube.deploy !== 'ready'; i++) step(st, ctx);
-  // the towed heavy mortar uses the gun rules with its own numbers
-  const hm = st.units.find(u => u.wpn === 'm120'); assert(hm && hm.deploy !== 'carried' && crewOf(st, hm).length === 8, 'heavy mortar: towed, 8 crew');
+  assert.deepEqual(Object.keys(G.ART).sort(),['cram','l118','m252']);
+  assert(at.filter(u=>u.at.kind==='rpg7').every(u=>u.at.n===5));
   // medics treat the wounded nearby
   const mdq = blueSq.find(q => q.type === 'medic'), medics = mdq.unitIds.map(id => st.units.find(u => u.id === id));
   const pat = st.units.find(u => u.squad === 1 && u.role === 'Rifleman'); const m0 = medics[0]; pat.x = m0.x + 12; pat.y = m0.y; pat.building = null; pat.order = null; pat.path = []; pat.hp = 30;
   const p2 = st.units.find(u => u.squad === 1 && u.role === 'Rifleman'); p2.hp = 50;   // further away than MEDIC.range?
   for (i = 0; i < 20 * 40 && pat.hp < MEDIC.cap; i++) step(st, ctx);
   console.log('medic: patched up a man from 30 to %d hp in %s s', Math.round(pat.hp), (i / 20).toFixed(0)); assert(pat.hp >= MEDIC.cap && pat.hp <= MEDIC.cap + 0.01);
-  // anti-tank: a Javelin kills an enemy vehicle; a Carl Gustaf fires at enemies in a building
+  // anti-tank: a Javelin kills an enemy vehicle; an RPG-7 fires at enemies in a building
   const mkU = (id, team, x, y, extra = {}) => ({ id, team, name: `u${id}`, role: 'Rifleman', x, y, layer: 0, building: null, floor: 0, hp: 100, alive: true, weapon: 'carbine', ammo: 210, sup: 0, morale: 90, broken: false, facing: 0, lastShot: -9, order: null, path: [], stairsLeft: 0, cooldown: 0, targetId: null, ...extra });
   { const jav = at.find(u => u.at.kind === 'javelin'), B = mkU(1, 'blue', jav.x, jav.y, { building: jav.building, floor: jav.floor, at: { kind: 'javelin', n: 3 }, atCd: 0 });
     let spot = null;
@@ -847,19 +847,19 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
     for (i = 0; i < 20 * 30 && s5.units[1].alive; i++) step(s5, ctx);
     console.log('Javelin vs a truck %d m away: destroyed %s after %s s, missiles left %d', Math.hypot(spot[0] - jav.x, spot[1] - jav.y), !s5.units[1].alive, (i / 20).toFixed(1), B.at.n);
     assert(!s5.units[1].alive && B.at.n <= 2, 'a Javelin kills the truck'); }
-  // a Carl Gustaf at enemies holding a building
-  { const cg = at.find(u => u.at.kind === 'cg'), s6 = createGame(map, terrain, { seed: 4, army: { rifle_cg: 1 } }); s6.paused = false;
+  // an RPG-7 at enemies holding a building
+  { const s6 = createGame(map, terrain, { seed: 4, army: { rifle_rpg: 1 } }); s6.paused = false;
     const g = s6.units.find(u => u.at), others = s6.units.filter(u => u.team === 'blue' && u !== g); others.forEach(u => { u.x = g.x - 2000; u.y = g.y; u.building = null; });
     const reds = s6.units.filter(u => u.team === 'red'), r = reds[0]; let fired = 0, spot = null;
     for (let d = 60; d <= 160 && !spot; d += 20) for (let k = 0; k < 24 && !spot; k++) { const x = r.x + Math.cos(k * Math.PI / 12) * d, y = r.y + Math.sin(k * Math.PI / 12) * d, c = terrain.at(x, y);
       if (c >= 0 && (terrain.type[c] === T.ROAD || terrain.type[c] === T.OPEN) && G.canSee(terrain, { ...g, x, y, building: null, floor: 0 }, r, { smoke: [] })) spot = [x, y]; }
     assert(spot, 'a spot with a view of the red house');
     g.x = spot[0]; g.y = spot[1]; g.building = null; g.floor = 0; g.order = null; g.path = []; g.facing = Math.atan2(r.y - g.y, r.x - g.x); g.hp = 1e9;
-    for (i = 0; i < 20 * 30 && !fired; i++) { step(s6, ctx); fired = 6 - g.at.n; }
+    for (i = 0; i < 20 * 30 && !fired; i++) { step(s6, ctx); fired = 5 - g.at.n; }
     for (let j = 0; j < 20 * 3; j++) step(s6, ctx);
-    console.log('Carl Gustaf: fired at the held building after %s s; red in it: hp %s, suppression %s', (i / 20).toFixed(1), reds.filter(u => u.building === r.building).map(u => Math.round(u.hp)).join(','), reds.filter(u => u.building === r.building).map(u => Math.round(u.sup)).join(','));
-    assert(fired > 0, 'the Carl Gustaf fires at enemies in a building');
-    void cg; }
+    console.log('RPG-7: fired at the held building after %s s; red in it: hp %s, suppression %s', (i / 20).toFixed(1), reds.filter(u => u.building === r.building).map(u => Math.round(u.hp)).join(','), reds.filter(u => u.building === r.building).map(u => Math.round(u.sup)).join(','));
+    assert(fired > 0, 'the RPG-7 fires at enemies in a building');
+  }
   // marksmen see and shoot further
   const sn = st.units.find(u => u.weapon === 'sniper'); assert.equal(G.viewRange(sn), G.SNIPER_VIEW);
   void AT; void groupOf;
@@ -929,9 +929,9 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   run(2);
   assert(!tr.run && !tr.order && tr.loads.length === 2, 'stop cancels the supply trip');
   command('dropCrate'); command('dropCrate'); assert.equal(tr.loads.length, 0);
-  command('resupply', { loads: [{ ammo: 'sandbags' }, { ammo: 'he', cal: 'm224' }, { ammo: 'infantry' }] });
+  command('resupply', { loads: [{ ammo: 'sandbags' }, { ammo: 'he', cal: 'm252' }, { ammo: 'infantry' }] });
   run(120);
-  assert.deepEqual(tr.loads.map(l => l.ammo + (l.cal ? '/' + l.cal : '')), ['sandbags', 'he/m224', 'infantry'], 'three crates of different kinds in one trip');
+  assert.deepEqual(tr.loads.map(l => l.ammo + (l.cal ? '/' + l.cal : '')), ['sandbags', 'he/m252', 'infantry'], 'three crates of different kinds in one trip');
   console.log(`start points: ${pts.map(p => p.name).join(', ')}; truck carried ${G.TRUCK.seats} men`);
 }
 
@@ -1029,7 +1029,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert.equal(st.musters.blue.posts.length,0,'defender troops spawn only at the army base');
   const post = st.sides.blue.base;
   for (const item of ['rifle','truck','tank']) send({type:'buy', at:'base', item});
-  assert(Math.abs(st.musters.blue.spent - 22.1) < 1e-9); assert(Math.abs(G.musterLeft(st) - 47.9) < 1e-9);
+  assert(Math.abs(st.musters.blue.spent - 22) < 1e-9); assert(Math.abs(G.musterLeft(st) - 48) < 1e-9);
   const sq = st.squads.filter(q => q.team === 'blue'); assert.equal(sq.length, 3, 'squad, truck and tank');
   const men = st.units.filter(u => u.squad === sq[0].id); assert(men.every(u => Math.hypot(u.x - post.x, u.y - post.y) < 60), 'the squad is at the head of the column');
   assert.equal(sq[0].formation, 'column');
@@ -1107,8 +1107,8 @@ assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.
 {
   const G = await import('../public/src/sim/game.js'), IV = await import('../public/src/sim/invasion.js');
   const st = createGame(map, terrain, { seed: 21, muster: true, prep: 0, redArmy: { rifle: 2 } }); st.paused = false;
-  assert.equal(st.musters.blue.money, G.DEFENDER_BUDGET); assert(Math.abs(st.musters.red.money - (G.BUDGET - 2.2)) < 1e-9, 'the attacker\'s opening force comes out of his purse');
-  applyCommand(st, ctx, { team: 'red', type: 'buy', at: 'base', item: 'rifle' }); assert(Math.abs(G.musterLeft(st, 'red') - (G.BUDGET - 3.3)) < 1e-9, 'the attacker buys at his base during the game');
+  assert.equal(st.musters.blue.money, G.DEFENDER_BUDGET); assert(Math.abs(st.musters.red.money - (G.BUDGET - 2)) < 1e-9, 'the attacker\'s opening force comes out of his purse');
+  applyCommand(st, ctx, { team: 'red', type: 'buy', at: 'base', item: 'rifle' }); assert(Math.abs(G.musterLeft(st, 'red') - (G.BUDGET - 3)) < 1e-9, 'the attacker buys at his base during the game');
   assert.equal(st.squads.filter(q => q.team === 'red').length, 3);
   const roads = map.roads.filter(r => !r.bridge && !r.foot && !r.area && r.width >= 4), L = roads[0].line, at = t => [L[0][0] + (L[1][0] - L[0][0]) * t, L[0][1] + (L[1][1] - L[0][1]) * t];
   applyCommand(st, ctx, { team:'blue', type:'buy', at:'base', item:'rifle' });
