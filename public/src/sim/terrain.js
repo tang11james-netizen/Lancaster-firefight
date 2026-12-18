@@ -1,7 +1,7 @@
 import { HASCO, offset, wallBlock } from './fortifications.js';
 // Terrain grid derived from the game map: movement cost, line-of-sight heights, cover.
 // Derived data only (rebuilt from the map on client and server), never sent over the network.
-import { STOREY_HEIGHT } from './osm.js';
+import { roofProfile, roofAt, TREE_HEIGHT, sightIndex, traceSight } from './sight.js';
 import { sampleDem } from './dem.js';
 import { bridgeVehicleRule } from './bridges.js';
 
@@ -31,6 +31,7 @@ export function buildTerrain(map) {
   const building = new Int32Array(w * h).fill(-1); // index into map.buildings
   const ground = new Float32Array(w * h);          // terrain height above sea level (m), from the DEM
   const dem = map.dem || null;
+  const profiles=map.buildings.map(roofProfile);
   if (dem) for (let cy = 0; cy < h; cy++) for (let cx = 0; cx < w; cx++) ground[cy * w + cx] = sampleDem(dem, minX + (cx + 0.5) * CELL, minY + (cy + 0.5) * CELL);
   const toCell = (x, y) => [Math.floor((x - minX) / CELL), Math.floor((y - minY) / CELL)];
   const inside = (cx, cy) => cx >= 0 && cy >= 0 && cx < w && cy < h;
@@ -86,7 +87,7 @@ export function buildTerrain(map) {
     }
     for (let i = 0; i < count.length; i++) if (count[i] < voidBounds.length) type[i] = T.VOID;
   }
-  for (const wd of map.woods) fillPoly(wd.poly, (cx, cy) => set(cx, cy, T.WOOD, 4));
+  for (const wd of map.woods) fillPoly(wd.poly, (cx, cy) => set(cx, cy, T.WOOD, TREE_HEIGHT));
   for (const wt of map.water) fillPoly(wt.poly, (cx, cy) => set(cx, cy, T.WATER, 0));
   for (const r of map.rivers) if (r.kind === 'river' || r.kind === 'canal') strokeLine(r.line, r.width / 2, (cx, cy) => set(cx, cy, T.WATER, 0));
   for (const r of map.rails) if (!r.bridge && r.kind !== 'tram') strokeLine(r.line, 1.8, (cx, cy) => set(cx, cy, T.RAIL, 0));
@@ -110,7 +111,7 @@ export function buildTerrain(map) {
   const deckVeh = Uint8Array.from(deckVehL), deckRail = Uint8Array.from(deckRailL);
   for (const b of bridges) for (const p of [b.line[0], b.line[b.line.length - 1]]) if (ends.get(ek(p)) === 1)
     strokeLine([p, p], b.rad + CELL * 0.75, (cx, cy) => { if (inside(cx, cy) && deckId[cy * w + cx] >= 0) ramp[cy * w + cx] = 1; });
-  for (const tr of map.trees) strokeLine([[tr.x, tr.y], [tr.x, tr.y]], 1.5, (cx, cy) => set(cx, cy, T.TREE, 5));
+  for (const tr of map.trees) strokeLine([[tr.x, tr.y], [tr.x, tr.y]], 1.5, (cx, cy) => set(cx, cy, T.TREE, TREE_HEIGHT));
   // Lineside fences (after the trees, so a tree never opens a gap): see-through steel palisade, a wall to soldiers. Drawn as an unbroken (4-connected) chain of cells, so
   // there is no diagonal gap to slip through between two cells that only touch at a corner.
   const railFence = (cx, cy) => { if (!inside(cx, cy)) return; const i = cy * w + cx, t = type[i]; if (t === T.OPEN || t === T.TREE || t === T.WOOD || t === T.HEDGE || t === T.FENCE || t === T.RAIL) { type[i] = T.RAILFENCE; height[i] = 0; } };
@@ -126,7 +127,7 @@ export function buildTerrain(map) {
   map.buildings.forEach((b, bi) => {
     let n = 0;
     fillPoly(b.poly, (cx, cy) => {
-      const i = cy * w + cx; type[i] = T.BUILDING; height[i] = b.levels * STOREY_HEIGHT; building[i] = bi; n++;
+      const i = cy * w + cx; type[i] = T.BUILDING; height[i] = roofAt(profiles[bi],minX+(cx+.5)*CELL,minY+(cy+.5)*CELL); building[i] = bi; n++;
     });
     b.cells = n;
   });
@@ -151,7 +152,7 @@ export function buildTerrain(map) {
       const x0 = Math.floor((Math.min(ax, bx) - hw - 2) / RB), x1 = Math.floor((Math.max(ax, bx) + hw + 2) / RB), y0 = Math.floor((Math.min(ay, by) - hw - 2) / RB), y1 = Math.floor((Math.max(ay, by) + hw + 2) / RB);
       for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) { const kk = gx + ',' + gy; let l = roadGrid.get(kk); if (!l) roadGrid.set(kk, l = []); l.push(id); } } }
   const roadIndex = { segs: roadSegs, grid: roadGrid, B: RB };
-  return { w, h, minX, minY, type, height, building, ground, dem, groundAt, hasDem: !!dem, toCell, inside, deckId, deckCells, deckVeh, deckRail, ramp, door, hasDoor, carRoad, roadIndex,
+  return { w, h, minX, minY, type, height, building, sight:sightIndex(map,profiles,toCell,w,h), ground, dem, groundAt, hasDem: !!dem, toCell, inside, deckId, deckCells, deckVeh, deckRail, ramp, door, hasDoor, carRoad, roadIndex,
     cellCentre: (cx, cy) => [minX + (cx + 0.5) * CELL, minY + (cy + 0.5) * CELL],
     at(x, y) { const [cx, cy] = toCell(x, y); return inside(cx, cy) ? cy * w + cx : -1; },
   };
@@ -524,25 +525,13 @@ function roundRoadTurns(terrain, pts, sx, sy, sl) {
 // Hills block the ray (ground height from the DEM), as do buildings, hedges and trees on top of it.
 // ignore: building indices the observers are inside (they can look out of / be seen through their windows).
 export function lineOfSight(terrain, ax, ay, ah, bx, by, bh, ignore = []) {
-  const { type, height, building } = terrain;
-  const d = Math.hypot(bx - ax, by - ay); const steps = Math.ceil(d / (CELL / 2));
+  if (![ax,ay,ah,bx,by,bh].every(Number.isFinite)) return {clear:false,t:0};
   const ea = terrain.groundAt(ax, ay) + ah, eb = terrain.groundAt(bx, by) + bh;
   if(terrain.wallCount) {
     const wall=wallBlock(terrain,ax,ay,ea,bx,by,eb);
     if(wall) return wall;
   }
-  let foliage = 0;
-  for (let s = 1; s < steps; s++) {
-    const t = s / steps; const px = ax + (bx - ax) * t, py = ay + (by - ay) * t; const i = terrain.at(px, py);
-    if (i < 0) continue;
-    const ray = ea + (eb - ea) * t, g = terrain.hasDem ? terrain.ground[i] : 0;
-    if (g > ray) return { clear: false, hill: true, t };                       // a rise in the ground is in the way
-    const top = g + height[i];
-    if (type[i] === T.BUILDING) { if (!ignore.includes(building[i]) && top > ray) return { clear: false, t }; }
-    else if ((type[i] === T.HEDGE || type[i] === T.FENCE) && top > ray) return { clear: false, t };
-    else if ((type[i] === T.TREE || type[i] === T.WOOD) && top > ray) { foliage += CELL / 2; if (foliage > 12) return { clear: false, t }; }
-  }
-  return { clear: true, foliage };
+  return traceSight(terrain,ax,ay,ea,bx,by,eb,ignore,CELL,T);
 }
 
 // Cover value at a position (0 = none, up to 0.6): hedges/trees/woods within ~3 m.

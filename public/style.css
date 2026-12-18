@@ -296,3 +296,32 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 .fortTools small {display:block;font-size:11px;font-weight:400;opacity:.88;margin-top:3px}
 #orient:not([hidden]) {display:flex;justify-content:space-between;align-items:center;margin:6px 0;padding:4px 6px;background:#e5eeef;border-radius:5px}
 #orient output {font-weight:bold;font-variant-numeric:tabular-nums}
+
+/* Live objective view. Keep map orders and planning panels behind the camera. */
+#topbar #openDrone {background:#23574c;color:white;border-color:#174438;font-weight:650}
+#dronePanel {margin:0;padding:0;border:0;width:100vw;height:100vh;max-width:none;max-height:none;overflow:hidden;background:#162224;color:#f4fbfa;font:600 15px system-ui}
+#dronePanel::backdrop {background:#142120}
+#droneCamera {cursor:grab;filter:saturate(.76) contrast(1.07)}
+#dronePanel::after {content:'';position:absolute;inset:0;box-shadow:inset 0 0 12vw #071a2480;pointer-events:none}
+#dronePanel header,#dronePanel footer {position:absolute;z-index:1;left:0;right:0;padding:12px 16px;display:flex;align-items:center;gap:12px;background:#0f2225ed}
+#dronePanel header {top:0;border-bottom:1px solid #ffffff42}
+#dronePanel footer {bottom:0;justify-content:space-between;border-top:1px solid #ffffff42}
+#dronePanel button,#dronePanel select {background:#294143;border:1px solid #789291;color:white;font:inherit;min-height:42px;border-radius:6px;padding:6px 12px}
+#dronePanel select {min-width:0;flex:1;max-width:440px}
+#dronePanel button {min-width:42px;cursor:pointer}
+#dronePanel button:disabled {opacity:.45}
+#dronePanel time {margin-left:auto;font:bold 18px monospace}
+#droneSignal {color:#87f6c8;font:700 14px monospace;text-transform:uppercase;letter-spacing:1px}
+#droneSignal::before {content:'●';margin-right:6px}
+#dronePanel output {display:inline-block;min-width:54px;text-align:center}
+.droneKey {display:flex;gap:6px;align-items:center;font-weight:500}
+.droneKey i {width:10px;height:10px;background:#55b6ff;border:1px solid white;border-radius:50%}
+.droneKey i+i {margin-left:8px;background:#ff684d}
+.droneKey i:last-child {background:#ffce6c;border-radius:1px}
+@media (max-width:600px) {
+ #dronePanel header,#dronePanel footer {padding:7px;gap:5px;font-size:12px}
+ #dronePanel button,#dronePanel select {padding:5px}
+ .droneKey {font-size:10px;gap:3px}
+ .droneKey i+i {margin-left:2px}
+ #dronePanel output {min-width:34px}
+}

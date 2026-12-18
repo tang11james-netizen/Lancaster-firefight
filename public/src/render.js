@@ -1,4 +1,5 @@
 import { DOOR } from './sim/air.js';
+import { preparationMap } from './sim/drone.js';
 import { COLLECT, defenceZone } from './sim/stores.js';
 import { CRAM, HOLE_RADIUS, SUPPLY_RADIUS, SHELTER } from './sim/field.js';
 import { BASE_RADIUS } from './sim/attack.js';
@@ -395,6 +396,7 @@ export function makeRenderer(canvas, map, assets = {}) {
   // highlights are drawn on top every frame. (Redrawing 20,000 buildings 60 times a second would not keep up.)
   function draw(state, view) {
     const { selected, visible, hoverBuilding, box, team, seenDead } = view;
+    state=preparationMap(state,team);
     const key = [cam.x.toFixed(2), cam.y.toFixed(2), cam.zoom.toFixed(4), canvas.width, canvas.height, !!view.contours].join();
     if (key !== worldKey || !worldCanvas) {
       if (!worldCanvas) worldCanvas = document.createElement('canvas');
@@ -1447,5 +1449,78 @@ export function makeRenderer(canvas, map, assets = {}) {
     };
     for (const c of list) { if (c.s && c.s !== 1) { ctx.save(); ctx.translate(c.x, c.y); ctx.scale(c.s, c.s); ctx.translate(-c.x, -c.y); one(c); ctx.restore(); } else one(c); }   // smaller mortar craters
   }
-  return { cam, draw, resize, screenToWorld, worldToScreen };
+  // The camera borrows only the static map. Render a small allowlist of
+  // observable objects on a separate canvas, never the tactical overlays.
+  function drawDrone(screen,camera,o,feed) {
+    const saved={...cam}, oldBounds=vb;
+    const {zoom:z,x,y}=camera, ratio=devicePixelRatio, k=1/z;
+    const key=['drone',x,y,z,canvas.width,canvas.height].join();
+    try {
+      Object.assign(cam,{x,y,zoom:z});
+      if (!worldCanvas || worldKey!==key) {
+        worldCanvas ||= document.createElement('canvas');
+        worldCanvas.width=canvas.width; worldCanvas.height=canvas.height;
+        ctx=worldCanvas.getContext('2d');
+        drawWorld({});
+        worldKey=key;
+      }
+      if (screen.width!==canvas.width || screen.height!==canvas.height) {
+        screen.width=canvas.width; screen.height=canvas.height;
+      }
+      ctx=screen.getContext('2d');
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.drawImage(worldCanvas,0,0);
+      ctx.save();
+      ctx.setTransform(z*ratio,0,0,z*ratio,screen.width/2-x*z*ratio,screen.height/2-y*z*ratio);
+      const region=new Path2D();
+      for(const poly of [o.poly,...(o.holes||[])]) {
+        region.moveTo(...poly[0]);
+        for(const p of poly.slice(1)) region.lineTo(...p);
+        region.closePath();
+      }
+      const shade=new Path2D(region);
+      shade.rect(x-screen.width*k,y-screen.height*k,screen.width*2*k,screen.height*2*k);
+      ctx.fillStyle='rgba(7,25,30,.43)'; ctx.fill(shade,'evenodd');
+      ctx.setLineDash([8*k,5*k]);ctx.lineWidth=1.4*k;ctx.strokeStyle='#f2ffeb';ctx.stroke(region);ctx.setLineDash([]);
+      ctx.clip(region,'evenodd');
+      if (feed) {
+        for(const h of feed.walls) hascoShape(h.x,h.y,null,h.angle);
+        for(const h of feed.shelters) shelterShape(h.x,h.y,null,h.angle);
+        for(const p of feed.traps) drawTrap(p.x,p.y);
+        for(const p of feed.bags) bagShape(p.a,p.b,'#614b37','#dec69e');
+        for(const p of feed.wire) wireShape(p.a,p.b,'#2b3129');
+        for(const p of feed.crates) {
+          const size=Math.max(9*k,2.4);
+          ctx.fillStyle='#ffce6c';ctx.strokeStyle='#302a1c';ctx.lineWidth=1.5*k;
+          ctx.fillRect(p.x-size/2,p.y-size/2,size,size);ctx.strokeRect(p.x-size/2,p.y-size/2,size,size);
+          ctx.fillStyle='#846334';ctx.fillRect(p.x-.08*size,p.y-size/2,size*.16,size);
+        }
+        for(const p of feed.people) {
+          ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.facing||0);
+          const r=Math.max(.56,3.6*k);
+          ctx.fillStyle='#101d22';ctx.fillRect(0,-r*.24,2*r,.48*r);
+          ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);
+          ctx.fillStyle=p.team==='blue'?'#55b6ff':'#ff684d';
+          ctx.strokeStyle='#142325';ctx.lineWidth=1.8*k;ctx.fill();ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+      // Scale and north reference follow the camera, with a fixed pixel size.
+      ctx.setTransform(ratio,0,0,ratio,0,0);
+      ctx.save();ctx.strokeStyle='#fff';ctx.fillStyle='#fff';ctx.lineWidth=2;
+      ctx.shadowColor='#0b1519';ctx.shadowBlur=3;ctx.font='bold 13px monospace';
+      const len=[1,2,5,10,20,50,100,200].find(m=>m*z>=64)||200;
+      const y0=screen.clientHeight-94;
+      ctx.beginPath();ctx.moveTo(24,y0-6);ctx.lineTo(24,y0);ctx.lineTo(24+len*z,y0);ctx.lineTo(24+len*z,y0-6);ctx.stroke();
+      ctx.fillText(len+' m',24,y0-11);
+      ctx.translate(screen.clientWidth-37,107);ctx.textAlign='center';ctx.fillText('N',0,-12);
+      ctx.beginPath();ctx.moveTo(0,-5);ctx.lineTo(7,14);ctx.lineTo(0,10);ctx.lineTo(-7,14);ctx.fill();
+      ctx.restore();
+    } finally {
+      Object.assign(cam,saved);ctx=mainCtx;vb=oldBounds;
+    }
+  }
+
+  return { cam, draw, drawDrone, resize, screenToWorld, worldToScreen };
 }

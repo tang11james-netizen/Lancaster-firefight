@@ -80,7 +80,10 @@ export function contourSegments(dem, interval = 2) {
 
 // A DEM that covers the map bounds, cut down to them (an older, bigger DEM still works). null if it does not cover them.
 export function cropDem(d, B) {
-  if (!d || !d.data) return null; const s = d.spacing, e = 0.01;
+  if (!d || !Number.isInteger(d.w) || !Number.isInteger(d.h) || d.w<2 || d.h<2 ||
+      ![d.minX,d.minY,d.min,d.max,d.spacing].every(Number.isFinite) || d.spacing<=0 ||
+      d.data?.length!==d.w*d.h || !d.data.every(Number.isFinite)) return null;
+  const s = d.spacing, e = 0.01;
   if (d.minX > B.minX + e || d.minY > B.minY + e || d.minX + (d.w - 1) * s < B.maxX - s - e || d.minY + (d.h - 1) * s < B.maxY - s - e) return null;
   const i0 = Math.floor((B.minX - d.minX) / s + e), j0 = Math.floor((B.minY - d.minY) / s + e);
   if (i0 === 0 && j0 === 0) return d;
@@ -101,8 +104,9 @@ export async function loadDemInBrowser(map) {
       img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0); tiles.set(tx + ',' + ty, decodeTerrarium(g.getImageData(0, 0, 256, 256).data)); res(); };
       img.onerror = () => rej(new Error('tile ' + tx + ',' + ty)); img.src = TERRARIUM_URL(DEM_ZOOM, tx, ty);
     })));
-    const dem = buildDem(map, tiles);
+    const dem = cropDem(buildDem(map, tiles), map.bounds);
+    if (!dem) throw new Error('Incomplete elevation grid');
     try { localStorage.setItem(DEM_CACHE_KEY, JSON.stringify(dem)); } catch {}
     return dem;
-  } catch (e) { console.warn('Elevation data unavailable, using flat ground:', e.message); return null; }
+  } catch (e) { console.warn('Elevation data unavailable:', e.message); return null; }
 }

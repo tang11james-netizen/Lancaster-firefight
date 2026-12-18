@@ -416,6 +416,10 @@ for (const what of ['wire','sandbags']) {
   run(s,10);
   assert(!s.sandbags.length,'defender supplies stay private');
   s.crates.push({...G.makeLoad('supplies'),id:s.nextId++,team:'red',x:139,y:-14});
+  run(s,5);
+  assert(!s.sandbags.length && s.crates[1].n===500,'ordinary attackers cannot build after prep');
+  send(s,'buy',{team:'red',item:'engineer',at:'base'});
+  for (const u of s.units.filter(u=>u.team==='red' && u.eng)) Object.assign(u,{x:130,y:-20,atBase:false});
   run(s,90);
   assert.equal(s.inv.cur,0,'no early capture');
   assert.equal(s.inv.hold,0);
@@ -487,4 +491,38 @@ console.log('Typed cargo, supplies pooling, shelter doors, wall sight lines, fir
   run(s,2);
   assert.equal(v.ammo,ammo,'lift area fire for friendly infantry');
   console.log('Attacker APC, squad boarding, HMG area suppression, dismount and fire safety OK');
+}
+
+// A guard can build, keeps the posting, and hands over the paid work at exactly 6:00.
+{
+  const s=start(360), men=buy(s,'rifle');
+  s.time=345;
+  for (const [i,u] of men.entries()) Object.assign(u,{
+    x:i ? -110 : -25,y:-25,building:null,floor:0,order:null,path:[],atBase:false
+  });
+  send(s,'plan',{action:'post',slot:'guard',x:-25,y:-25,floor:0});
+  run(s,2);
+  const post=s.plans[0].posts[0];
+  assert.equal(post.unit,men[0].id);
+  s.crates.push({...G.makeLoad('supplies'),id:s.nextId++,team:'blue',x:-40,y:-25,n:SHELTER.cost});
+  send(s,'plan',{action:'build',what:'shelter',line:[[-21,-25]]});
+  run(s,8);
+  assert(men[0].work?.plan);
+  const job=s.plans[0].jobs[0];
+  assert(job.tasks[0].remaining < SHELTER.dig);
+  run(s,5);
+  assert.equal(s.time,360);
+  assert(!men[0].work);
+  assert.equal(post.unit,men[0].id);
+  const remaining=job.tasks[0].remaining;
+  assert(remaining>0 && remaining<SHELTER.dig);
+  run(s,12);
+  assert.equal(job.tasks[0].remaining,remaining);
+  assert(Math.hypot(men[0].x-post.x,men[0].y-post.y)<1);
+  assert(!s.crates.some(k=>k.ammo==='supplies' && k.n>0));
+  for (const u of buy(s,'engineer')) Object.assign(u,{x:-21,y:-25,building:null,order:null,path:[],atBase:false});
+  run(s,remaining+4);
+  assert.equal(s.shelters.length,1,'the engineer finishes without a second crate or a restart');
+  assert.equal(job.status,'Built');
+  console.log('Guard returned to post at handover, engineer finished the paid shelter');
 }

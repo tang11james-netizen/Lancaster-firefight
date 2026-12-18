@@ -55,7 +55,7 @@ function lineInside(zone, line) {
 export function eraserHits(z, points, radius) {
   const hits = new Set();
   if (!Array.isArray(points) || !Number.isFinite(radius) || radius<=0) return hits;
-  const available=z.jobs.flatMap(j=>j.tasks.filter(t=>t.s===0 || t.s===3));
+  const available=z.jobs.flatMap(j=>j.tasks.filter(t=>!t.paid && (t.s===0 || t.s===3)));
   for (const p of points.slice(0,400)) {
     if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
     let near=null, best=Math.min(radius,10);
@@ -81,14 +81,14 @@ function erasePlans(s,z,cmd) {
     job.tasks=keep;
     // Workers refer to claimed pieces by array index. Keep those assignments
     // valid when earlier waiting pieces are removed during construction.
-    const g=job.squad && s.squads.find(q=>q.id===job.squad && q.job?.planId===job.id);
-    if (!g) continue;
-    g.job.tasks=keep;
-    for (const u of s.units) if (u.work?.key===String(g.id)) {
-      if (u.work.tasks) u.work.tasks=u.work.tasks.map(i=>index[i]);
-      if (!keep.length) { u.work=null; u.order=null; u.path=[]; }
+    for (const g of s.squads) if (g.job?.planId===job.id) {
+      g.job.tasks=keep;
+      for (const u of s.units) if (u.work?.key===String(g.id)) {
+        if (u.work.tasks) u.work.tasks=u.work.tasks.map(i=>index[i]);
+        if (!keep.length) { u.work=null; u.order=null; u.path=[]; }
+      }
+      if (!keep.length) g.job=null;
     }
-    if (!keep.length) g.job=null;
   }
   z.jobs=z.jobs.filter(j=>j.tasks.length || j.status==='Built');
   say(s,cmd.team,hits.size===1 ? 'Blueprint section erased' : hits.size+' blueprint sections erased');
@@ -114,7 +114,7 @@ export function planCommand(s, ctx, cmd, stopWork) {
       releaseStation(s,p);
       z.posts = z.posts.filter(q => q !== p);
     }
-    z.jobs = z.jobs.filter(j => j.id !== cmd.id || j.squad || !j.tasks.length);
+    z.jobs = z.jobs.filter(j => j.id !== cmd.id || j.squad || !j.tasks.length || j.tasks.some(t=>t.paid));
     return;
   }
   if (cmd.action === 'post') {
@@ -181,8 +181,8 @@ function sendToPost(t, u, p, indoor=null) {
   u.path = path; u.stairsLeft = 0;
   return true;
 }
-const fit = u => u && u.alive && !u.kind && !u.mounted && !u.broken && !u.board && !u.shelter && !u.reaction &&
-  !u.work && !u.breach && !u.runner && !u.vehicle && !u.pickup && !u.medic && !u.patientOf;
+const fit = (u,helping=false) => u && u.alive && !u.kind && !u.mounted && !u.broken && !u.board && !u.shelter && !u.reaction &&
+  !u.work && !u.breach && !u.runner && !u.vehicle && !u.pickup && (!u.medic || helping && !u.rescue) && !u.patientOf;
 export function runRescues(s,t,dt) {
   for (const m of s.units) if (m.rescue) rescueStep(s,t,m,dt,sendToPost);
 }
@@ -241,29 +241,29 @@ function runSide(s,ctx,team,plans,attack) {
       continue;
     }
     const soldiers = s.units.filter(u => u.alive && !u.kind && !u.mounted && u.team === team && inside(o,u));
-    // Dec 16 (Yusuf): once the preparation time is over, builders who hold a post or a squad area drop their tools
-    // and take it up; only idle engineers and idle troops carry on building.
-    const prep = inPrep(s), holder = new Map(z.posts.filter(p=>p.unit!=null).map(p=>[p.unit,p]));
-    if (!prep) for (const u of soldiers) if (u.work?.plan && (holder.has(u.id) || (u.area && !u.eng))) {   // (Dec 17: engineers keep building)
-      u.work = null; u.order = null; u.path = [];
-      if (holder.has(u.id)) sendToPost(ctx.terrain,u,holder.get(u.id));
-    }
+    const prep=inPrep(s);
     if (!attack) runAreas(s,ctx,index,o,z,sendToPost);
     if (z.posts.length) assignPosts(s,ctx,o,z,team,soldiers);
+    const holder=new Map(z.posts.filter(p=>p.unit!=null).map(p=>[p.unit,p]));
+    // During preparation, the job temporarily borrows a posted soldier.
+    // Voluntary move, aid and transport orders still have priority.
+    const available=soldiers.filter(u=>(prep || u.eng) && fit(u,prep) &&
+      (!u.order || u.order.reserve || u.order.engCover || prep && (u.order.post || u.order.area)));
+    const start=(u,q)=>{
+      if(holder.has(u.id)) u.returnPost=holder.get(u.id).id;
+      u.work={key:String(q.id),phase:'fetch',plan:true};
+      u.focus=null; u.order=null; u.path=[]; u.stairsLeft=0;
+    };
     for (const job of z.jobs) {
       if (job.squad || !job.tasks.length) continue;
       const stock=supplyFor(job.what)==='supplies' && buildStock(s,o,team);
       const paid=job.tasks.some(t=>t.s===0 && t.paid);
       const crate=stock ? (paid || stock.reduce((n,k)=>n+k.n,0)>=pieceNeed(job.what)) && (stock[0]||{}) :
-        s.crates.find(k => !inUse(s,k) && k.team === team && k.ammo === supplyFor(job.what) && k.n >= pieceNeed(job.what) - 1e-6 && inside(o,k));
-      // Any soldier on foot in the objective can build; only combat engineers lay mines. During the preparation time
-      // soldiers holding posts or squad areas help too; afterwards only idle ones do.
-      const idle = u => !u.order || (prep && (u.order.post || u.order.area || u.order.reserve)) || (u.eng && (u.order.engCover || u.order.area || u.order.reserve));
-      const busy = u => !prep && (holder.has(u.id) || (u.area && !u.eng));
-      const engineers = soldiers.filter(u => (u.eng || job.what !== 'mines') && fit(u) && idle(u) && !busy(u) && !s.squads.find(q => q.id === u.squad)?.job)
-        .sort((a,b) => (b.eng?1:0) - (a.eng?1:0));
+        s.crates.find(k => !inUse(s,k) && k.team === team && k.ammo === supplyFor(job.what) && k.n >= pieceNeed(job.what) - 1e-6 && inside(o,k)) || (paid && {});
+      const engineers=available.filter(u=>!u.work && !s.squads.find(q=>q.id===u.squad)?.job)
+        .sort((a,b)=>(b.eng?1:0)-(a.eng?1:0));
       if (!crate || !engineers.length) {
-        const need = stock ? 'supplies' : 'crate', who = job.what==='mines' ? 'engineers' : 'builders';
+        const need = stock ? 'supplies' : 'crate', who = prep ? 'builders' : 'combat engineers';
         job.status = !crate && !engineers.length ? 'Needs '+who+' and '+need : !crate ? 'Needs '+need : 'Needs '+who;
         continue;
       }
@@ -283,21 +283,22 @@ function runSide(s,ctx,team,plans,attack) {
       }
       job.squad = g.id; job.status = 'Building';
       g.job = { what: job.what, crate: crate.id, tasks: job.tasks, planId: job.id, zone: index };
-      for (const u of engineers.filter(p => p.squad === g.id && (p.eng || job.what !== 'mines'))) {
-        u.work = { key:String(g.id), phase:'fetch', plan:true }; u.focus = null; u.order = null; u.path = [];
-      }
+      for (const u of engineers) if (u.squad===g.id) start(u,g);
     }
-    engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep, team);
+    helpBuild(s,ctx,index,o,z,soldiers,available,team,start);
   }
 }
 
-// Dec 17 (Yusuf): while there is anything to build at the objective every combat engineer there builds: one whose
-// squad has no job of its own joins a job under way (same pieces, same crate). With nothing he can build (no job, or
-// no supplies left), he doesn't stand about: he goes into the nearest building in the objective and takes cover there.
-function engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep, team) {
-  const t = ctx.terrain, crateOk = j => { const k = s.crates.find(c => c.id === j.crate); return k && k.n >= pieceNeed(j.what) - 1e-6; };
-  const running = s.squads.filter(q => q.team===team && q.job && q.job.zone === index && q.job.planId && q.job.tasks.some(p => p.s === 0) && crateOk(q.job));
-  const men = soldiers.filter(u => u.eng && fit(u) && !u.work && !holder.has(u.id) && (!u.order || u.order.reserve || u.order.area || (u.order.engCover && !u.path.length)));
+// Unassigned squads help with the same task list. Only engineers automatically
+// seek indoor cover when the construction queue runs out.
+function helpBuild(s,ctx,index,o,z,soldiers,available,team,start) {
+  const t=ctx.terrain;
+  const crateOk=j=>j.tasks.some(p=>p.paid && p.s===0) ||
+    (supplyFor(j.what)==='supplies' ? buildStock(s,o,team).reduce((n,k)=>n+k.n,0)>=pieceNeed(j.what) :
+      s.crates.some(k=>k.id===j.crate && k.n>=pieceNeed(j.what)));
+  const running=s.squads.filter(q=>q.team===team && q.job?.zone===index && q.job.planId &&
+    q.job.tasks.some(p=>p.s===0) && crateOk(q.job));
+  const men=available.filter(u=>!u.work && (u.eng || running.length));
   if (!men.length) return;
   const occupied = new Set(soldiers.filter(u => u !== null).map(u => u.order || u).filter(p => !p.floor).map(p => t.at(p.x, p.y)));
   let rooms = null;
@@ -309,9 +310,9 @@ function engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep, team) {
       if (r) { job = q.job = { what: r.job.what, crate: r.job.crate, tasks: r.job.tasks, planId: r.job.planId, zone: index, shared: r.id };
         s.log.push({ team:q.team, t: s.time, msg: `${q.name} joins the ${ENG[r.job.what]?.name || r.job.what} work` }); } }
     if (job) {
-      u.work = { key: String(q.id), phase: 'fetch', plan: true }; u.focus = null; u.order = null; u.path = []; continue; }
+      start(u,q); continue; }
     // nothing to build: into cover in a building, unless he is already inside one (or holding an area)
-    if (u.building != null || u.area || u.order?.engCover) continue;
+    if (!u.eng || u.building != null || u.area || u.order?.engCover) continue;
     rooms ||= indoorRooms(t, o);
     const options = rooms.filter(r => !occupied.has(t.at(r.x, r.y))).sort((a, b) => distance(a, u) - distance(b, u));
     for (const room of options.slice(0, 8)) if (sendToPost(t, u, room)) {

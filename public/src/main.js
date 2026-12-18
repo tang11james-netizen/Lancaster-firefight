@@ -13,6 +13,7 @@ import { LANCASTER_BBOX, fetchOverpass, osmToGameMap, summariseMap } from './sim
 import { syncTraps, syncBarriers, buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
 import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, driveDestination, nearestVehicleSpot, SMOKE, GL, glReach, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionArea, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, rearSeats, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
 import { LocalServer } from './net/local.js';
+import { setupDrone } from './drone-ui.js';
 import { Link, HostServer, RemoteServer, complete, ROLE } from './net/online.js';
 import { makeRenderer, loadAssets } from './render.js';
 import { makeTracks } from './sim/tracks.js';
@@ -166,8 +167,16 @@ async function start() {
   if (map.warnings && map.warnings.length) $('attribution').insertAdjacentHTML('beforeend', ' · <b>Note:</b> ' + map.warnings.join('; '));
   if ((!map.boundary || !map.boundary.length) && !(map.chains && map.chains.a683)) $('attribution').insertAdjacentHTML('beforeend', ' · <b>Note:</b> the River Lune / M6 were not found, so the map is the plain rectangle');
   $('loading').textContent = 'Loading elevation data…';
-  map.dem = await loadDemInBrowser(map);       // null = flat ground (offline / blocked)
-  console.log(map.dem ? `Elevation ${map.dem.min.toFixed(0)}-${map.dem.max.toFixed(0)} m` : 'No elevation data');
+  map.dem = await loadDemInBrowser(map);
+  if (!map.dem) {
+    const retry=document.createElement('button');
+    retry.textContent='Reload';
+    retry.onclick=()=>location.reload();
+    $('loading').textContent='Could not load the elevation map. Check your connection and try again. ';
+    $('loading').append(retry);
+    return;
+  }
+  console.log(`Elevation ${map.dem.min.toFixed(0)}-${map.dem.max.toFixed(0)} m`);
   const terrain = buildTerrain(map);
   const ctx = { map, terrain };
   const tracks = makeTracks(ctx);   // vehicle track marks on grass (drawn only, not part of the shared game state)
@@ -207,6 +216,7 @@ async function start() {
   const canvas = $('map');
   const assets = await loadAssets();
   const R = makeRenderer(canvas, map, assets);
+  const drone=setupDrone(server,terrain,TEAM,R,mode.kind==='guest');
   R.resize(); addEventListener('resize', R.resize); if (!mode.link) window.game.renderer = R;
   const blue = server.state.units.filter(u => u.team === TEAM), myBase = server.state.sides && server.state.sides[TEAM] && server.state.sides[TEAM].base;
   if (blue.length) { R.cam.x = blue.reduce((s, u) => s + u.x, 0) / blue.length + 60; R.cam.y = blue.reduce((s, u) => s + u.y, 0) / blue.length + 20; R.cam.zoom = 2.2; }
@@ -463,7 +473,7 @@ async function start() {
   const coneCache = new Map();
   const coneOf = u => {
     const sm = (st_().smoke || []).filter(c => smokeDensity(c, st_().time) > 0);
-    const look = lookDir(u), key = `${u.x.toFixed(1)},${u.y.toFixed(1)},${look.toFixed(2)},${u.floor},${u.building},${u.layer}` + (sm.length ? ',' + Math.floor(st_().time) : '');
+    const look = lookDir(u), key = `${u.x.toFixed(1)},${u.y.toFixed(1)},${look.toFixed(2)},${u.floor},${u.building},${u.layer},${eyeHeight(u)},${terrain.wallCount}` + (sm.length ? ',' + Math.floor(st_().time) : '');
     const c = coneCache.get(u.id); if (c && c.key === key) return c.poly;
     const R0 = Math.min(viewRange(u), WEAPONS[u.weapon].range), eye = eyeHeight(u), ign = u.building != null ? [u.building] : [], poly = [[u.x, u.y]];
     for (let k = 0; k <= 24; k++) { const a = look - FRONT_ARC + 2 * FRONT_ARC * k / 24, ex = u.x + Math.cos(a) * R0, ey = u.y + Math.sin(a) * R0;
@@ -708,6 +718,7 @@ async function start() {
   const selectAll = () => { selGroups.clear(); mySquads().forEach(q => selGroups.add(String(q.id))); syncSel(); updatePanel(); };
   const togglePause = () => send({ type: 'pause', paused: !server.state.paused });
   addEventListener('keydown', e => {
+    if (drone.active()) return;
     if (plans.active() && e.key === 'Escape') { plans.close(); return; }
     if (e.target.tagName === 'SELECT') return;
     const k = e.key.toLowerCase();
@@ -841,7 +852,7 @@ async function start() {
     const pace = I.rate > 0 ? 'Capturing · ' + Math.ceil((V.hold-I.hold)/I.rate) + ' s'
       : I.rate < 0 && I.hold > 0 ? 'Recovering' : I.att === I.def && I.att ? 'Tied' : I.def ? 'Held' : 'Open';
     const defending=o && !att ? defenderCount(st,o)+'/'+DEFENDER_LIMIT : I.def;
-    const line = prep ? '<b>Preparation time</b> · ' + (att ? 'Buy your force and give orders. Your units move when it ends.' : 'Build defences and deploy. The attackers cannot move yet.') : o ? '<b>' + esc(o.name) + '</b> · ' + I.att + ' attackers / ' + defending + ' defenders · ' + pace + ' · ' + progress + '%' +
+    const line = prep ? '<b>Preparation time</b> · ' + (!att ? 'Deploy and build. All troops can help until preparation ends.' : left>180 ? 'Buy troops and plan your attack. Drone view unlocks with 3:00 left.' : 'Drone view available. Your units move when preparation ends.') : o ? '<b>' + esc(o.name) + '</b> · ' + I.att + ' attackers / ' + defending + ' defenders · ' + pace + ' · ' + progress + '%' +
       (I.def && !att ? ' · +£' + (V.income*1e6).toLocaleString('en-GB') + '/min' : '') : 'All objectives taken';
     const key = `${prep}|${I.cur}|${mm}:${ss}|${line}`; if (key === invKey && !el.hidden) return; invKey = key; el.hidden = false;
     $('invasionClock').textContent = (prep ? 'Prep ' : '') + `${mm}:${String(ss).padStart(2, '0')}`;
@@ -1037,6 +1048,11 @@ async function start() {
     const dt = (now - last) / 1000; last = now;
     const st = server.update(dt);
     syncTraps(terrain,st.traps); syncBarriers(terrain,st);
+    if (drone.update(st)) {
+      keys.clear(); panelT=0; visT=0;
+      requestAnimationFrame(frame);
+      return;
+    }
     const pan = 300 / R.cam.zoom * dt;
     if (keys.has('w') || keys.has('arrowup')) R.cam.y -= pan; if (keys.has('s') || keys.has('arrowdown')) R.cam.y += pan;
     if (keys.has('a') || keys.has('arrowleft')) R.cam.x -= pan; if (keys.has('d') || keys.has('arrowright')) R.cam.x += pan;

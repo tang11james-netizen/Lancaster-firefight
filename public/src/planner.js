@@ -88,7 +88,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       : name === 'rally' ? 'Tap clear ground outside the objectives. Tap Move rally point again to pan.'
       : tab === 'retreat' ? retreatText
       : name === 'erase' ? 'Tap or drag over waiting blueprints to erase them.'
-      : name === 'traps' ? 'Tap once per tank trap. Deliver a tank trap crate and send engineers to build them.'
+      : name === 'traps' ? 'Tap once per tank trap. Deliver a tank trap crate inside the objective.'
       : name === 'shelter' ? 'Tap to place or drag to rotate. Both ends are entrances. Leave space for the doors.'
       : name==='hasco' ? 'Drag a straight line. The arrow points toward the enemy. Tap Flip before drawing to reverse the wire.'
       : name==='sandbags' ? 'Draw waist-high cover. Troops firing across it from close behind gain accuracy and protection.'
@@ -98,7 +98,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       : name === 'post' ? 'Tap a building to select its floor.'
       : name === 'mines' ? 'Tap for a single mine or drag a line inside the zone.'
       : name ? 'Drag a line inside the zone. Engineers build straight from a matching crate once it is inside the objective.'
-      : tab === 'build' ? (attack ? 'Mark defences here. Bring troops and drop supplies inside the zone to build.' : 'Mark defences, then use Logistics to bring supplies and builders.')
+      : tab === 'build' ? (attack ? 'Mark defences here. Send combat engineers and supplies inside the zone to build.' : 'Deliver supplies inside the zone. Posted troops can help during preparation. Only combat engineers build after that.')
       : tab === 'posts' ? 'Arriving infantry fill posts. Reserves wait indoors and relieve casualties.'
       : 'Choose transport and a load. Vehicles stay here after delivery.');
   };

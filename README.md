@@ -79,6 +79,13 @@ clock expires first. The dashed line near Morecambe marks the area defenders can
 buy, build and move. Combat and capture start at the end of preparation. The attackers can buy their force, deploy on protected roads and give orders, but nothing of theirs moves or
 fires until it ends. The clock shows "Prep" while it runs. The 120-minute game clock starts when it ends.
 
+**Drone view** appears in the attackers’ top bar after three minutes. Choose any objective, use **+** or **−**
+to zoom and drag to pan. Each teammate controls their own view. The feed shows outdoor troops, outdoor
+crates and completed walls, shelters, wire, sandbags and traps. It leaves out blueprints, mines, building
+interiors and passengers. During preparation the ordinary attacking map hides enemy crates and
+fortifications. Viewing the feed does not mark targets for the squad. **Exit drone** returns
+to the previous map position. At six minutes the feed closes automatically.
+
 **Map edges (Dec 16).** The map was trimmed by 1 km on the west, 0.5 km on the east and 0.5 km on the north (`CROP` in
 osm.js). Sainsbury's Morecambe (objective 1) and Lancaster Retail Park (objective 2) fell outside and were dropped. The
 attackers' base moved inland to Low Lane, Torrisholme, about 1 km from the Morecambe Bay shore, and the no-entry line dips
@@ -261,12 +268,11 @@ priority for the selected troops. Leaving the objective can cost you control of 
 - Arriving trucks never stop on top of each other: each one parks at least 11 m from the others inside the objective.
 - **The objective card** at the top of the panel lists the supplies requested (what the blueprints need and what is
   on site), the ammunition (rounds carried and crates there) and the troops requested for posts and squad areas.
-- **Building:** every soldier inside the objective helps build from a crate there, engineers first; only combat
-  engineers lay mines. When preparation ends, anyone assigned to a post or squad area drops the work and goes to it;
-  the idle soldiers and engineers finish the building. Combat engineers always keep building, even when they hold a
-  squad area (Dec 17): while any build job in the objective has supplies, every engineer there works, and an engineer
-  squad with no job of its own joins one under way. With nothing left to build with, idle engineers go into the
-  nearest building in the objective and take cover instead of standing about outside.
+- **Construction** uses supplies delivered inside the objective. During preparation all available troops
+  on foot in the zone can help, including guards, posted specialists and squads assigned to buildings.
+  At six minutes regular troops return to their assignments. Only combat engineers build after that.
+  They can resume partially finished work without paying for the same materials twice. Idle engineers
+  take cover in nearby buildings.
 - **Logistics** sends an idle general truck to collect a squad at the army base, a crate at the warehouse,
   or a remaining crate at another friendly objective. Pick the destination objective first, choose a pickup and
   truck, then press **Send truck**. The driver unloads and waits at the destination.
@@ -539,11 +545,16 @@ mapped area stays plain, and buildings in towns get a paved surround. The map ke
 
 ## Elevation, contours and sight
 
-On first run the browser also downloads elevation tiles (Terrarium format from the free AWS
-Terrain Tiles, built from SRTM and other public data, roughly 3 m per pixel) and builds a height grid
-over the map, cached in the browser. Red contour lines and a light grey hill shading are on by default; press **C** to hide them (the map colours never change). A map grid is on by default (**G** or the Grid button hides it): 1 km squares numbered in km east and north of the map's south-west corner along the screen edges, with finer lines (down to 25 m) as you zoom in. `npm run fetch-map` also builds the elevation grid (`public/data/lancaster-dem.json`, or `npm run fetch-dem` on its own). Note: the free Terrarium data is based on SRTM / EU-DEM, so it is accurate to roughly 25-30 m across and a few metres in height: hills and the river valley are right, small banks and embankments are not. (The Environment Agency's 1 m LiDAR would be much sharper; that is a possible later step.) If the download fails the game works on flat ground and the button is greyed out.
+Lancaster uses a 10 m elevation grid from AWS Terrarium terrain tiles. The underlying data is coarser
+than the grid and can miss narrow embankments. The game loads `public/data/lancaster-dem.json`, then
+tries cached data or downloads the tiles if needed. If those fail, the game offers to reload.
+Run `npm run fetch-dem` to rebuild the grid.
 
-- Hills block line of sight: a ridge hides what is behind it, and standing on a summit lets you see down.
+- **C** toggles the contour lines and hill shading. **G** toggles the numbered kilometre grid.
+  Zooming in adds finer grid lines down to 25 m.
+- Sight follows a straight line between eye heights. The game tests the intervening terrain,
+  building footprints, sloping roofs and trees. A ridge can conceal a squad from the valley
+  while a soldier higher up can see over it. Each storey raises the observer by 2 m.
 - Uphill walking is slower (a 20% slope roughly halves speed), downhill is slightly quicker, and slopes steeper than
   about 45° are impassable.
 - Pathfinding avoids climbs where it can.
@@ -663,14 +674,14 @@ over the map, cached in the browser. Red contour lines and a light grey hill sha
 | OSM feature | In game |
 |---|---|
 | `highway=*` | roads and paths, drawn to width by class, fastest movement |
-| `building=*` | impassable from outside, enterable; height = storeys × 3 m blocks line of sight |
-| `building:levels` | storeys. If missing: `height` ÷ 3 m, else a guess from the building type (house 2, apartments 4, shed 1 …) |
+| `building=*` | 2 m per storey. Residential roofs slope up another 2 m to the ridge |
+| `building:levels` | storeys from the map, or estimated from the height excluding the roof, then from the building type |
 | `barrier=hedge` | 1.8 m high: blocks ground-level line of sight, slows movement, gives cover |
 | garden fences (generated) | 1.4 m: climbable but slow, hide soldiers lying down, a little cover |
 | railway track and lineside fences | track is open ground; the palisade fence is see-through but slow to climb |
 | `bridge=yes` | a deck above the ground: you can only get on or off at the ends, so nobody drops from a road bridge onto the railway (or climbs up from it). Soldiers on a bridge see from 6 m up. You can still walk along the track under it |
 | doors (generated) | soldiers go in and out of a building only through its doors |
-| `natural=tree`, `tree_row`, `wood`, `scrub`, `landuse=forest` | partial cover, thick foliage blocks sight |
+| `natural=tree`, `tree_row`, `wood`, `scrub`, `landuse=forest` | 2 m high. Canopies block sight at ground level |
 | water, river, parks, grass | water impassable; the rest is ground colour |
 
 Higher floors see over hedges and low buildings and get a little more range.
