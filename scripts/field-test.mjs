@@ -139,7 +139,7 @@ console.log('Shared walls, roofs, cover, capture and runner OK');
 {
   const s = start({ cram: 1, truck: 1 });
   const unit = s.units.find(u => u.wpn === 'cram'), truck = s.units.find(u => u.kind === 'truck');
-  assert.equal(G.fundsLeft(s, 'blue'), 71000000);
+  assert.equal(G.fundsLeft(s, 'blue'), 61000000);
   assert.equal(G.fundsLeft(s, 'red'), 100000000);
   assert.equal(truck.loads[0].ammo, 'cram');
   ticks(s, 32); assert.equal(unit.deploy, 'ready');
@@ -186,7 +186,7 @@ console.log('Budget, fire missions, C-RAM, towing and stale targets OK');
   const s = G.createGame(map, terrain, { muster: true, prep: 0, invasion: false });
   send(s, 'buy', { at: 'base', item: 'l118' });
   const gun = s.units.find(u => u.wpn === 'l118');
-  assert.equal(G.fundsLeft(s, 'blue'), 78500000);
+  assert.equal(G.fundsLeft(s, 'blue'), 68500000);
   s.paused = false; ticks(s, 40); gun.smokeShells = 3;
   s.musters.blue.money = 1.5015;
   const enc = new Encoder(), guest = enc.full(s);

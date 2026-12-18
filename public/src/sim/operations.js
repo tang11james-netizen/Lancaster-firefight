@@ -1,3 +1,4 @@
+import { setAccess } from './access.js';
 import { withdraw } from './withdrawal.js';
 // The host owns plans, personnel assignments and truck reservations. The UI sends intent only.
 import { DEFENDER_LIMIT, defenderCount, fitsDrop } from './capacity.js';
@@ -83,6 +84,7 @@ function erasePlans(s,z,cmd) {
 
 export function planCommand(s, ctx, cmd, stopWork) {
   if (!valid(s, cmd)) return;
+  if (cmd.action==='access') return setAccess(s,ctx,cmd);
   if (cmd.action==='retreat' || cmd.action==='haltRetreat') return withdraw(s,ctx,cmd,stopWork);
   const z = s.plans[cmd.zone], o = s.invasion.objectives[cmd.zone];
   if (cmd.action === 'kit') return changeKit(s,z,o,cmd);
@@ -389,7 +391,10 @@ export function goTo(s, ctx, cmd) {
     if (!v?.alive || v.team !== cmd.team || v.kind !== 'truck' || v.fixedGun || v.towGun || v.immobile) continue;
     if (v.trip || v.run || v.convoy) { say(s, v.name+' · finish or cancel its current job first'); continue; }
     if (s.units.some(u => u.alive && u.board === v.id)) { say(s, v.name+' · soldiers are still getting in'); continue; }
-    const spot = stopNear(s,ctx,v,place.x,place.y);
+    const zone=place.id.startsWith('obj-') ? Number(place.id.slice(4)) : -1;
+    const lz=v.heli && cmd.team===roleTeam(s,'defender') && s.plans?.[zone]?.lz;
+    const spot = lz ? landingSpot(s,ctx.terrain,lz.x,lz.y,v,45,(x,y)=>inZone(s.invasion.objectives[zone],x,y) && !barred(s,ctx,v.team,x,y))
+      : stopNear(s,ctx,v,place.x,place.y);
     if (!spot || barred(s,ctx,v.team,...spot) || !driveTo(s,ctx,v,...spot)) { say(s, v.name+' · cannot reach '+place.name); continue; }
     v.idleAt = { id: place.id, name: place.name };
     say(s, v.name+' · going to '+place.name+' to wait there');
@@ -405,7 +410,7 @@ export function cancelTrip(s, truck, reason) {
   if (reason) say(s, truck.name + ' · ' + reason);
 }
 
-export const inUse = (s,k) => k.reserved ||
+export const inUse = (s,k) => k.cache!=null || k.reserved ||
   s.units.some(u=>u.alive && u.run?.retrieve===k.id) ||
   s.units.some(u => u.alive && (u.runner?.crate === k.id || u.fetch?.crate === k.id)) ||
   s.squads.some(q =>

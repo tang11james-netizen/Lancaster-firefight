@@ -3,11 +3,11 @@
 // (unbuilt defences first, then ammunition for the soldiers and guns there), then drive one shared route to it, park
 // apart and set every crate down. The route is made at once and shown on the map; dragging one of its points to
 // another reachable spot changes it for every truck on the mission. The host owns all of this.
-import { findPath } from './terrain.js';
+import { truckPath } from './access.js';
 import { inZone } from './zones.js';
-import { roleTeam } from './invasion.js';
+import { roleTeam, inNoEntry, inNoPlayer } from './invasion.js';
 import { ENG, TRUCK, makeLoad, loadText, rearSeats, rearTaken, seatsTaken, ridersOf, supplyBase, driveVia, dropCrate, driveDestination, nearestVehicleSpot, boardTruck, unloadTruck, freeCrates } from './game.js';
-import { HELI, aloft } from './air.js';
+import { HELI, aloft, landingSpot } from './air.js';
 import { DEFENDER_LIMIT, defenderCount } from './capacity.js';
 import { idleTruck, objectiveNeeds, parkingSpot, atBase } from './operations.js';
 
@@ -64,11 +64,11 @@ export function missionLoads(s, zone, slots) {
 // The route: the road path from the warehouse to the objective, with a few points the player can drag.
 function routeLine(s, ctx, from, points, to) {
   const pts = [...points, [to.x, to.y]], line = [[from.x, from.y]]; let ax = from.x, ay = from.y;
-  for (const [x, y] of pts) { const leg = findPath(ctx.terrain, ax, ay, x, y, [], { vehicle: true }); if (!leg) return null; for (const p of leg) line.push([r1(p[0]), r1(p[1])]); [ax, ay] = [x, y]; }
+  for (const [x, y] of pts) { const leg = truckPath(s,ctx,ax,ay,x,y); if (!leg) return null; for (const p of leg) line.push([r1(p[0]), r1(p[1])]); [ax, ay] = [x, y]; }
   return line;
 }
 function makeRoute(s, ctx, from, to) {
-  const path = findPath(ctx.terrain, from.x, from.y, to.x, to.y, [], { vehicle: true }); if (!path) return null;
+  const path = truckPath(s,ctx,from.x,from.y,to.x,to.y); if (!path) return null;
   const cum = [0]; let prev = [from.x, from.y];
   for (const p of path) { cum.push(cum[cum.length - 1] + Math.hypot(p[0] - prev[0], p[1] - prev[1])); prev = p; }
   const total = cum[cum.length - 1], n = Math.max(1, Math.min(8, Math.round(total / 350))), points = [];
@@ -78,7 +78,7 @@ function makeRoute(s, ctx, from, to) {
     const p = path[i - 1]; if (ground(p)) points.push([r1(p[0]), r1(p[1])]); }
   // keep only points the route can really go through (else the straight road route, with no points)
   const keep = []; let a = [from.x, from.y];
-  for (const p of points) if (findPath(t, a[0], a[1], p[0], p[1], [], { vehicle: true })) { keep.push(p); a = p; }
+  for (const p of points) if (truckPath(s,ctx,a[0],a[1],p[0],p[1])) { keep.push(p); a = p; }
   return routeLine(s, ctx, from, keep, to) ? keep : [];
 }
 
@@ -89,7 +89,8 @@ export function createMission(s, ctx, cmd) {
   const trucks = [...new Set(cmd.trucks || [])].map(id => unit(s, id)).filter(v => missionCraft(s, v, team));
   if (!trucks.length) return say(s, 'Choose at least one idle logistics truck or Chinook');
   const from = supplyBase(s, team); if (!from) return;
-  const park = parkingSpot(s, ctx, trucks[0], o), air = trucks.every(v => v.heli);
+  const air=trucks.every(v=>v.heli);
+  const park=(air && s.plans[cmd.zone].lz) || parkingSpot(s,ctx,trucks[0],o);
   const points = air ? [] : makeRoute(s, ctx, from, park); if (!points) return say(s, 'No road from the warehouse to ' + o.name);
   const m = { id: s.nextId++, team, zone: cmd.zone, name: 'Supply mission to ' + o.name, from: { x: r1(from.x), y: r1(from.y) }, to: { x: park.x, y: park.y }, points, trucks: trucks.map(v => v.id), ...(air ? { air: true } : {}) };
   m.line = air ? [[m.from.x, m.from.y], [m.to.x, m.to.y]] : routeLine(s, ctx, m.from, m.points, m.to); if (!m.line) return say(s, 'No road from the warehouse to ' + o.name);
@@ -124,7 +125,7 @@ export function missionDest(s, ctx, cmd) {
   const m = s.missions?.find(q => q.id === cmd.mission && q.team === cmd.team), o = s.invasion?.objectives[cmd.zone];
   if (!m || !o || !o.drop || cmd.zone < s.inv.cur || cmd.zone === m.zone) return;
   const first = m.trucks.map(id => unit(s, id)).find(v => v?.alive && v.convoy?.id === m.id); if (!first) return;
-  const park = parkingSpot(s, ctx, first, o), points = m.air ? [] : makeRoute(s, ctx, m.from, park);
+  const park = (m.air && s.plans[cmd.zone].lz) || parkingSpot(s, ctx, first, o), points = m.air ? [] : makeRoute(s, ctx, m.from, park);
   if (!points) return say(s, 'No road from the warehouse to ' + o.name);
   Object.assign(m, { zone: cmd.zone, name: 'Supply mission to ' + o.name, to: { x: park.x, y: park.y }, points });
   m.line = m.air ? [[m.from.x, m.from.y], [m.to.x, m.to.y]] : routeLine(s, ctx, m.from, m.points, m.to);
@@ -142,7 +143,15 @@ export function cancelMission(s, cmd) {
 
 // The route points still ahead of a truck (nearer the objective than it is).
 function followRoute(s, ctx, v, m) {
-  if (v.heli) return go(s, ctx, v, m.to.x, m.to.y, []);
+  if (v.heli) {
+    const lz=s.plans[m.zone].lz;
+    const p=lz ? landingSpot(s,ctx.terrain,lz.x,lz.y,v,45,(x,y)=>
+      inZone(s.invasion.objectives[m.zone],x,y) && !inNoEntry(s,ctx,x,y) && !inNoPlayer(s,ctx,x,y))
+      : [m.to.x,m.to.y];
+    if (!p) return false;
+    v.convoy.landing=p;
+    return go(s,ctx,v,...p,[]);
+  }
   const left = Math.hypot(v.x - m.to.x, v.y - m.to.y), ahead = m.points.filter(p => Math.hypot(p[0] - m.to.x, p[1] - m.to.y) < left - 5);
   return driveVia(s, ctx, v, m.to.x, m.to.y, ahead);
 }
@@ -187,7 +196,7 @@ export function missionStep(s, ctx, v, dt) {
     return;
   }
   if (M.phase === 'onRoute') {
-    if (v.heli) { if (reached(v, m.to.x, m.to.y)) { M.phase = 'unloading'; M.t = TRUCK.unload; return; } if (!followRoute(s, ctx, v, m)) return end('nowhere to land at ' + o.name); return; }
+    if (v.heli) { if (M.landing && reached(v,...M.landing)) { M.phase = 'unloading'; M.t = TRUCK.unload; return; } if (!followRoute(s, ctx, v, m)) return end('nowhere to land at ' + o.name); return; }
     if (inZone(o, v.x, v.y) && Math.hypot(v.x - m.to.x, v.y - m.to.y) < 60) {
       M.park = parkingSpot(s, ctx, v, o); M.phase = 'parking';
       if (Math.hypot(v.x - M.park.x, v.y - M.park.y) > 3 && driveVia(s, ctx, v, M.park.x, M.park.y, [])) return;

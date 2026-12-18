@@ -28,7 +28,7 @@ export function clearGround(terrain, x, y) {
   return true;
 }
 export function landingSpot(state, terrain, x, y, self = null, maxR = 400, allowed = null) {
-  const others = state.units.filter(u => u.alive && u.heli && u !== self && !aloft(u));
+  const others = state.units.filter(u => u.alive && u.heli && u !== self && (!aloft(u) || u.order?.fly));
   const taken = (px, py) => others.some(o => Math.hypot(o.x - px, o.y - py) < HELI.apart || (o.order && o.path?.length && Math.hypot(o.path[0][0] - px, o.path[0][1] - py) < HELI.apart));
   const ok = (px, py) => clearGround(terrain, px, py) && !taken(px, py) && (!allowed || allowed(px, py));
   if (ok(x, y)) return [x, y];

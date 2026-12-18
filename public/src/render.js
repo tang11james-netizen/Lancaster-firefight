@@ -1,3 +1,4 @@
+import { COLLECT, defenceZone } from './sim/stores.js';
 import { CRAM, HOLE_RADIUS, SUPPLY_RADIUS, SHELTER } from './sim/field.js';
 import { BASE_RADIUS } from './sim/attack.js';
 import { gridRef } from './grid.js';
@@ -416,7 +417,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(-r, -r); ctx.lineTo(-r / 2, 0); ctx.lineTo(-r, r);
       ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
     }
-    drawInvasion(state, team); drawBases(state, team); drawCrates(state.crates || []); drawBridgeSel(view.bridge); drawRally(view.rally);
+    drawInvasion(state, team); drawBases(state, team); drawCrates(state,team,room); drawBridgeSel(view.bridge); drawRally(view.rally);
     drawJobs(view.jobs || [], view.drawLine);
     drawPlans(state,view.planning,team,view.logistics);
     drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team));
@@ -623,6 +624,23 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.fillStyle = '#300'; ctx.fillRect(u.x - bw / 2, by, bw, r * 0.35); ctx.fillStyle = '#4c4'; ctx.fillRect(u.x - bw / 2, by, bw * u.hp / 100, r * 0.35);
         if (u.sup > 10) { ctx.fillStyle = '#442'; ctx.fillRect(u.x - bw / 2, by - r * 0.5, bw, r * 0.3); ctx.fillStyle = u.sup >= 65 ? '#e0662a' : '#e8b03a'; ctx.fillRect(u.x - bw / 2, by - r * 0.5, bw * u.sup / 100, r * 0.3); }
       }
+      if (u.alive && u.team===team && (u.collect || u.reloadUntil>state.time)) {
+        const k=1/cam.zoom, left=(u.collect?.until ?? u.reloadUntil)-state.time;
+        const duration=u.collect ? COLLECT : u.reloadUntil-u.reloadStart;
+        const progress=1-Math.max(0,Math.min(1,left/duration)), radius=r+3*k;
+        ctx.save(); ctx.lineWidth=3*k;
+        ctx.strokeStyle='#1e272b'; ctx.beginPath(); ctx.arc(u.x,u.y,radius,0,7); ctx.stroke();
+        ctx.strokeStyle=u.collect?'#45f3cb':'#ffde47'; ctx.beginPath();
+        ctx.arc(u.x,u.y,radius,-Math.PI/2,2*Math.PI*progress-Math.PI/2); ctx.stroke();
+        if (cam.zoom>=6 || sel) {
+          const text=(u.collect?'AMMO ':'RELOAD ')+Math.max(1,Math.ceil(left))+'s';
+          ctx.font='bold '+10*k+'px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
+          const w=ctx.measureText(text).width+8*k, y=u.y+radius+10*k;
+          ctx.fillStyle='#162527'; ctx.fillRect(u.x-w/2,y-7*k,w,14*k);
+          ctx.fillStyle=ctx.strokeStyle; ctx.fillText(text,u.x,y);
+        }
+        ctx.restore();
+      }
       if (u.alive && u.broken) { ctx.fillStyle = '#fff'; ctx.font = `bold ${r * 1.6}px system-ui`; ctx.textAlign = 'center'; ctx.fillText('!', u.x + r * 1.5, u.y - r); }
       ctx.globalAlpha = 1;
     }
@@ -653,6 +671,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       const T0 = Math.hypot(e.bx - e.ax, e.by - e.ay) / 18 + 0.5, t = Math.max(0, Math.min(1, 1 - e.ttl / T0)), lift = Math.sin(t * Math.PI) * Math.min(8, T0 * 3);
       ctx.fillStyle = '#5d6b55'; ctx.strokeStyle = '#eee'; ctx.lineWidth = 0.3; ctx.beginPath(); ctx.arc(e.ax + (e.bx - e.ax) * t, e.ay + (e.by - e.ay) * t - lift, 0.7 + lift * 0.06, 0, 7); ctx.fill(); ctx.stroke(); }
     // Team pins when zoomed out: a map pin with a soldier, 'Infantry', and the squad / team.
+    ctx.save();
     if ((view.pins || []).length) {
       ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
       const [PD, PL] = view.team === 'red' ? ['#7a1f14', '#e0705a'] : ['#1d4f8a', '#4d9be6'];   // pins in the player's own colour
@@ -673,6 +692,9 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.font = '12px system-ui'; ctx.strokeText(p.label, sx, py - 14); ctx.fillText(p.label, sx, py - 14);
         ctx.font = 'bold 13px system-ui'; ctx.strokeText(p.title, sx, py - 28); ctx.fillText(p.title, sx, py - 28); }
     }
+    ctx.restore();
+    // Keep the markers above the grid and team pins while choosing access.
+    if (view.planning?.tab==='logistics' && team==='blue') drawAccess(state.plans[view.planning.zone]);
     drawDeploymentPins(view.rally);
     // Selection box (screen space).
     if (box) {
@@ -836,16 +858,42 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (ammo === 'smoke') { ctx.fillStyle = '#e8e8e0'; ctx.fillRect(-1.0 + i * 1.02 + 0.4, -0.85 + j * 0.57, 0.12, 0.52); } }
     ctx.restore();
   }
-  function drawCrates(list) {
+  function drawCrates(state,team,room) {
+    const list=state.crates || [], shown=new Set();
     for (const c of list) { if (c.x < vb[0] || c.x > vb[2] || c.y < vb[1] || c.y > vb[3]) continue;
-      if (c.ammo === 'infantry') {
+      if (c.cache!=null) {
+        // Do not reveal how a defended building is staffed through its supplies.
+        if ((state.inv.cur>c.cache ? c.team===team : c.team!==team) || cam.zoom<1.5) continue;
+        const cut=room?.building!=null && room.building===c.building;
+        if (cut && c.floor!==room.floor) continue;
+        const group=c.building ?? 'outside'+c.cache;
+        if (shown.has(group)) continue;
+        shown.add(group);
+        const stock=list.filter(k=>k.cache===c.cache && k.building===c.building && (!cut || k.floor===room.floor))
+          .sort((a,b)=>a.floor-b.floor);
+        ctx.save(); ctx.translate(c.x,c.y); ctx.scale(.68,.68); crateShape(0,0,'infantry',0); ctx.restore();
+        if (cam.zoom>=3) {
+          const k=1/cam.zoom;
+          ctx.save(); ctx.font='bold '+11*k+'px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
+          stock.forEach((v,i)=>{
+            const y=c.y-1.4-(i*14+7)*k, text=(v.building==null?'Outside':v.floor?'F'+v.floor:'G')+' · '+v.n;
+            const w=ctx.measureText(text).width+10*k;
+            ctx.fillStyle='#214837'; ctx.fillRect(c.x-w/2,y-7*k,w,14*k);
+            ctx.fillStyle='#fff'; ctx.fillText(text,c.x,y);
+          });
+          ctx.restore();
+        }
+        continue;
+      }
+      const local=c.ammo==='infantry' && defenceZone(state,c)>=0;
+      if (c.ammo === 'infantry' && !local) {
         ctx.save(); ctx.strokeStyle = 'rgba(34,106,53,.7)'; ctx.lineWidth = 1.5 / cam.zoom;
         ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]); ctx.beginPath(); ctx.arc(c.x, c.y, SUPPLY_RADIUS, 0, 7); ctx.stroke(); ctx.restore();
       }
       if (cam.zoom < 0.8) { ctx.fillStyle = c.ammo === 'smoke' ? '#7b8577' : c.ammo === 'wire' ? '#4a4d50' : '#56602f'; ctx.fillRect(c.x - 2.5, c.y - 2.5, 5, 5); continue; }
       crateShape(c.x, c.y, c.ammo, c.a);
       if (cam.zoom > 2.5) { const k = 1 / cam.zoom; ctx.font = `bold ${11 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)';
-        const t = c.ammo === 'traps' ? c.n+' tank trap'+(c.n===1?'':'s') : c.ammo === 'sandbags' ? Math.round(c.n)+' m sandbags' : c.ammo === 'infantry' ? 'Infantry · 100 m' : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
+        const t = c.ammo === 'traps' ? c.n+' tank trap'+(c.n===1?'':'s') : c.ammo === 'sandbags' ? Math.round(c.n)+' m sandbags' : c.ammo === 'infantry' ? (local ? (c.unpackAt>state.time ? 'Unpacking · '+Math.ceil(c.unpackAt-state.time)+' s':'Objective supplies') : 'Infantry · 100 m') : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`; ctx.strokeText(t, c.x, c.y - 1.2); ctx.fillStyle = '#3b3320'; ctx.fillText(t, c.x, c.y - 1.2); } }
   }
   // Barbed wire: a concertina, drawn as a dark line with loops along it (the part still being laid grows as the man walks).
   function drawWire(list) {
@@ -920,6 +968,26 @@ export function makeRenderer(canvas, map, assets = {}) {
     if (!blueprint) { ctx.lineWidth=Math.max(1*k,0.25); ctx.strokeStyle='#d3d8c9'; ctx.stroke(); }
     ctx.restore();
   }
+  function planLabel(x,y,text,col) {
+    const k=1/cam.zoom;
+    ctx.font = 'bold ' + 12*k + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(text).width + 12*k;
+    ctx.fillStyle = col; ctx.fillRect(x-w/2,y-9*k,w,18*k);
+    ctx.fillStyle = 'white'; ctx.fillText(text,x,y);
+  }
+  function drawAccess(z) {
+    const k=1/cam.zoom;
+    for (const [point,air] of [[z.gate,false],[z.lz,true]]) if (point) {
+      const {x,y}=point, colour=air?'#11634f':'#224d90', radius=Math.max(10*k,air?10:9);
+      ctx.save(); ctx.beginPath(); ctx.arc(x,y,radius,0,Math.PI*2);
+      ctx.fillStyle='#fff9'; ctx.fill(); ctx.strokeStyle=colour; ctx.lineWidth=2*k; ctx.stroke();
+      ctx.font='bold '+15*k+'px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillStyle=colour; ctx.fillText(air?'H':'↔',x,y);
+      const stacked=air && z.gate && Math.abs(x-z.gate.x)<110*k && Math.abs(y-z.gate.y)<32*k;
+      planLabel(x,stacked?z.gate.y-Math.max(10*k,9)-34*k:y-radius-12*k,air?'CHINOOK':'TRUCK IN / OUT',colour);
+      ctx.restore();
+    }
+  }
   function drawPlans(state,plan,team,logistics) {
     const k = 1/cam.zoom;
     ctx.save();
@@ -927,12 +995,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     for (const {a,b} of state.sandbags || []) bagShape(a, b, '#493a25', '#c9a868');
     for (const h of state.shelters || []) shelterShape(h.x, h.y, null);
     if (team !== 'blue' || !state.plans) { ctx.restore(); return; }
-    function label(x,y,text,col) {
-      ctx.font = 'bold ' + 12*k + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const w = ctx.measureText(text).width + 12*k;
-      ctx.fillStyle = col; ctx.fillRect(x-w/2,y-9*k,w,18*k);
-      ctx.fillStyle = 'white'; ctx.fillText(text,x,y);
-    }
+    const label=planLabel;
     function stroke(line,col) {
       if (line.length === 2 && line[0][0] === line[1][0] && line[0][1] === line[1][1]) {
         ctx.fillStyle = col; ctx.beginPath(); ctx.arc(...line[0], 5*k, 0, 2*Math.PI); ctx.fill(); return;

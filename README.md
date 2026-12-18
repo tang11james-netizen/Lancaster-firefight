@@ -120,14 +120,17 @@ there or remove it. The computer attacker keeps the default HQ.
   Leave **Allow attacking computer HE missions** checked for L118 and mortar HE support.
   Switch it off to keep mortar smoke support without computer HE missions.
   Soldiers spread out on approach and can change route after a nearby friendly casualty.
-  Hearing a shot gives an estimated area to suppress. Identifying an infantry icon takes time.
+  When fired on, attackers can interrupt their advance and return fire or run for cover.
+  A nearby attacker in another squad can pause to help. They fire into the reported area
+  without receiving an enemy icon. A blocked shot can prompt a search for another angle.
   Clusters of HE and smoke impacts add lingering haze.
 - **Attack the computer** starts with computer defenders assigned to the first objective and a
   reserve squad heading to the second. Survivors regroup at the next objective after a capture.
-  Reinforcements come out of the normal defender budget.
+  When defenders run low, the computer can order a supply mission. It reuses a free logistics
+  truck or buys one from its own budget if needed. Reinforcements also cost money.
 - **Practise attacking** leaves the objectives undefended.
 
-**Invasion funds** start at £80M for the defender and £100M for the attacker. Defenders earn £0.1M per minute
+**Invasion funds** start at £70M for the defender and £100M for the attacker. Defenders earn £50,000 per minute
 while at least one soldier is inside the active objective. Attackers earn £20M per capture. A side with nobody
 left on the map and too little money for the cheapest item loses. Each side can have eight of each item in play.
 
@@ -150,7 +153,7 @@ captured objective and return to the starting point. Before the first capture th
 
 Before the first **Go**, tap **Deploy at Objective 1** or open the first objective and choose **Deploy**.
 Choose any unit and use **Choose spot** to move the marker within the zone. Tap **Deploy** to spend its
-usual price from the £80M budget. Units arrive with their standard loads. Trucks arrive empty and there
+usual price from the £70M budget. Units arrive with their standard loads. Trucks arrive empty and there
 are no spare crates. Order extra ammunition from the **Supply warehouse** using **Logistics**.
 
 Each defended objective has **50 places** for living soldiers on foot, including guards, reserves,
@@ -174,12 +177,19 @@ Choose **Move rally point** and tap another clear spot to change it. The dashed 
 direction. Each soldier finds a walkable route, including stairs and doors.
 
 **Start slow retreat** releases available foot soldiers from their posts and squad areas.
-Up to three leave every six seconds at Sneak pace. They face back towards the objective when
-they arrive. Vehicles, gun crews, medics doing rescues and troops already committed to transport
+Two groups take turns every six seconds. One walks at Sneak pace while the other stops,
+faces the objective and can return fire. Both groups pause briefly as they swap. Once only
+one group remains on the move, it walks the rest of the way to the rally point. Vehicles, gun crews, medics doing rescues and troops already committed to transport
 stay out of the order. The panel shows progress and counts anyone who couldn't find a route.
 **Halt retreat** cancels pending departures and stops the march. A direct movement order takes
 priority for the selected troops. Leaving the objective can cost you control of it.
 
+- In **Logistics**, choose **Set truck entrance** and tap a drivable part of the perimeter.
+  The game checks the route to and from the warehouse. Trucks entering and leaving the objective
+  use that crossing. **Set Chinook landing area** marks a separate clearing for supply missions
+  and **Go to** orders. The marker snaps to clear ground within 30 m of the tap. If occupied,
+  the pilot looks for another clear spot within 45 m of the marker inside the objective.
+  Set markers before sending vehicles. **Reset** restores automatic routing for new orders.
 - In **Defences**, tap **Tank traps** and tap once for each trap. One crate supplies ten traps.
   A dashed ring marks each blueprint. Once built, the trap blocks vehicles on both sides.
   Drivers reroute or stop. Soldiers on foot can cross. Drag to draw wire or sandbags.
@@ -414,7 +424,18 @@ number inside a building).
   - A residential roof opens on the second HE hit. Industrial, retail and commercial roofs open on the fifth. Later hits must land in the dark opening to hurt soldiers on the exposed floor. It takes one more hit per floor in a home and two in a larger building of one of the listed types. Smoke leaves roofs intact.
   - A shell or mortar impact within 50 m of any soldier sends the dismounted squad to cover. They resume their destination after 60 seconds without another nearby impact. **Stop** cancels the saved destination.
   - Every soldier carries a sledgehammer. Select infantry inside a building and choose **Break wall** if a neighbour shares a wall at that level. **Cross opening** reuses it from either side.
-  - Choose **Infantry supplies** in a truck's resupply menu. A dropped crate refills ammunition, frag grenades and smoke grenades once per soldier within 100 m. For distant supplies, select the squad and choose **Send runner**. The squad receives its supplies on the runner's return. Both sides can collect dropped ammunition, including compatible shell crates.
+  - Choose **Infantry supplies** in a truck's resupply menu. A delivery inside a defended objective takes
+    12 seconds to unpack. If the troops haven't arrived, the crate waits. The game divides the remaining
+    refill packs according to the number of soldiers assigned to each floor or stationed there. Each occupied
+    floor gets a smaller crate near its centre. Defenders outdoors get a share at the delivery point.
+    Check **Logistics** for stock or zoom in to see ground (G) and upper floor counts.
+  - Stationary defenders on that floor collect supplies automatically at half ammunition or when short of
+    grenades. They take turns and pause firing for six seconds. Moving interrupts collection. The teal
+    **AMMO** ring shows collection progress, and the yellow **RELOAD** ring shows a magazine or belt change.
+    Zoom in or select a soldier to see the seconds remaining. The squad panel shows total and loaded rounds.
+    Capturing the objective gives the attackers access to the remaining stores.
+  - Outside defended objectives, dropped infantry crates still refill soldiers within 100 m once each.
+    For distant supplies, select the squad and choose **Send runner**. Both sides can collect dropped ammunition.
   - **C-RAM** appears under **Air defence**. Its assigned truck moves it and collects its dedicated crates. Its shield and circle show the game unit and its area. It can miss, and each attempt uses a charge. The default maps have no aircraft spawns. Custom scenarios can include flyovers.
 - **Supply trucks** have one fixed driver and two free seats in the cab for passengers. Each crate takes six of the
   18 rear seats. A truck can carry three crates, two crates with six passengers, one crate with

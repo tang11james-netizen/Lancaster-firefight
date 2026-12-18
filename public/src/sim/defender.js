@@ -1,6 +1,8 @@
 // Solo defence uses the same purchases and objective assignments as the player.
 // A reserve squad travels to the next zone while the others hold the active one.
 import { roleTeam } from './invasion.js';
+import { idleTruck } from './operations.js';
+import { inZone } from './zones.js';
 import { objectiveBuildings } from './areas.js';
 
 const roster=['rifle_wpn','rifle_cg','rifle_mk','rifle'];
@@ -16,10 +18,34 @@ export function startDefender(s,ctx,send) {
   defenderStep(s,ctx,send);
 }
 
+// The defending computer pays for transport just like the player. An
+// unloading truck or a crate being unpacked already counts as a delivery.
+function requestAmmo(s,ctx,send,cpu,zone) {
+  if (s.time<(cpu.checkStores||0)) return;
+  cpu.checkStores=s.time+15;
+  const team=cpu.team, o=s.invasion.objectives[zone];
+  if (s.missions?.some(m=>m.team===team && m.zone===zone)) return;
+  const stores=s.crates.filter(k=>k.team===team && k.n && k.ammo==='infantry' && inZone(o,k.x,k.y));
+  if (stores.some(k=>k.cache==null)) return;
+  const low=s.units.some(u=>u.team===team && u.alive && !u.kind && !u.mounted &&
+    u.ammo<=u.maxAmmo*.45 && inZone(o,u.x,u.y) &&
+    !stores.some(k=>k.building===u.building && k.floor===u.floor));
+  if (!low) return;
+  const free=v=>idleTruck(s,v,team) && !v.loads.length;
+  let truck=s.units.find(free);
+  if (!truck) {
+    if (s.units.some(v=>v.alive && v.team===team && v.kind==='truck' && !v.fixedGun && !v.heli && !v.immobile)) return;
+    buy(s,ctx,send,'truck','base');
+    truck=s.units.find(free);
+  }
+  if (truck) send(s,ctx,{team,type:'mission',zone,trucks:[truck.id]});
+}
+
 export function defenderStep(s,ctx,send) {
   const cpu=s.defenderAI, cur=s.inv.cur;
   if (s.winner || s.time<cpu.next || !s.plans[cur]) return;
   cpu.next=s.time+2;
+  requestAmmo(s,ctx,send,cpu,cur);
   const live=new Set(s.units.filter(u=>u.alive && !u.kind && u.team===cpu.team).map(u=>u.id));
   if (s.time>=cpu.buyAt && live.size<24) {
     cpu.buyAt=s.time+75;

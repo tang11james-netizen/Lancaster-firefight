@@ -52,13 +52,13 @@ for (const o of firstSites) {
   for (const [item,n] of Object.entries(DEFAULT_ARMY)) for(let i=0;i<n;i++)
     applyCommand(s,ctx,{type:'buy',team:'blue',at:'objective-1',item});
   assert.equal(s.squads.length,8,'Opening deployment at '+o.name);
-  assert(Math.abs(s.musters.blue.money-53.9)<1e-9);
+  assert(Math.abs(s.musters.blue.money-43.9)<1e-9);
   assert(s.units.every(u=>inZone(o,u.x,u.y)),o.name);
   assert(s.units.filter(u=>u.kind==='truck').every(u=>!u.loads.length));
   for (let i=DEFAULT_ARMY.l118;i<8;i++)
     applyCommand(s,ctx,{type:'buy',team:'blue',at:'objective-1',item:'l118'});
   assert.equal(s.units.filter(u=>u.wpn==='l118' && u.kind==='gun').length,6,'Crowded deployment at '+o.name);
-  assert(Math.abs(s.musters.blue.money-(53.9-(6-DEFAULT_ARMY.l118)*1.5))<1e-9,'Rejected deployments are free');
+  assert(Math.abs(s.musters.blue.money-(43.9-(6-DEFAULT_ARMY.l118)*1.5))<1e-9,'Rejected deployments are free');
   assert(s.units.every(u=>inZone(o,u.x,u.y)),o.name);
 }
 console.log(firstSites.length,'opening defender deployments OK');
@@ -126,7 +126,7 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   const s=createGame(map,t,{muster:true,redArmy:{},defendAI:true,seed:7});
   assert.equal(s.plans[0].areas.length,3);
   assert.equal(s.plans[1].areas.length,1);
-  assert(s.musters.blue.money<80 && s.musters.red.money===100,'computer pays for its own troops');
+  assert(s.musters.blue.money<70 && s.musters.red.money===100,'computer pays for its own troops');
   assert(!s.paused, 'preparation starts immediately');
   for (let i=0;i<20*22;i++) step(s,ctx);
   assert(s.units.some(u=>u.area && u.building!=null),'computer takes up indoor positions');

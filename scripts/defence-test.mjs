@@ -31,7 +31,7 @@ const sq = units => String(units[0].squad);
 assert.equal(G.ENG.wire.crate, 600, 'twice the wire in a crate');
 assert.equal(G.CATALOGUE.find(c => c.id === 'truck').cost, 1, 'logistics truck £1M');
 assert(G.ENG.sandbags.crate >= 270, 'sandbags much cheaper per metre');
-assert(INVASION.income < 2 && INVASION.prep === 360);
+assert(INVASION.income === 0.05 && INVASION.prep === 360);
 
 // Preparation time: attackers can't move, defenders can; the clock starts after it.
 {
@@ -145,7 +145,7 @@ assert(INVASION.income < 2 && INVASION.prep === 360);
   assert(men.every(u=>u.building===0),'no teleporting off the upper floor');
   G.shellImpact(s,ctx,{id:4001,x:8,y:18,team:'red',wpn:'m224',ammo:'smoke'});
   assert(men.every(u=>u.shelter?.resume?.withdrawal));
-  run(s,260);
+  run(s,450);
   assert(men.every(u=>u.floor===0 && u.x<-70 && !u.order),'rallied after sheltering');
   assert(!z.posts[0].unit,'post stays unfilled until new arrivals');
 }
@@ -173,7 +173,9 @@ assert(INVASION.income < 2 && INVASION.prep === 360);
   run(s, 400);
   assert(!s.missions.length && trucks.every(v => !v.convoy && !v.loads.length), JSON.stringify(s.log.slice(-6)));
   const o = s.invasion.objectives[0], here = s.crates.filter(k => Math.abs(k.x - o.x) < 70 && Math.abs(k.y) < 70);
-  assert(here.length >= loads.length, 'every crate set down at the objective');
+  assert.equal(here.filter(k=>k.ammo!=='infantry').length,loads.filter(a=>a!=='infantry').length);
+  assert.equal(here.filter(k=>k.ammo==='infantry').reduce((sum,k)=>sum+k.n,0),
+    loads.filter(a=>a==='infantry').length*G.makeLoad('infantry').n,'all infantry packs delivered');
   assert(Math.hypot(trucks[0].x - trucks[1].x, trucks[0].y - trucks[1].y) > 8, 'trucks parked apart');
   JSON.parse(JSON.stringify(s));
   console.log('supply mission: %d trucks, %d crates (%s), route with %d points', trucks.length, loads.length, [...new Set(loads)].join('/'), m.points.length);
@@ -201,3 +203,90 @@ assert(INVASION.income < 2 && INVASION.prep === 360);
   console.log('supply mission with a squad aboard, redirected to Objective 2; HMG and sniper teams');
 }
 console.log('Preparation, wire, sandbags, shelters, direct building and squad areas, supply missions, troops, HMG and sniper teams OK');
+
+// One pack is one full resupply. Four, two and three soldiers share a delivery.
+{
+  const s=start(), men=buy(s,'rifle');
+  men.forEach((u,i)=>Object.assign(u,{x:5+2*i,y:i<6?20:-10,building:i<6?0:null,
+    floor:i<4?0:i<6?1:0,order:null,path:[],atBase:false}));
+  const a=men[0], b=men[4], c=men[6];
+  for (const u of [a,b,c]) Object.assign(u,{ammo:0,mag:0,frags:0,smoke:0});
+  const truck=buy(s,'truck')[0];
+  Object.assign(truck,{x:0,y:-20,loads:[G.makeLoad('infantry')]});
+  G.dropCrate(s,truck,0,terrain,s.invasion.objectives[0]);
+  const stores=()=>s.crates.filter(k=>k.cache===0);
+  run(s,10);
+  assert(!stores().length && !a.ammo && !b.ammo && !c.ammo);
+  run(s,4);
+  assert.deepEqual(stores().map(k=>k.n),[228,113,171]);
+  assert(stores().filter(k=>k.building===0).every(k=>Math.hypot(k.x-14,k.y-22)<3));
+  assert(a.collect && b.collect && c.collect && !a.ammo);
+  b.floor=2;
+  run(s,6);
+  assert(!b.ammo && !b.collect,'floor change cancels collection, no stock lost');
+  assert(a.ammo===a.maxAmmo && a.frags===2 && a.smoke===a.maxSmoke && c.ammo===c.maxAmmo);
+  assert(a.reloadUntil>s.time && !a.mag,'still has to load the weapon');
+  assert.deepEqual(stores().map(k=>k.n),[227,113,170]);
+  run(s,10);
+  assert(a.mag>0 && !a.reloadUntil && b.ammo===0);
+  b.floor=1;
+  run(s,10);
+  assert(b.ammo===b.maxAmmo && stores()[1].n===112);
+  console.log('Timed issue, floor isolation, finite proportional supplies and magazine reload OK');
+}
+
+// Both craft in the same mission, with a controlled crossing away from
+// the direct road to the warehouse. Check actual positions in both directions.
+{
+  const s=start(), z=s.plans[0], v=buy(s,'truck')[0], h=buy(s,'chinook')[0];
+  const gate={action:'access',key:'gate',x:-65,y:40};
+  send(s,'plan',{...gate,team:'red'});
+  assert(!z.gate);
+  send(s,'plan',gate);
+  assert(z.gate,JSON.stringify(s.log.slice(-3)));
+  send(s,'plan',{action:'access',key:'lz',x:35,y:-30});
+  assert(z.lz);
+  send(s,'mission',{trucks:[v.id,h.id]});
+  const crossed=[];
+  function track(seconds) {
+    let inside=Math.abs(v.x)<65 && Math.abs(v.y)<65;
+    for(let i=0;i<seconds*20;i++) {
+      G.step(s,ctx);
+      const next=Math.abs(v.x)<65 && Math.abs(v.y)<65;
+      if(next!==inside) crossed.push(Math.hypot(v.x-z.gate.x,v.y-z.gate.y));
+      inside=next;
+    }
+  }
+  track(250);
+  assert(!v.convoy && !h.convoy && !v.loads.length && !h.loads.length,JSON.stringify(s.log.slice(-5)));
+  assert(Math.hypot(h.x-z.lz.x,h.y-z.lz.y)<2 && !h.alt,'Chinook used its own landing area');
+  assert(crossed.length===1 && crossed[0]<13,'entrance '+crossed);
+  send(s,'goTo',{dest:'warehouse',trucks:[v.id]});
+  track(150);
+  assert(crossed.length===2 && crossed[1]<13,'exit '+crossed);
+  send(s,'plan',{...gate,reset:true});
+  assert(!z.gate && z.lz);
+  console.log('Mixed delivery, custom landing area and truck entrance and exit OK');
+}
+
+// Computer defence has to buy and route a real supply vehicle.
+{
+  const s=start(), men=buy(s,'rifle');
+  s.defenderAI={team:'blue',next:0,buyAt:1e5,round:0};
+  for (const [i,u] of men.entries()) Object.assign(u,{x:4+i*2,y:20,building:0,atBase:false,path:[],order:null});
+  men[0].ammo=0;
+  const trucks=()=>s.units.filter(v=>v.team==='blue' && v.kind==='truck');
+  run(s,3);
+  assert.equal(trucks().length,1);
+  assert.equal(s.missions.length,1);
+  run(s,20);
+  assert.equal(trucks().length,1);
+  assert.equal(s.missions.length,1);
+  run(s,200);
+  assert(!s.missions.length && men[0].ammo>0,'defending AI received ammunition');
+  s.crates=[]; men[0].ammo=0;
+  run(s,16);
+  assert.equal(trucks().length,1);
+  assert.equal(s.missions.length,1,'uses the idle vehicle again');
+  console.log('Computer defender resupply and truck reuse OK');
+}

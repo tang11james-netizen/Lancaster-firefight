@@ -18,14 +18,34 @@ export function contact(s, u, source) {
   if (armour) u.armourUntil=s.time+7;
   // A short pause lets a moving character turn. Continuous contact must not
   // restart that pause every frame or erase the player's movement order.
-  if (fresh || s.time>(u.replyUntil || 0)+3) u.replyUntil=Math.max(ready,s.time)+3.8+(u.id%3)*.35;
+  const attacker=s.ai?.team===u.team;
+  if (fresh || s.time>(u.replyUntil || 0)+(attacker ? 1.4 : 3))
+    u.replyUntil=Math.max(ready,s.time)+(attacker ? 5 : 3.8)+(u.id%3)*.35;
 }
 
 export function notifySquad(s,alive,u,source) {
   contact(s,u,source);
   if (u.squad==null) return;
-  for (const v of alive) if (v!==u && v.team===u.team && v.squad===u.squad &&
-    Math.hypot(v.x-u.x,v.y-u.y)<45) contact(s,v,source);
+  const help=s.ai?.team===u.team && !u.contact?.armour && u.contact && s.time>=(u.callAgain||0);
+  let helper=null, near=65;
+  for (const v of alive) {
+    if (v===u || !v.alive || v.team!==u.team || v.kind || v.mounted) continue;
+    const d=Math.hypot(v.x-u.x,v.y-u.y);
+    if (v.squad===u.squad) {
+      if (d<45) contact(s,v,source);
+    } else if (help && d<near && v.ammo>v.maxAmmo*.4 && !v.targetId && !v.broken &&
+      !v.medic && !v.shelter && !v.reaction && !v.at && !(v.contact?.until>s.time)) {
+      helper=v; near=d;
+    }
+  }
+  if (helper) {
+    // One nearby attacker can pause to help another squad. Copy the
+    // reported area only, without a shooter ID or a live position.
+    const {x,y,r}=u.contact;
+    helper.contact={x,y,r,ready:s.time+1.2,until:s.time+4,armour:false};
+    helper.replyUntil=s.time+4;
+    u.callAgain=s.time+8;
+  }
 }
 
 // Compare nearby participants with recent activity. The bonus fades on its own
@@ -42,7 +62,7 @@ export function updatePressure(s,u,alive) {
   u.pressure=Math.min(1,Math.max(0,incoming-support)/4);
 }
 
-export const replying=(s,u)=>u.contact && s.time>=u.contact.ready && s.time<u.replyUntil &&
+export const replying=(s,u)=>u.contact && s.time<u.contact.until && s.time>=u.contact.ready && s.time<u.replyUntil &&
   !u.shelter && !u.broken && !u.runner && !u.breach && !u.work && !u.board && !u.pickup &&
   !u.rescue && !u.patientOf && !u.medic && (u.ammo>0 || u.at?.n>0);
 
@@ -61,10 +81,14 @@ export function react(s,t,u) {
     }
   }
   if (u.kind || u.hide || u.mounted || u.broken || u.shelter || u.work || u.pickup ||
-    u.board || u.runner || u.breach || u.station || u.rescue || u.patientOf || u.building!=null || u.area ||   // defenders stay inside their area
+    u.board || u.runner || u.breach || u.station || u.order?.withdrawal || u.rescue || u.patientOf || u.building!=null || u.area ||   // defenders stay inside their area
     u.layer || u.fetch || u.medic || u.order?.kind==='cross' || s.time<u.nextReaction) return;
   const armour=s.time<u.armourUntil;
-  if (!armour && !(u.sup>=52 && u.contact?.until>s.time)) return;
+  const incoming=u.contact?.until>s.time && !u.contact.armour && s.time>=u.contact.ready;
+  const exposed=s.ai?.team===u.team && s.time-u.shotAt<3;
+  // Try nearby cover sooner if unable to answer or caught in the open.
+  const cannotReply=!u.ammo || u.reloadUntil>s.time || s.time-u.blocked<1 || s.time-u.noAngle<1;
+  if (!armour && !(incoming && (u.sup>=52 || (exposed && (cannotReply || u.sup>=28 || u.id%3===0))))) return;
   u.nextReaction=s.time+14+(u.id%5);
   if (holdsFixedPost(s,u) || armour && u.at?.n>0) return;
   const path=findPath(t,u.x,u.y,u.x,u.y,[],{seekCover:true,startLayer:u.layer});

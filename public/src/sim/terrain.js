@@ -329,6 +329,7 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
       if (!dx && !dy) continue;
       const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
       const ni = ny * w + nx, dist = dx && dy ? 1.414 : 1;
+      if (opts.crossing && !opts.crossing(cc,ni)) continue;
       if (up) {
         if (onDeck(ni)) { const nst = N + deckId[ni]; if (!closed[nst] || stamp[nst] !== run) relax(cur, ni, nst, dist); }     // along the deck
         if (ramp[cc] && railOK(cc, ni)) { const c = cost(ni); if (c !== Infinity && doorOK(cc, ni)) relax(cur, ni, ni, c * dist + changeLayer); } // step off at the end
@@ -364,7 +365,25 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   }
   if (pts.length) pts[pts.length - 1] = [tx, ty, goalLayer]; else pts.push([tx, ty, goalLayer]);
   if (opts.raw || opts.indoor!=null) return pts;
-  walkBit = bit; try { return alongRoads(terrain, pts, veh, allow, sx, sy, startLayer && onDeck(sc) ? 1 : 0); } finally { walkBit = 0; }
+  walkBit = bit;
+  try {
+    const route=alongRoads(terrain,pts,veh,allow,sx,sy,startLayer && onDeck(sc)?1:0);
+    // String pulling can cut across a gated perimeter. Keep the original
+    // grid bends if smoothing would create a forbidden crossing.
+    if (opts.crossing) {
+      let x=sx,y=sy,last=sc;
+      for (const [a,b] of route) {
+        const n=Math.ceil(Math.hypot(a-x,b-y));
+        for (let j=1;j<=n;j++) {
+          const next=terrain.at(x+(a-x)*j/n,y+(b-y)*j/n);
+          if (next!==last && !opts.crossing(last,next)) return pts;
+          last=next;
+        }
+        x=a; y=b;
+      }
+    }
+    return route;
+  } finally { walkBit = 0; }
 }
 
 // The nearest point on a road's centre line to (x, y), if (x, y) is on that road: same layer (a bridge deck or the

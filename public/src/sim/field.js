@@ -1,5 +1,6 @@
 // Orders that temporarily interrupt a soldier's normal movement.
 // Only geometry is cached across games. Damage and openings belong to a match.
+import { defenceZone } from './stores.js';
 import { T, findPath } from './terrain.js';
 
 export const SUPPLY_RADIUS = 100;
@@ -195,7 +196,7 @@ export function takeCover(s, ctx, hit, stopWork) {
 function needs(u) {
   return u.ammo < u.maxAmmo || u.frags < 2 || u.smoke < u.maxSmoke || (u.glHe != null && (u.glHe < 1 || u.glSmoke < 4));
 }
-function refill(u) {
+export function refill(u) {
   u.ammo = u.maxAmmo; u.frags = 2; u.smoke = u.maxSmoke; if (u.glHe != null) { u.glHe = 1; u.glSmoke = 4; }   // grenade launcher (game.js GL)
 }
 const unused = (k, u) => !k.used?.includes(u.id);
@@ -204,10 +205,10 @@ function issue(k, u) {
   k.n--;
 }
 export function supplyNearby(s, k) {
-  if (k.reserved || k.ammo !== 'infantry') return;
+  if (k.reserved || k.cache!=null || k.ammo !== 'infantry' || defenceZone(s,k)>=0) return;
   for (const u of s.units) {
     if (k.n <= 0) break;
-    if (onFoot(u) && !u.runner && needs(u) && distance(u, k) <= SUPPLY_RADIUS && unused(k, u)) {
+    if (onFoot(u) && !u.runner && defenceZone(s,u)<0 && needs(u) && distance(u, k) <= SUPPLY_RADIUS && unused(k, u)) {
       issue(k, u);
       refill(u);
     }
@@ -217,10 +218,10 @@ const members = (s, u) => s.units.filter(p => p.squad === u.squad && onFoot(p));
 export function sendRunner(s, ctx, units) {
   for (const squad of new Set(units.filter(u => u.hammer && u.kind !== 'crew').map(u => u.squad))) {
     const group = members(s, { squad });
-    if (group.some(u => u.runner)) continue;
+    if (group.some(u => u.runner || defenceZone(s,u)>=0)) continue;
     const u = group.slice().reverse().find(p => available(p) && !p.breach && !p.order?.lead);
     if (!u) continue;
-    const crates = s.crates.filter(k => !k.reserved && k.ammo === 'infantry' && k.n > 0 &&
+    const crates = s.crates.filter(k => !k.reserved && k.cache==null && k.ammo === 'infantry' && defenceZone(s,k)<0 && k.n > 0 &&
       group.some(p => needs(p) && unused(k, p) && distance(p, k) > SUPPLY_RADIUS));
     crates.sort((a, b) => distance(a, u) - distance(b, u));
     const resume = objective(u), home = { x: u.x, y: u.y, building: u.building, floor: u.floor, layer: u.layer };
@@ -254,7 +255,7 @@ function runnerStep(s, ctx, u) {
     if (walk(ctx.terrain, u, { x, y, building, floor, layer })) return;
     log(s, u.name + ' cannot reach the squad');
   } else {
-    for (const p of group) if (r.carry.includes(p.id)) refill(p);
+    for (const p of group) if (r.carry.includes(p.id) && defenceZone(s,p)<0) refill(p);
     log(s, u.name + (r.carry.length ? ' resupplied the squad' : ' returned empty-handed'));
   }
   u.runner = null;
@@ -265,10 +266,9 @@ export function fieldStep(s, ctx, u, dt) {
   if (u.broken) { u.runner = null; u.breach = null; return; }
   if (u.shelter) {
     if (s.time + 1e-8 < u.shelter.until) return;
-    const { resume:goal, since } = u.shelter;
+    const { resume:goal } = u.shelter;
     u.shelter = null;
     halt(u);
-    if (goal?.withdrawal && goal.departAt>since) goal.departAt=s.time+goal.delay;
     if (goal && !walk(ctx.terrain, u, goal)) log(s, u.name + ' cannot return to the objective');
   }
   if (u.runner) runnerStep(s, ctx, u);
