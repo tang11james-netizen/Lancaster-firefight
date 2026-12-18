@@ -10,7 +10,7 @@ import { lineOfSight } from '../public/src/sim/terrain.js';
 import { LANCASTER_BBOX, roadWidth } from '../public/src/sim/osm.js';
 
 assert.equal(estimateLevels({ building: 'house', 'building:levels': '3' }).levels, 3);
-assert.equal(estimateLevels({ building: 'yes', height: '12' }).levels, 4);
+assert.equal(estimateLevels({ building: 'yes', height: '12' }).levels, 6);
 assert.equal(estimateLevels({ building: 'apartments' }).source, 'type');
 
 const map = osmToGameMap(makeFixture(), FIXTURE_BBOX);

@@ -1,8 +1,9 @@
-import { HASCO, SUPPLIES, PER_METRE, climbStep, offset, local, supported, wallBlock } from './fortifications.js';
+import { HASCO, SUPPLIES, PER_METRE, climbStep, offset, local, supported } from './fortifications.js';
 // Authoritative game simulation. No DOM, no rendering: the same module can run in a
 // Node/WebSocket server later. All game state is plain JSON (serialisable snapshot);
 // players change it only by sending commands through applyCommand().
 import { SMALL } from './smallmap.js';
+import { DRONE_START } from './drone.js';
 import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, inNoPlayer, inNoAttack, inRally, closeCells, roleTeam, ATTACKER_BASE, frozen, inPrep } from './invasion.js';
 import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
 import { luneCrossings } from './bridges.js';
@@ -252,7 +253,7 @@ export function spotterFor(state, terrain, team, x, y) {
     if (!u.alive || u.team !== team || u.mounted || isVehicle(u) || u.broken) continue;
     const d = Math.hypot(x - u.x, y - u.y); if (d > Math.max(GUN.spot, viewRange(u)) || d >= bd) continue;
     if (smokeBlocks(state, u.x, u.y, x, y)) continue;
-    if (d > 3 && !lineOfSight(terrain, u.x, u.y, eyeHeight(u), x, y, 2, [u.building, tb].filter(b => b != null)).clear) continue;
+    if (!lineOfSight(terrain, u.x, u.y, eyeHeight(u), x, y, 2, [u.building, tb].filter(b => b != null)).clear) continue;
     best = u; bd = d;
   }
   return best;
@@ -410,7 +411,7 @@ export function buildingAt(terrain, x, y) {
 export const isPinned = u => u.sup >= PINNED_AT;
 // Eye height above the ground: upstairs adds storeys, being pinned means lying prone.
 // On a bridge deck (layer 1) the soldier is well above the ground under the bridge.
-export const eyeHeight = u => u.heli || u.door ? HELI.eye + (u.alt || 0) : u.kind === 'truck' ? TRUCK.eye + (u.layer ? DECK_HEIGHT : 0) : u.kind === 'gun' ? (u.carried ? 1 : GUN.eye) + (u.layer ? DECK_HEIGHT : 0) : u.kind === 'tank' ? TANK.eye + (u.layer ? DECK_HEIGHT : 0) : (u.building != null ? u.floor * STOREY_HEIGHT + 1.5 : u.onStep ? 2.65 : isPinned(u) ? 0.5 : 1.5) + (u.layer ? DECK_HEIGHT : 0);
+export const eyeHeight = u => u.heli || u.door ? HELI.eye + (u.alt || 0) : u.kind === 'truck' ? TRUCK.eye + (u.layer ? DECK_HEIGHT : 0) : u.kind === 'gun' ? (u.carried ? 1 : GUN.eye) + (u.layer ? DECK_HEIGHT : 0) : u.kind === 'tank' ? TANK.eye + (u.layer ? DECK_HEIGHT : 0) : (u.building != null ? (u.floor || 0) * STOREY_HEIGHT + 1.5 : u.onStep ? 2.65 : isPinned(u) ? 0.5 : 1.5) + (u.layer ? DECK_HEIGHT : 0);
 
 function nearestOpen(terrain, x, y) {
   const [cx, cy] = terrain.toCell(x, y);
@@ -1713,9 +1714,17 @@ function startFlee(state, ctx, u) {
 export function step(state, ctx, dt = TICK) {
   if (state.paused || state.winner) return;
   const { map, terrain } = ctx;
-  const prep=inPrep(state);
+  const wasPreparing=inPrep(state);
   syncTraps(terrain,state.traps); syncBarriers(terrain, state);
   state.time += dt; state.tick++;
+  // Avoid a one-tick delay at the two preparation boundaries.
+  for (const seconds of [DRONE_START,state.invasion?.prep]) if (Math.abs(state.time-seconds)<1e-8) state.time=seconds;
+  const prep=inPrep(state), handover=wasPreparing && !prep;
+  if (handover) {
+    const helpers=state.units.filter(u=>u.work?.plan && !u.eng);
+    stopWork(state,helpers);
+    for (const u of helpers) { u.path=[]; u.order=null; u.stairsLeft=0; }
+  }
   { const Z = state.invasion?.noPlayer || null; if (ctx.terrain._closedFor !== Z) { if (Z) closeCells(ctx.terrain, Z); else { ctx.terrain.closed = null; ctx.terrain._closedFor = null; } } }   // the no-player zone on this terrain (a reloaded or different game)
   if (!prep) respondTogether(state,terrain);
   rotateWatch(state,terrain,throwClear,prep ? null : throwSmoke);
@@ -1798,7 +1807,7 @@ export function step(state, ctx, dt = TICK) {
   }
   terrain.buildingWire=false;
   for (const u of state.units) if (isVehicle(u) && u.alive && !u.carried) vehicleHazards(state, ctx, u);   // wire flattened, mines set off
-  if (state.tick % 20 === 0) {
+  if (state.tick % 20 === 0 || handover) {
     sweepJobs(state);
     if (state.plans) runPlans(state, ctx);
     if (!prep) armourStep(state, ctx, canSee, AT);
@@ -2257,7 +2266,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
     }
     if (!aim) { u.noAngle=state.time; u.cooldown=.35; return; }
     u.facing=Math.atan2(aim[1]-u.y,aim[0]-u.x);
-  } else if (state.tick % 10 === u.id % 10) u.supSees = lineOfSight(ctx.terrain, u.x, u.y, eyeHeight(u), f.x, f.y, 1.5, [u.building, buildingAt(ctx.terrain, f.x, f.y)].filter(b => b != null)).clear || d < 30;   // a house as the area: its walls are what they shoot at
+  } else if (state.tick % 10 === u.id % 10) u.supSees = lineOfSight(ctx.terrain, u.x, u.y, eyeHeight(u), f.x, f.y, 1.5, [u.building, buildingAt(ctx.terrain, f.x, f.y)].filter(b => b != null)).clear;   // a house as the area: its walls are what they shoot at
   if (!memory && !u.supSees) return;
   u.supActive = !memory;
   if (u.kind === 'tank') { u.turretGoal = Math.atan2(f.y - u.y, f.x - u.x); if (angDiff(u.turret, u.turretGoal) > 0.08) return; }   // the turret swings onto it first
@@ -2268,8 +2277,8 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
     aim=[f.x+Math.cos(a)*r,f.y+Math.sin(a)*r];
   }
   const [bx,by]=aim;
-  if (ctx.terrain.wallCount && wallBlock(ctx.terrain,u.x,u.y,ctx.terrain.groundAt(u.x,u.y)+eyeHeight(u),
-      bx,by,ctx.terrain.groundAt(bx,by)+1.5)) { u.noAngle=state.time; return; }
+  if (!lineOfSight(ctx.terrain,u.x,u.y,eyeHeight(u),bx,by,1.5,
+      [u.building,buildingAt(ctx.terrain,bx,by)].filter(b=>b!=null)).clear) { u.noAngle=state.time; return; }
   if (u.kind !== 'tank' && friendInLine(alive, u, bx, by)) { u.cooldown = 0.4; u.blocked = state.time; return; }   // a friend in the way
   u.cooldown = W.interval * (1.1 + rng(state) * 0.4); u.ammo = Math.max(0, u.ammo - spend(u,W.burst)); u.lastShot = state.time; markShot(state, u, W.burst > 3 ? 2 : 1);
   state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit: false, team: u.team, src: u.door ? u.vehicle : u.id, snd: W.snd, ttl: 0.15 });
@@ -2281,8 +2290,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
     // Nearby teammates can hear the report even if the shot missed them.
     if (state.ai?.team===o.team && !(o.contact?.until>state.time)) notifySquad(state,alive,o,u);
     else contact(state,o,u);
-    if (memory || ctx.terrain.wallCount && wallBlock(ctx.terrain,u.x,u.y,
-      ctx.terrain.groundAt(u.x,u.y)+eyeHeight(u),o.x,o.y,ctx.terrain.groundAt(o.x,o.y)+eyeHeight(o))) continue;
+    if (memory || !canSee(ctx.terrain,u,o,state)) continue;
     if (dd < 1.2 && !o.ducked && rng(state) < (o.building != null ? 0.05 : 0.15)) { o.hp -= W.dmg; o.morale -= 6;
       if (o.hp <= 0) { o.alive = false; o.hp = 0; o.order = null; o.path = []; lostVehicle(state, o); state.log.push({ team: o.team, t: state.time, msg: `${o.name} was killed` }); } }
   }
@@ -2411,6 +2419,22 @@ function fireGL(state, ctx, u, tgt, d, alive) {
   atBurst(state, ctx, u, GL, tgt, hit, bx, by, alive, GL.short);
 }
 
+// The endpoint building is transparent to the main ray through a window.
+// A steep ray can hit the ceiling or floor first, particularly under aircraft.
+function throughWindow(t,u,other) {
+  if (depthTowards(t,u.x,u.y,u.building,other.x,other.y)>WINDOW) return false;
+  const height=eyeHeight(u), floor=(u.floor||0)*STOREY_HEIGHT;
+  const rise=t.groundAt(other.x,other.y)+eyeHeight(other)-t.groundAt(u.x,u.y)-height;
+  if (!rise) return true;
+  const fraction=(floor+(rise>0 ? STOREY_HEIGHT : 0)-height)/rise;
+  if (fraction>=1 || fraction<0) return true;
+  const x=u.x+(other.x-u.x)*fraction, y=u.y+(other.y-u.y)*fraction;
+  for (let node=t.sight.get(t.at(x,y));node;node=node.next) {
+    if (node.shape.id===u.building && pointInPoly(x,y,node.shape.poly)) return false;
+  }
+  return true;
+}
+
 export function canSee(terrain, a, b, state) {
   const d = Math.hypot(a.x - b.x, a.y - b.y);
   let outside = true;   // does the line between them go through the open air (false: only through a hole in a shared wall)
@@ -2424,10 +2448,10 @@ export function canSee(terrain, a, b, state) {
     if (!outside && !(state && a.floor === b.floor && opening(state, a.building, b.building, a.floor))) return false;
   }
   if (b.ducked && !isVehicle(b) && a.team !== b.team) return false;   // a fixed post down behind the wall (reloading or hiding)
-  if (!terrain.wallCount && d < 3 && a.building === b.building && a.layer === b.layer) return true;
+  if (a.building!=null && a.building===b.building && (a.floor||0)!==(b.floor||0)) return false;
   // Windows (Dec 17): from outside a building you see only the men near the wall that faces you, and they only see out that way.
-  if (outside && b.building != null && a.building !== b.building && !isVehicle(b) && depthTowards(terrain, b.x, b.y, b.building, a.x, a.y) > WINDOW) return false;
-  if (outside && a.building != null && a.building !== b.building && !isVehicle(a) && depthTowards(terrain, a.x, a.y, a.building, b.x, b.y) > WINDOW) return false;
+  if (outside && b.building != null && a.building !== b.building && !isVehicle(b) && !throughWindow(terrain,b,a)) return false;
+  if (outside && a.building != null && a.building !== b.building && !isVehicle(a) && !throughWindow(terrain,a,b)) return false;
   if (state && state.smoke && state.smoke.length) {   // thick smoke in the way
     const m = smokeOn(state.smoke, state.time, a.x, a.y, b.x, b.y);
     if (m >= SMOKE.block) {
@@ -3055,7 +3079,7 @@ function engineerStep(state, ctx, u, dt) {
   const done = () => { u.work = null; if (T_.every(t => t.s >= 2) && !state.units.some(v => v.alive && v.work && v.work.key === W.key)) finishJob(state, g); };
   if (W.phase === 'fetch') {
     if (!T_.some(t => t.s === 0)) { done(); return false; }
-    if (pooled) { W.phase='take'; W.t=1; u.order=null; u.path=[]; return true; }
+    if (pooled || job.planId && T_.some(t=>t.s===0 && t.paid)) { W.phase='take'; W.t=1; u.order=null; u.path=[]; return true; }
     if (!crate || crate.n <= 0) { u.work = null; return false; }
     // Objective plans (Yusuf, Dec 16): while the supplies are inside the objective the engineers build straight from
     // them, wherever they are in it: no walking back and forth to the crate. The crate still runs down.
@@ -3091,21 +3115,29 @@ function engineerStep(state, ctx, u, dt) {
       }
       t.s=1; W.tasks.push(i);
     } else {
-      if (!crate || crate.n<=0) { u.work=null; return true; }
-      for(let i=0;i<T_.length && W.tasks.length<E.carry && crate.n>=1;i++) if(T_[i].s===0) {
-        T_[i].s=1; crate.n--; W.tasks.push(i);
+      for(let i=0;i<T_.length && W.tasks.length<E.carry;i++) {
+        const task=T_[i];
+        if(task.s!==0 || !task.paid && !(crate?.n>=1)) continue;
+        if(!task.paid) { crate.n--; task.paid=true; }
+        task.s=1; W.tasks.push(i);
       }
-      if(!crate.n) state.crates=state.crates.filter(k=>k!==crate);
+      if(crate && !crate.n) state.crates=state.crates.filter(k=>k!==crate);
     }
     if (!W.tasks.length) { done(); return true; }
     W.phase = 'go'; return true;
   }
   const t = T_[W.tasks[0]];
   if (!t) { W.phase = 'fetch'; W.tasks = []; return false; }
-  const [sx,sy]=t.p || t.a;
   if (W.phase === 'go') {
-    if (Math.hypot(u.x - sx, u.y - sy) < 1.5) { W.phase = 'lay'; W.t = E.dig || 0; u.order = null; u.path = []; u.building = null; u.floor = 0;
-      if (!t.p) { const walls = state[job.what] ||= []; walls.push(W.wire = { id: state.nextEffect = (state.nextEffect || 0) + 1, team: u.team, a: t.a, b: [...t.a], to: t.b }); }
+    const partial=t.partial!=null && state[job.what]?.find(w=>w.id===t.partial && w.to);
+    const [sx,sy]=t.p || partial?.b || t.a;
+    if (!u.floor && Math.hypot(u.x - sx, u.y - sy) < 1.5) { W.phase = 'lay'; W.t = t.remaining ?? E.dig ?? 0; u.order = null; u.path = []; u.building = null; u.floor = 0;
+      if (partial) W.wire=partial;
+      else if (!t.p) {
+        const walls=state[job.what] ||= [];
+        t.partial=state.nextEffect=(state.nextEffect||0)+1;
+        walls.push(W.wire={id:t.partial,team:u.team,a:t.a,b:[...t.a],to:t.b});
+      }
       return true; }
     if (!u.path.length && !walkTo(state, ctx, u, sx, sy)) { t.s = 3; W.tasks.shift(); W.phase = W.tasks.length ? 'go' : 'fetch'; }
     return false;
@@ -3121,7 +3153,7 @@ function engineerStep(state, ctx, u, dt) {
       W.wire = null; t.s = 2; W.tasks.shift(); W.phase = W.tasks.length ? 'go' : 'fetch'; if (W.phase === 'fetch' && !T_.some(q => q.s === 0)) done(); }
     return true;
   }
-  W.t -= dt; if (W.t > 0) return true;
+  W.t -= dt; t.remaining=W.t; if (W.t > 0) return true;
   const pieces = job.what === 'shelter' ? (state.shelters ||= []) : (state[job.what] ||= []);
   pieces.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, team: u.team, x: t.p[0], y: t.p[1], angle:t.angle||0 });
   if (job.what==='traps') syncTraps(ctx.terrain,state.traps);
@@ -3139,7 +3171,7 @@ function finishJob(state, g) {
       delete h.job.shared; const plan = [...state.plans,...(state.attackPlans||[])].flatMap(z => z.jobs).find(j => j.id === job.planId); if (plan) plan.squad = sq.id; g.job = null; return; }
   }
   const laid = job.tasks.filter(t => t.s === 2).length;
-  state.log.push({ team: state.units.find(v=>g.unitIds.includes(v.id))?.team, t: state.time, msg: job.what==='hasco' ? g.name+' built a HASCO wall' : job.what === 'traps' ? g.name+' built '+laid+' tank trap'+(laid===1?'':'s') : job.what === 'shelter' ? g.name+' built '+laid+' indirect fire shelter'+(laid===1?'':'s') : job.what === 'sandbags' ? g.name + ' finished ' + laid + ' sandbag sections' : job.what === 'wire' ? `${g.name}: barbed wire laid (${laid} of ${job.tasks.length} lengths)` : `${g.name}: ${laid} of ${job.tasks.length} anti-tank mines laid` });
+  if (laid) state.log.push({ team: state.units.find(v=>g.unitIds.includes(v.id))?.team, t: state.time, msg: job.what==='hasco' ? g.name+' built a HASCO wall' : job.what === 'traps' ? g.name+' built '+laid+' tank trap'+(laid===1?'':'s') : job.what === 'shelter' ? g.name+' built '+laid+' indirect fire shelter'+(laid===1?'':'s') : job.what === 'sandbags' ? g.name + ' finished ' + laid + ' sandbag sections' : job.what === 'wire' ? `${g.name}: barbed wire laid (${laid} of ${job.tasks.length} lengths)` : `${g.name}: ${laid} of ${job.tasks.length} anti-tank mines laid` });
   if (job.planId) {
     const plan = [...state.plans,...(state.attackPlans||[])].flatMap(z => z.jobs).find(j => j.id === job.planId);
     if (plan) {
@@ -3152,10 +3184,18 @@ function finishJob(state, g) {
 }
 // Every second: a job nobody is working on any more ends; pieces a man dropped (he was hit, or got a new order) open again.
 function sweepJobs(state) {
-  for (const sq of state.squads || []) for (const g of [sq, ...(sq.teams || [])]) { if (!g.job) continue; const key = g.key ? `${sq.id}${g.key}` : String(sq.id);
-    const busy = state.units.filter(u => u.alive && u.work && u.work.key === key), held = new Set(busy.flatMap(u => u.work.tasks || []));
-    g.job.tasks.forEach((t, i) => { if (t.s === 1 && !held.has(i)) t.s = 0; });
-    if (!busy.length) finishJob(state, g); }
+  // Squads can share the same task array. Check reservations across all of
+  // them before releasing a piece or transferring ownership of a job.
+  const held=new Set(),busy=new Set();
+  for(const u of state.units) if (u.alive && u.work) {
+    const w=u.work, job=groupOf(state,w.key)?.job;
+    busy.add(w.key);
+    for (const i of w.tasks||[]) if (job) held.add(job.tasks[i]);
+  }
+  for (const sq of state.squads || []) for (const g of [sq,...(sq.teams||[])]) if (g.job) {
+    for(const t of g.job.tasks) if(t.s===1 && !held.has(t)) t.s=0;
+    if(!busy.has(g.key ? `${sq.id}${g.key}` : String(sq.id))) finishJob(state,g);
+  }
   for (const u of state.units) if (u.work && !u.alive) u.work = null;
 }
 // Barbed wire: how far along a piece of wire is a point, and is it caught in it?

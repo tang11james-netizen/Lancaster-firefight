@@ -47,6 +47,7 @@ export function changeKit(s,z,o,cmd) {
 export function releaseStation(s,p) {
   const u=byId(s,p.unit);
   if (u?.order?.post===p.id) { u.order=null; u.path=[]; u.stairsLeft=0; }
+  if (u?.returnPost===p.id) delete u.returnPost;
   if (u?.station===p.id) {
     endRescue(s,u);
     u.station=null;
@@ -70,6 +71,10 @@ export function staffPositions(s,t,z,team,soldiers,walk) {
     if (!u) { p.unit=null; continue; }
     if (u.alive && u.work?.plan && u.team===team && inPrep(s)) { assigned.set(u.id,p); continue; }   // building until the preparation time ends
     const here=sameRoom(u,p) && dist(u,p)<0.7;
+    if (u.returnPost===p.id && available(u) && !u.order && !relieved(u)) {
+      delete u.returnPost;
+      if (!here) walk(t,u,p);
+    }
     if (!available(u) || u.team!==team || relieved(u) || !!u.medic!==(p.slot==='medic') ||
         (!u.rescue && (u.order ? u.order.post!==p.id : !here))) releaseStation(s,p);
     else assigned.set(u.id,p);

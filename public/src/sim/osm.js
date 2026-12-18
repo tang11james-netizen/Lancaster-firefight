@@ -28,7 +28,9 @@ export function wallKind(t) {
 }
 const inDetailArea = el => !!el.geometry && el.geometry.some(g => g && DETAIL_AREAS.some(a => g.lat >= a.south && g.lat <= a.north && g.lon >= a.west && g.lon <= a.east));
 export const BARRIER_QUERY = bb => `way["barrier"~"^(wall|fence|retaining_wall|city_wall|guard_rail|handrail|jersey_barrier|kerb)$"]${bb};way["man_made"="embankment"]${bb};`;
-export const STOREY_HEIGHT = 3; // metres per storey
+export const STOREY_HEIGHT=2, ROOF_RISE=2;
+const homes=new Set(['house','detached','semidetached_house','terrace','residential','bungalow','farm','apartments','cabin']);
+export const residential=type=>homes.has(type);
 import { addDetail } from './detail.js';
 // Across the river (Skerton and the far bank) only the roads and railways are kept, up to this far from the
 // river, on a plain background. Beyond the M6 stays blank.
@@ -149,7 +151,7 @@ export function estimateLevels(tags) {
   const lv = parseFloat(tags['building:levels']);
   if (Number.isFinite(lv) && lv > 0) return { levels: Math.min(20, Math.round(lv)), source: 'osm' };
   const h = parseFloat(tags.height || tags['building:height']);
-  if (Number.isFinite(h) && h > 0) return { levels: Math.max(1, Math.round(h / STOREY_HEIGHT)), source: 'height' };
+  if (Number.isFinite(h) && h > 0) return { levels: Math.max(1, Math.round(residential(tags.building) ? (h-ROOF_RISE)/STOREY_HEIGHT : h/STOREY_HEIGHT)), source: 'height' };
   return { levels: LEVELS_BY_TYPE[tags.building] ?? 2, source: 'type' };
 }
 

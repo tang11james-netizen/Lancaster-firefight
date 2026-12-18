@@ -1,5 +1,6 @@
 // One simulation per room. Teammates share orders and funds. Each side
 // has a separate fog-of-war view and a common snapshot history.
+import { droneFeed, preparationMap } from '../sim/drone.js';
 import { LocalServer } from './local.js';
 import { step, applyCommand, TICK, visibleEnemies } from '../sim/game.js';
 import { Encoder, teamLog, applyDelta, prepareFull, smooth } from './sync.js';
@@ -63,7 +64,7 @@ export class Link {
 // the opposing side's messages, including when the guest reconnects.
 export function guestView(s,terrain,team) {
   const visible=visibleEnemies(s,terrain,team);
-  return {...s,log:teamLog(s,team),
+  return {...preparationMap(s,team),log:teamLog(s,team),drone:droneFeed(s,terrain,team),
     units:s.units.filter(u=>u.team===team || visible.has(u.id)),
     squads:s.squads.filter(q=>q.team===team),
     missions:s.missions?.filter(m=>m.team===team),
