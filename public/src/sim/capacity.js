@@ -3,7 +3,7 @@ import { roleTeam, inNoEntry } from './invasion.js';
 import { inZone } from './zones.js';
 import { T } from './terrain.js';
 
-export const DEFENDER_LIMIT=50;
+export const DEFENDER_LIMIT=75;
 export const deploymentSize = item => ['truck','tank'].includes(item.id) ? 0 : item.men;
 
 const bounds = new WeakMap();
@@ -44,7 +44,7 @@ function capacityNotice(s) {
   const last=s.inv.fullAt;
   s.inv.fullAt=s.time;
   if (last!=null && s.time-last<3) return;
-  s.log.push({ team: roleTeam(s,'defender'),t:s.time,msg:'Objective full · Maximum 50 defenders. Reinforcements will wait outside.'});
+  s.log.push({ team: roleTeam(s,'defender'),t:s.time,msg:'Objective full · Maximum 75 defenders. Reinforcements will wait outside.'});
 }
 
 // A forced dismount (for example a lost truck) may have no previous foot position.

@@ -903,10 +903,10 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(cab.length === 1 && cab[0].mounted && cab[0].driver, 'one fixed driver');
   const command = (type, extra = {}) => applyCommand(st, ctx, { team: 'blue', type, groups: [tk], ...extra });
   const origin = [tr.x, tr.y];
-  command('resupply', { ammo: 'wire' });
+  command('resupply', { ammo: 'supplies' });
   assert(tr.run?.refill);
   run(120);
-  assert(!tr.run && tr.loads.length === 3 && tr.loads.every(l => l.ammo === 'wire'));
+  assert(!tr.run && tr.loads.length === 3 && tr.loads.every(l => l.ammo === 'supplies'));
   assert(Math.hypot(tr.x - origin[0], tr.y - origin[1]) < 8, 'returns to start with cargo');
   command('dropCrate');
   assert.equal(st.crates.length, 1);
@@ -921,7 +921,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   command('unload');
   command('resupply', { ammo: 'smoke', cal: 'm252' });
   run(120);
-  assert.deepEqual(tr.loads.map(l => l.ammo), ['wire', 'wire', 'smoke']);
+  assert.deepEqual(tr.loads.map(l => l.ammo), ['supplies', 'supplies', 'smoke']);
   assert.equal(tr.loads[2].cal, 'm252');
   command('dropCrate');
   command('resupply');
@@ -929,9 +929,9 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   run(2);
   assert(!tr.run && !tr.order && tr.loads.length === 2, 'stop cancels the supply trip');
   command('dropCrate'); command('dropCrate'); assert.equal(tr.loads.length, 0);
-  command('resupply', { loads: [{ ammo: 'sandbags' }, { ammo: 'he', cal: 'm252' }, { ammo: 'infantry' }] });
+  command('resupply', { loads: [{ ammo: 'supplies' }, { ammo: 'he', cal: 'm252' }, { ammo: 'infantry' }] });
   run(120);
-  assert.deepEqual(tr.loads.map(l => l.ammo + (l.cal ? '/' + l.cal : '')), ['sandbags', 'he/m252', 'infantry'], 'three crates of different kinds in one trip');
+  assert.deepEqual(tr.loads.map(l => l.ammo + (l.cal ? '/' + l.cal : '')), ['supplies', 'he/m252', 'infantry'], 'three crates of different kinds in one trip');
   console.log(`start points: ${pts.map(p => p.name).join(', ')}; truck carried ${G.TRUCK.seats} men`);
 }
 
@@ -941,7 +941,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const mixed = createGame(map, terrain, { army: { base: { medic: 2, truck: 1 } } });
   const truck = mixed.units.find(u => u.kind === 'truck');
   const teams = mixed.squads.filter(q => q.type === 'medic').map(q => String(q.id));
-  truck.loads = [{ ammo: 'wire', n: 300 }, { ammo: 'he', cal: 'l118', n: 24 }];
+  truck.loads = [{ ammo: 'supplies', n: 300 }, { ammo: 'he', cal: 'l118', n: 24 }];
   applyCommand(mixed, ctx, { team: 'blue', type: 'board', groups: teams, truck: truck.id });
   for (let i = 0; i < 1200 && ridersOf(mixed, truck).length < 6; i++) step(mixed, ctx);
   assert.equal(ridersOf(mixed, truck).length, 6);
@@ -959,11 +959,11 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   for (const u of st.units) { if (u.team === 'red' && !G.isVehicle(u) && !u.mounted) { u.x = u.y = -1e6; } u.ammo = 0; u.frags = 0; u.shells = 0; u.rounds = 0; }   // isolate the stores, wire and mines test from unrelated gunfire and grenades
   // the trucks start with HE (no guns: empty); wire and mines can go anywhere a truck can drive, no gun needed
   const ex = men[0].x, ey = men[0].y, drop = nvs(terrain, ex + 10, ey, 60, true);
-  applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: [tk1], ammo: 'wire', x: drop[0], y: drop[1] }); assert(t1.run && t1.run.ammo === 'wire', 'wire run accepted without a gun nearby');
+  applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: [tk1], ammo: 'supplies', x: drop[0], y: drop[1] }); assert(t1.run && t1.run.ammo === 'supplies', 'wire run accepted without a gun nearby');
   applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: [tk2], ammo: 'mines', x: drop[0], y: drop[1] }); assert(t2.run && t2.run.ammo === 'mines');
-  const tw = run(1500, () => st.crates.filter(c => c.ammo === 'wire' || c.ammo === 'mines').length === 2);
-  const wc = st.crates.find(c => c.ammo === 'wire'), mc = st.crates.find(c => c.ammo === 'mines');
-  assert(wc && wc.n === G.ENG.wire.crate && mc && mc.n === G.ENG.mines.crate && !wc.cal, 'wire and mine crates dropped');
+  const tw = run(1500, () => st.crates.filter(c => c.ammo === 'supplies' || c.ammo === 'mines').length === 2);
+  const wc = st.crates.find(c => c.ammo === 'supplies'), mc = st.crates.find(c => c.ammo === 'mines');
+  assert(wc && wc.n === G.ENG.supplies.crate && mc && mc.n === G.ENG.mines.crate && !wc.cal, 'wire and mine crates dropped');
   console.log(`engineer supplies: ${G.loadText(wc)} and ${G.loadText(mc)} set down after ${tw.toFixed(0)} s`);
   // engineers walk to within 30 m of the crates
   applyCommand(st, ctx, { team: 'blue', type: 'squadMove', groups: [ek], x: wc.x + 6, y: wc.y + 6 }); run(120, () => men.every(u => !u.order));
@@ -978,7 +978,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const tl = run(900, () => !eng.job);
   const laid = st.wire.reduce((a, w) => a + Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), 0);
   console.log(`barbed wire: ${laid.toFixed(0)} m laid in ${st.wire.length} lengths after ${tl.toFixed(0)} s; crate ${wc.n} m left`);
-  assert(!eng.job && Math.abs(laid - 45) < 2 && Math.abs(wc.n - (G.ENG.wire.crate - laid)) < 1, 'the whole line is wired and the crate went down by as much');
+  assert(!eng.job && Math.abs(laid - 45) < 2 && Math.abs(wc.n - (G.ENG.supplies.crate - 10*laid)) < 1, 'the whole line is wired and the crate went down by as much');
   assert(G.inWire(st, ...line[1]) && !G.inWire(st, line[1][0] + 30, line[1][1] + 30));
   // mines: a line laid along a road, then an enemy truck and an enemy tank drive down it
   const road = st.units.find(u => u.kind === 'truck' && u.team === 'red'), rt = st.units.find(u => u.kind === 'tank' && u.team === 'red'); assert(road && rt);

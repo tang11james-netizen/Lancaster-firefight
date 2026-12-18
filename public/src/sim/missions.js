@@ -6,7 +6,7 @@
 import { truckPath } from './access.js';
 import { inZone } from './zones.js';
 import { roleTeam, inNoEntry, inNoPlayer } from './invasion.js';
-import { ENG, TRUCK, makeLoad, loadText, rearSeats, rearTaken, seatsTaken, ridersOf, supplyBase, driveVia, dropCrate, driveDestination, nearestVehicleSpot, boardTruck, unloadTruck, freeCrates } from './game.js';
+import { ENG, ART, TRUCK, makeLoad, loadText, rearSeats, rearTaken, seatsTaken, ridersOf, supplyBase, driveVia, dropCrate, driveDestination, nearestVehicleSpot, boardTruck, unloadTruck, freeCrates } from './game.js';
 import { HELI, aloft, landingSpot } from './air.js';
 import { DEFENDER_LIMIT, defenderCount } from './capacity.js';
 import { idleTruck, objectiveNeeds, parkingSpot, atBase } from './operations.js';
@@ -43,7 +43,7 @@ export function seatTroops(s, trucks, squadIds, team, zone) {
   }
   return { plan, left };
 }
-const ENG_KINDS = ['sandbags', 'wire', 'traps', 'mines'];
+const ENG_KINDS = ['supplies','traps','mines'];
 
 // What a mission to this objective would load, in order, for `slots` crate spaces.
 export function missionLoads(s, zone, slots) {
@@ -59,14 +59,19 @@ export function missionLoads(s, zone, slots) {
   if (soldiers && !N.ammo.infantry && !coming.infantry && out.length < slots) out.push(makeLoad('infantry'));
   for (const cal of guns) if (out.length < slots && !N.ammo[cal + '/he'] && !coming[cal+'/he']) out.push(makeLoad('he', cal));
   // fill what is left: ammunition first (soldiers will come), then building stores
-  const filler = ['infantry', ...guns.map(c => 'he/' + c), 'sandbags', 'wire'];
+  const filler = ['infantry', ...guns.map(c => 'he/' + c), 'supplies'];
   for (let i = 0; out.length < slots && filler.length; i++) { const [a, cal] = filler[i % filler.length].split('/'); out.push(makeLoad(a, cal)); }
   return out;
 }
 
 // Used by the host and the preview in the objective panel. Count existing
 // freight first. A partial delivery leaves unrequested cargo aboard.
-export function missionPlan(s,team,zone,craft,squads,quantity) {
+// These keys also identify the sliders. The host creates the actual loads
+// from its own catalogue, including ammunition type and calibre.
+export const crateTypes=()=>['/supplies','/infantry','/mines','/traps','/cram',
+  ...Object.keys(ART).filter(k=>k!=='cram').flatMap(k=>[k+'/he',k+'/smoke'])];
+export const cargoKey=l=>(l.ammo==='he'||l.ammo==='smoke'?l.cal:'')+'/'+l.ammo;
+export function missionPlan(s,team,zone,craft,squads,quantity,mix) {
   const {plan,left}=seatTroops(s,craft,squads,team,zone);
   const entries=craft.map(v=>{
     const ids=plan[v.id] || [];
@@ -74,6 +79,35 @@ export function missionPlan(s,team,zone,craft,squads,quantity) {
     return {v,squads:ids,men:soldiers.length,room:crateRoom(s,v,soldiers.length)};
   });
   const capacity=entries.reduce((sum,e)=>sum+e.room+e.v.loads.length,0);
+  if (mix!=null) {
+    const types=crateTypes(), room=entries.reduce((n,e)=>n+e.room,0);
+    const requested={}, carried={}, counts={}, limits={};
+    for(const key of types) {
+      const n=mix[key];
+      requested[key]=Number.isInteger(n) ? Math.max(0,Math.min(n,capacity)) : 0;
+      carried[key]=counts[key]=0;
+    }
+    for (const e of entries) {
+      e.selected=[];
+      for(const l of e.v.loads) {
+        const k=cargoKey(l);
+        carried[k]++;
+        if(counts[k]<requested[k]) { e.selected.push(l); counts[k]++; }
+      }
+      e.onboard=e.selected.length;
+    }
+    const stock=[];
+    for(const key of types) {
+      const [cal,ammo]=key.split('/');
+      while(counts[key]<requested[key] && stock.length<room) {
+        stock.push(makeLoad(ammo,cal)); counts[key]++;
+      }
+    }
+    for(const key of types) limits[key]=Math.max(carried[key],counts[key])+room-stock.length;
+    for(const e of entries) e.loads=stock.splice(0,e.room);
+    const count=Object.values(counts).reduce((n,k)=>n+k,0);
+    return {capacity,count,left,counts,limits,entries:entries.filter(e=>e.men || e.onboard || e.loads.length)};
+  }
   const count=Number.isInteger(quantity) ? Math.min(capacity,Math.max(0,quantity)) : capacity;
   let remaining=count;
   for (const e of entries) {
@@ -111,10 +145,14 @@ function makeRoute(s, ctx, from, to) {
 export function createMission(s, ctx, cmd) {
   const team = cmd.team, o = s.invasion?.objectives[cmd.zone];
   if (!o || team !== roleTeam(s, 'defender') || cmd.zone < s.inv.cur || !o.drop) return;
+  if (cmd.mix!=null && (typeof cmd.mix!=='object' || Array.isArray(cmd.mix) ||
+      Object.entries(cmd.mix).some(([k,v])=>!crateTypes().includes(k) || !Number.isInteger(v) || v<0))) return;
   if (s.winner || !Array.isArray(cmd.trucks) || (cmd.squads!=null && !Array.isArray(cmd.squads)) ||
       (cmd.quantity!=null && !Number.isInteger(cmd.quantity))) return;
   const craft=[...new Set(cmd.trucks)].map(id=>unit(s,id)).filter(v=>missionCraft(s,v,team));
-  const {entries,left}=missionPlan(s,team,cmd.zone,craft,cmd.squads,cmd.quantity);
+  const {entries,left,counts}=missionPlan(s,team,cmd.zone,craft,cmd.squads,cmd.quantity,cmd.mix);
+  if (cmd.mix && Object.keys(cmd.mix).some(k=>cmd.mix[k]!==counts[k]))
+    return say(s,'Cargo no longer fits. Check transport and quantities.');
   const trucks=entries.map(e=>e.v);
   if (!trucks.length && craft.length) return say(s,'Select crates or troops for this objective');
   if (!trucks.length) return say(s, 'Choose at least one idle logistics truck or Chinook');
@@ -130,7 +168,8 @@ export function createMission(s, ctx, cmd) {
   const m = { id: s.nextId++, team, zone: cmd.zone, name: 'Supply mission to ' + o.name, from: { x: r1(from.x), y: r1(from.y) }, to: { x: park.x, y: park.y }, points, trucks: trucks.map(v => v.id), ...(air ? { air: true } : {}) };
   m.line = air ? [[m.from.x, m.from.y], [m.to.x, m.to.y]] : routeLine(s, ctx, m.from, m.points, m.to); if (!m.line) return say(s, 'No road to ' + o.name);
   if (left.length) say(s, 'No seat or no room at ' + o.name + ' for ' + left.join(', '));
-  for (const {v,loads,squads,onboard,men} of entries) {
+  for (const {v,loads,squads,onboard,men,selected} of entries) {
+    if(selected) v.loads=[...selected,...v.loads.filter(l=>!selected.includes(l))];
     v.convoy={id:m.id,phase:men?'toBase':'toWarehouse',loads,onboard,squads,men,t:0};
     v.order = null; v.path = [];
   }
@@ -237,7 +276,8 @@ export function missionStep(s, ctx, v, dt) {
   if (M.phase === 'loading') {
     if ((M.t -= dt) > 0) return;
     const room = crateRoom(s, v); M.loads = M.loads.slice(0, room);
-    for (const l of M.loads) v.loads.push({ ...l });
+    // The requested cargo must come off first, ahead of spare cargo.
+    v.loads.splice(M.onboard,0,...M.loads.map(l=>({...l})));
     say(s, v.name + ' loaded ' + (M.loads.length ? M.loads.map(loadText).join(', ') : 'nothing'));
     M.phase = 'onRoute';
     if (!followRoute(s, ctx, v, m)) return end('no route to ' + o.name);

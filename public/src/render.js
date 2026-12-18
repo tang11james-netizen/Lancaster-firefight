@@ -498,7 +498,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (f.c) { ctx.lineWidth = 1.2 * k; ctx.beginPath(); ctx.moveTo(f.c[0], f.c[1]); ctx.lineTo(f.x, f.y); ctx.stroke(); }
       ctx.setLineDash([]);
       ctx.fillStyle = `rgba(${col},1)`; ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(f.mode === 'passengers' ? 'DROP OFF' : f.mode === 'supply' ? (f.bad ? (['infantry', 'cram', 'wire', 'mines', 'sandbags', 'traps'].includes(f.ammo) ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ traps: 'TANK TRAPS', sandbags: 'SANDBAGS', infantry: 'INFANTRY', cram: 'C-RAM', smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
+      ctx.fillText(f.mode === 'passengers' ? 'DROP OFF' : f.mode === 'supply' ? (f.bad ? (['infantry', 'cram', 'supplies', 'mines', 'traps'].includes(f.ammo) ? 'NO ROAD HERE' : `TOO FAR FROM A GUN`) : `DROP CRATES (${{ traps: 'TANK TRAPS', sandbags: 'SANDBAGS', infantry: 'INFANTRY', cram: 'C-RAM', smoke: 'SMOKE', wire: 'BARBED WIRE', mines: 'AT MINES' }[f.ammo] || 'HE'})`) : f.mode === 'fire' ? (f.bad ? 'TOO CLOSE' : `GRID ${gridRef(map, f.x, f.y)} · ${f.n} rd${f.n === 1 ? '' : 's'}`) : f.mode === 'smoke' ? (f.bad ? 'CAN\'T THROW THERE' : `SMOKE${f.n > 1 ? ' ×' + f.n : ''}`) : f.mode === 'suppress' ? 'SUPPRESS' : 'WATCH', f.x, f.y);
       if (f.mode === 'fire' && !f.bad) { ctx.font = `bold ${10 * k}px system-ui`; ctx.fillText(!f.spotter ? 'NO SPOTTER' : f.corrected ? `OBSERVED: ${f.spotter}` : 'WATCHED · awaiting first impact', f.x, f.y - 14 * k);
         if (f.danger) ctx.fillText('DANGER CLOSE: own troops near', f.x, f.y + 14 * k); } }
     // The tank's route: a line of dots (drag one to bend the route), bigger dots for the player's own route points; red if impossible.
@@ -893,7 +893,13 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.fillStyle = '#fff'; ctx.font = 'bold 1.15px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(ammo === 'infantry' ? 'IN' : 'C', 0, 0); ctx.restore(); return;
     }
-    if (ammo === 'wire') { ctx.strokeStyle = '#4a4d50'; ctx.lineWidth = 0.12; for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { ctx.beginPath(); ctx.arc(-0.5 + i, -0.42 + j * 0.84, 0.4, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(-0.5 + i, -0.42 + j * 0.84, 0.22, 0, 7); ctx.stroke(); } ctx.restore(); return; }   // coils of wire
+    if(ammo==='supplies') {
+      ctx.fillStyle='#82552e'; ctx.fillRect(-1,-.8,2,1.6);
+      ctx.fillStyle='#e4c89b';
+      for(const x of [-.8,.56]) ctx.fillRect(x,-.88,.24,1.76);
+      ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='bold 1.25px system-ui';
+      ctx.fillText('S',0,0); ctx.restore(); return;
+    }
     if (ammo === 'mines') { for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { ctx.fillStyle = '#4f5a2c'; ctx.beginPath(); ctx.arc(-0.5 + i, -0.42 + j * 0.84, 0.4, 0, 7); ctx.fill(); ctx.fillStyle = '#2f3518'; ctx.beginPath(); ctx.arc(-0.5 + i, -0.42 + j * 0.84, 0.12, 0, 7); ctx.fill(); } ctx.restore(); return; }   // M15 mines
     for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) { ctx.fillStyle = ammo === 'smoke' ? '#7b8577' : '#56602f'; ctx.fillRect(-1.0 + i * 1.02, -0.85 + j * 0.57, 0.96, 0.52);
       if (ammo === 'smoke') { ctx.fillStyle = '#e8e8e0'; ctx.fillRect(-1.0 + i * 1.02 + 0.4, -0.85 + j * 0.57, 0.12, 0.52); } }
@@ -931,10 +937,10 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.save(); ctx.strokeStyle = 'rgba(34,106,53,.7)'; ctx.lineWidth = 1.5 / cam.zoom;
         ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]); ctx.beginPath(); ctx.arc(c.x, c.y, SUPPLY_RADIUS, 0, 7); ctx.stroke(); ctx.restore();
       }
-      if (cam.zoom < 0.8) { ctx.fillStyle = c.ammo === 'smoke' ? '#7b8577' : c.ammo === 'wire' ? '#4a4d50' : '#56602f'; ctx.fillRect(c.x - 2.5, c.y - 2.5, 5, 5); continue; }
+      if (cam.zoom < 0.8) { ctx.fillStyle = c.ammo === 'smoke' ? '#7b8577' : c.ammo === 'supplies' ? '#a87735' : '#56602f'; ctx.fillRect(c.x - 2.5, c.y - 2.5, 5, 5); continue; }
       crateShape(c.x, c.y, c.ammo, c.a);
       if (cam.zoom > 2.5) { const k = 1 / cam.zoom; ctx.font = `bold ${11 * k}px system-ui`;
-        const t = c.ammo === 'traps' ? c.n+' tank trap'+(c.n===1?'':'s') : c.ammo === 'sandbags' ? Math.round(c.n)+' m sandbags' : c.ammo === 'infantry' ? (local ? (c.unpackAt>state.time ? 'Unpacking · '+Math.ceil(c.unpackAt-state.time)+' s':'Objective supplies') : 'Infantry · 100 m') : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'wire' ? `${Math.round(c.n)} m wire` : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`;
+        const t = c.ammo === 'traps' ? c.n+' tank trap'+(c.n===1?'':'s') : c.ammo === 'supplies' ? Math.round(c.n)+' supplies' : c.ammo === 'infantry' ? (local ? (c.unpackAt>state.time ? 'Unpacking · '+Math.ceil(c.unpackAt-state.time)+' s':'Objective supplies') : 'Infantry · 100 m') : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`;
         labels.push({x:c.x,y:c.y,t,half:ctx.measureText(t).width/2+3*k});
       }
     }
@@ -999,22 +1005,51 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.fillStyle = body; ctx.strokeStyle = fuze; ctx.lineWidth = Math.max(0.06, 0.8 * k); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillStyle = fuze; ctx.beginPath(); ctx.arc(x, y, r * 0.3, 0, 7); ctx.fill();
   }
-  // An indirect fire shelter: a ring of sandbags round a roofed dugout, the way in on one side.
-  function shelterShape(x, y, blueprint) {
-    const k = 1 / cam.zoom, r = SHELTER.r, half = r * 0.72;
-    ctx.save(); ctx.translate(x, y); ctx.setLineDash([]);
-    ctx.fillStyle = blueprint ? BLUE_FILL : '#4a4237'; ctx.fillRect(-half, -half, 2 * half, 2 * half);   // the roof
-    if (!blueprint) { ctx.strokeStyle = '#6b6152'; ctx.lineWidth = Math.max(0.15, 0.8 * k); for (let q = -half + 0.7; q < half; q += 0.7) { ctx.beginPath(); ctx.moveTo(-half, q); ctx.lineTo(half, q); ctx.stroke(); } }
-    const dark = blueprint || '#493a25', light = blueprint ? 'rgba(200,225,255,.95)' : '#c9a868', gap = 1.1;
-    for (const [a, b] of [[[-r, -r], [r, -r]], [[r, -r], [r, r]], [[-r, r], [-r, -r]], [[-r, r], [-gap, r]], [[gap, r], [r, r]]]) bagShape(a, b, dark, light);
-    if (cam.zoom > 1.2 && !blueprint) { ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = `bold ${Math.max(0.8, 9 * k)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('S', 0, 0); }
+  // The shelter's open ends coincide with the entry and exit waypoints.
+  function shelterShape(x,y,blueprint,angle=0) {
+    ctx.save(); ctx.translate(x,y); ctx.rotate(angle); ctx.setLineDash([]);
+    const edge=blueprint || '#493a25', face=blueprint ? '#daeaff' : '#c9a868';
+    ctx.fillStyle=blueprint ? BLUE_FILL : '#484237'; ctx.fillRect(-3.5,-1.75,7,3.5);
+    ctx.fillStyle=blueprint ? '#94c6ff' : '#8b8271'; ctx.fillRect(-3,-1.5,6,3);
+    for(const k of [-1,1]) {
+      bagShape([-3.5,k*1.86],[3.5,k*1.86],edge,face);
+      for(const end of [-3.3,3.3]) bagShape([end,k*1.9],[end,k*.85],edge,face);
+    }
+    ctx.strokeStyle=edge; ctx.lineWidth=.13;
+    ctx.beginPath();ctx.moveTo(-3,0);ctx.lineTo(3,0);
+    for(const k of [-1,1]) {
+      ctx.moveTo(k*2.45,-.45);ctx.lineTo(k*3,0);ctx.lineTo(k*2.45,.45);
+    }
+    ctx.stroke();ctx.restore();
+  }
+  function hascoShape(x,y,blueprint,angle=0) {
+    ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.setLineDash([]);
+    const edge=blueprint || '#554d39';
+    ctx.lineWidth=.1;ctx.strokeStyle=edge;
+    for(const row of [1,0]) for(let i=0;i<7;i++) {
+      const a=i-3.5,b=row ? .65 : -.65;
+      ctx.fillStyle=blueprint ? (row?'#b7deff':'#71abe6') : row?'#d9c69b':'#a29373';
+      ctx.fillRect(a,b,1,1.3);ctx.strokeRect(a,b,1,1.3);
+      if(cam.zoom>6) {
+        ctx.save();ctx.globalAlpha*=.45;ctx.lineWidth=.047;
+        ctx.beginPath();
+        for(let j=1;j<4;j++) {
+          ctx.moveTo(a+j/4,b);ctx.lineTo(a+j/4,b+1.3);
+          ctx.moveTo(a,b+j*.325);ctx.lineTo(a+1,b+j*.325);
+        }
+        ctx.stroke();ctx.restore();
+      }
+    }
+    ctx.strokeStyle=edge; ctx.lineWidth=.2;ctx.beginPath();
+    ctx.moveTo(-3.5,.65);ctx.lineTo(3.5,.65);ctx.stroke();
     ctx.restore();
   }
   // A blueprint piece, drawn as the thing it will be, in blue (red while the eraser is over it).
   function blueprintPiece(what, t, col) {
     const fill = col === BLUEPRINT ? 'rgba(200,225,255,.95)' : 'rgba(255,215,210,.95)';
     if (what === 'traps') drawTrap(...t.p, col);
-    else if (what === 'shelter') shelterShape(...t.p, col);
+    else if (what === 'shelter') shelterShape(...t.p,col,t.angle);
+    else if (what==='hasco') hascoShape(...t.p,col,t.angle);
     else if (what === 'mines') mineShape(...(t.p || t.a), fill, col);
     else if (what === 'wire') wireShape(t.a, t.b, col);
     else bagShape(t.a, t.b, col, fill);
@@ -1060,8 +1095,10 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.save();
     for (const {x,y} of state.traps || []) drawTrap(x,y);
     for (const {a,b} of state.sandbags || []) bagShape(a, b, '#493a25', '#c9a868');
-    for (const h of state.shelters || []) shelterShape(h.x, h.y, null);
-    if (team !== 'blue' || !state.plans) { ctx.restore(); return; }
+    for (const h of state.shelters || []) shelterShape(h.x,h.y,null,h.angle);
+    for (const h of state.hasco || []) hascoShape(h.x,h.y,null,h.angle);
+    const plans=team==='red'?state.attackPlans:state.plans;
+    if (!plans) { ctx.restore(); return; }
     const label=planLabel;
     function stroke(line,col) {
       if (line.length === 2 && line[0][0] === line[1][0] && line[0][1] === line[1][1]) {
@@ -1070,7 +1107,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.beginPath(); for (const [x,y] of line) ctx.lineTo(x,y);
       ctx.setLineDash([7*k,4*k]); ctx.strokeStyle = col; ctx.lineWidth = 3*k; ctx.stroke(); ctx.setLineDash([]);
     }
-    for (const [i,z] of state.plans.entries()) {
+    for (const [i,z] of plans.entries()) {
       if (i < state.inv.cur) continue;
       for (const j of z.jobs) for (const t of j.tasks) {
         const erase=plan?.erase?.has(t);
@@ -1150,7 +1187,8 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.beginPath(); ctx.arc(x,y,plan.radius,0,Math.PI*2);
         ctx.lineWidth=2*k; ctx.strokeStyle='#a22929'; ctx.stroke();
       } else if (plan.line && plan.tool==='traps') drawTrap(...plan.line[0],BLUEPRINT);
-      else if (plan.line && plan.tool==='shelter') shelterShape(...plan.line[0],BLUEPRINT);
+      else if (plan.line && plan.tool==='shelter') shelterShape(...plan.line[0],BLUEPRINT,plan.angle);
+      else if (plan.line && plan.tool==='hasco') hascoShape(...plan.line[0],BLUEPRINT,plan.angle);
       else if (plan.line && plan.tool==='mines') { stroke(plan.line,'rgba(31,111,214,.5)'); let left=0;
         for (let i=1;i<plan.line.length;i++) { const [ax,ay]=plan.line[i-1],[bx,by]=plan.line[i],d=Math.hypot(bx-ax,by-ay);
           for (let q=left;q<=d;q+=ENG.mines.gap) mineShape(ax+(bx-ax)*q/d,ay+(by-ay)*q/d,'rgba(200,225,255,.95)',BLUEPRINT); left=(left-d)%ENG.mines.gap; if (left<0) left+=ENG.mines.gap; } }

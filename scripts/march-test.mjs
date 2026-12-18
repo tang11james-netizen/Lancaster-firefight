@@ -91,7 +91,7 @@ console.log('Both sides keep all four formations, retain waypoints and regroup a
 
 const box=x=>[[x-50,-50],[x+50,-50],[x+50,50],[x-50,50]];
 function defend() {
-  const s=createGame(map,terrain,{muster:true,redArmy:{},seed:5});
+  const s=createGame(map,terrain,{muster:true,redArmy:{},seed:5,prep:1});
   s.invasion.noEntry=[];s.invasion.noPlayer=[];
   for(const [j,o] of s.invasion.objectives.entries()){
     const x=j*150;
@@ -113,10 +113,12 @@ function defend() {
   cmd(s,'blue','plan',{zone:0,action:'area',squad:men[0].squad,scope:'objective'});
   run(s,1);
   assert(z.areas.length);
-  const old=men.map(u=>[u.x,u.y]);
+  const old=men.map(u=>[u.x,u.y]), initialSmoke=men.reduce((n,u)=>n+u.smoke,0);
   cmd(s,'blue','plan',retreat);
   assert(!z.areas.length && z.withdrawal.units.length===9);
   run(s,4);
+  const spent=initialSmoke-men.reduce((n,u)=>n+u.smoke,0);
+  assert(spent>0 && spent<=2 && s.smoke.length===spent,'screen withdrawal and debit actual grenades');
   const moved=men.map((u,i)=>Math.hypot(u.x-old[i][0],u.y-old[i][1]));
   assert.equal(moved.filter(d=>d>.1).length,5);
   run(s,3);

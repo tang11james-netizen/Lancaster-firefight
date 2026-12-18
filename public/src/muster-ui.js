@@ -114,7 +114,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
       $('mPlace').textContent = 'Buy at army base'; $('mPlace').disabled = false;
       $('mHint').textContent = $('mFirst').hidden
         ? 'New units arrive at the army base. Tap an objective to plan or request a delivery.'
-        : 'Deploy up to 50 soldiers at Objective 1. Defences need engineers and supplies from the warehouse.';
+        : 'Deploy up to 75 soldiers at Objective 1. Defences need engineers and supplies from the warehouse.';
     }
     $('mShop').hidden = !p;
     if (p) { $('mAt').textContent = p.name; $('mRemove').hidden = !!p.base || p.zone != null;

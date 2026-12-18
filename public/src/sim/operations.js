@@ -1,3 +1,4 @@
+import { HASCO, offset, supported } from './fortifications.js';
 import { setAccess } from './access.js';
 import { withdraw } from './withdrawal.js';
 // The host owns plans, personnel assignments and truck reservations. The UI sends intent only.
@@ -7,7 +8,7 @@ import { T, findPath, vehPassable } from './terrain.js';
 import { inZone } from './zones.js';
 import { areaCommand, runAreas } from './areas.js';
 import { roleTeam, inNoEntry, inNoAttack, inNoPlayer, inPrep } from './invasion.js';
-import { ENG, supplyFor, pieceNeed, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, ART, seatsTaken, rearSeats, seatCap, TRUCK,
+import { ENG, supplyFor, pieceNeed, taskCost, buildingAt, segDist, cleanLine, lineOk, engTasks, makeLoad, ART, seatsTaken, rearSeats, seatCap, TRUCK,
   driveTo, driveDestination, dropCrate, unloadTruck, ridersOf, supplyBase, loadText, freeCrates, reserveTube, releaseTube } from './game.js';
 import { HELI, landingSpot } from './air.js';
 import { floorNodes } from './nodes.js';
@@ -20,10 +21,21 @@ const unit = (s, id) => s.units.find(u => u.id === id);
 const valid = (s, cmd) => s.plans && cmd.team === roleTeam(s,'defender') &&
   Number.isInteger(cmd.zone) && cmd.zone >= s.inv.cur && cmd.zone < s.plans.length;
 
-const POINTS = ['mines','traps','shelter'];
+const POINTS = ['mines','traps','shelter','hasco'];
+const rotatable = what => what==='shelter' || what==='hasco';
+export const plansFor=(s,team)=>team===roleTeam(s,'attacker') ? s.attackPlans : s.plans;
+export function buildStock(s,o,team) {
+  return s.crates.filter(k=>k.team===team && k.ammo==='supplies' && k.n>0 && inside(o,k) &&
+    !k.reserved && !s.units.some(u=>u.alive && u.run?.retrieve===k.id));
+}
+export function footprint(what,x,y,angle) {
+  const h={x,y,angle}, wall=what==='hasco', half=wall ? HASCO.length/2 : 3.5;
+  const lo=wall ? -.55 : -2, hi=wall ? 1.85 : 2;
+  return [[-half,lo],[half,lo],[half,hi],[-half,hi],[-half,lo],[half,hi]].map(([a,b])=>offset(h,a,b));
+}
 export function blueprintLine(what, points) {
-  if ((what==='traps' || what==='shelter') && points?.length!==1) return null;
-  const line = what==='shelter' ? null : cleanLine(points);
+  if ((what==='traps' || rotatable(what)) && points?.length!==1) return null;
+  const line = rotatable(what) ? null : cleanLine(points);
   if (line || !POINTS.includes(what)) return line;
   const p = points?.[0];
   if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
@@ -79,14 +91,18 @@ function erasePlans(s,z,cmd) {
     if (!keep.length) g.job=null;
   }
   z.jobs=z.jobs.filter(j=>j.tasks.length || j.status==='Built');
-  say(s,roleTeam(s,'defender'),hits.size===1 ? 'Blueprint section erased' : hits.size+' blueprint sections erased');
+  say(s,cmd.team,hits.size===1 ? 'Blueprint section erased' : hits.size+' blueprint sections erased');
 }
 
 export function planCommand(s, ctx, cmd, stopWork) {
-  if (!valid(s, cmd)) return;
+  const attack=cmd.team===roleTeam(s,'attacker');
+  if (attack) {
+    if (!Number.isInteger(cmd.zone) || !s.attackPlans?.[cmd.zone] || cmd.zone<s.inv.cur ||
+        !['build','erase','remove'].includes(cmd.action)) return;
+  } else if (!valid(s,cmd)) return;
   if (cmd.action==='access') return setAccess(s,ctx,cmd);
   if (cmd.action==='retreat' || cmd.action==='haltRetreat') return withdraw(s,ctx,cmd,stopWork);
-  const z = s.plans[cmd.zone], o = s.invasion.objectives[cmd.zone];
+  const z = plansFor(s,cmd.team)[cmd.zone], o = s.invasion.objectives[cmd.zone];
   if (cmd.action === 'kit') return changeKit(s,z,o,cmd);
   if (cmd.action === 'area' || cmd.action === 'unarea') return areaCommand(s,ctx,z,o,cmd);
   if (cmd.action === 'erase') return erasePlans(s,z,cmd);
@@ -102,13 +118,13 @@ export function planCommand(s, ctx, cmd, stopWork) {
     return;
   }
   if (cmd.action === 'post') {
-    if (z.posts.length>=DEFENDER_LIMIT) return say(s,roleTeam(s,'defender'),'This objective already has 50 positions');
+    if (z.posts.length>=DEFENDER_LIMIT) return say(s,cmd.team,'This objective already has 75 positions');
     const { x, y, floor } = cmd;
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isInteger(floor) || !inZone(o,x,y)) return;
     const i = ctx.terrain.at(x,y), building = buildingAt(ctx.terrain,x,y);
     if (i < 0 || [T.WATER,T.RAILFENCE,T.VOID].includes(ctx.terrain.type[i])) return;
-    if (floor < 0 || floor >= (ctx.map.buildings[building]?.levels || 1)) return say(s,roleTeam(s,'defender'),'Choose an available floor');
-    if (z.posts.some(p => p.floor === floor && distance(p, cmd) < 0.7)) return say(s,roleTeam(s,'defender'),'Post already marked');
+    if (floor < 0 || floor >= (ctx.map.buildings[building]?.levels || 1)) return say(s,cmd.team,'Choose an available floor');
+    if (z.posts.some(p => p.floor === floor && distance(p, cmd) < 0.7)) return say(s,cmd.team,'Post already marked');
     const slot=cmd.slot ?? 'guard';
     if (!['guard','hmg','sniper','medic','reserve'].includes(slot) || (['medic','reserve'].includes(slot) && building==null)) return;
     if (cmd.building!=null && cmd.building!==building) return;
@@ -121,17 +137,25 @@ export function planCommand(s, ctx, cmd, stopWork) {
     z.posts.push({ id: uid(s), x: px, y: py, floor, building, slot, face, unit: null });
     return;
   }
-  if (cmd.action!=='build' || !['wire','mines','sandbags','traps','shelter'].includes(cmd.what)) return;
+  if (cmd.action!=='build' || !['wire','mines','sandbags','traps','shelter','hasco'].includes(cmd.what)) return;
   const line = blueprintLine(cmd.what,cmd.line);
-  if (!line || !lineInside(o,line) || !lineOk(ctx.terrain,line)) return say(s,roleTeam(s,'defender'),cmd.what==='traps' || cmd.what==='shelter' ? 'Tap clear ground inside the objective' : 'Draw a clear line inside the objective');
-  if (cmd.what==='traps' || cmd.what==='shelter') {
-    const [x,y]=line[0], gap=cmd.what==='shelter' ? 2*ENG.shelter.r+1 : 1;
+  if (!line || !lineInside(o,line) || !lineOk(ctx.terrain,line)) return say(s,cmd.team,cmd.what==='traps' || rotatable(cmd.what) ? 'Tap clear ground inside the objective' : 'Draw a clear line inside the objective');
+  const angle=Number.isFinite(cmd.angle) ? cmd.angle%(2*Math.PI) : 0;
+  const [x,y]=line[0];
+  if(rotatable(cmd.what)) {
+    const outline=footprint(cmd.what,x,y,angle);
+    if(!lineInside(o,outline) || !lineOk(ctx.terrain,outline))
+      return say(s,cmd.team,'Leave clear space inside the objective for the whole structure');
+  }
+  if (cmd.what==='traps' || rotatable(cmd.what)) {
+    const gap=cmd.what==='shelter' ? 8 : cmd.what==='hasco' ? 2 : 1;
     const near=(a,b)=>Math.hypot(x-a,y-b)<gap;
-    const marked=cmd.what==='traps' ? s.traps : (s.shelters || []);
+    const marked=cmd.what==='traps' ? s.traps : cmd.what==='hasco' ? s.hasco : s.shelters;
     if (marked.some(p=>near(p.x,p.y)) || z.jobs.some(j=>j.what===cmd.what && j.tasks.some(t=>near(...t.p))))
-      return say(s,roleTeam(s,'defender'),cmd.what==='traps' ? 'A tank trap is already marked here' : 'Too close to another shelter');
+      return say(s,cmd.team,'Too close to another structure');
   }
   const tasks=engTasks(cmd.what,line);
+  if (rotatable(cmd.what)) tasks[0].angle=angle;
   if (tasks.length) z.jobs.push({ id: uid(s), what: cmd.what, tasks, status: 'Waiting' });
 }
 
@@ -181,11 +205,14 @@ function assignPosts(s, ctx, o, z, team, soldiers) {
 }
 
 export function runPlans(s, ctx) {
-  const team = roleTeam(s,'defender');
-  for (const [index,z] of s.plans.entries()) {
+  runSide(s,ctx,roleTeam(s,'defender'),s.plans,false);
+  if (s.attackPlans && !inPrep(s)) runSide(s,ctx,roleTeam(s,'attacker'),s.attackPlans,true);
+}
+function runSide(s,ctx,team,plans,attack) {
+  for (const [index,z] of plans.entries()) {
     if (!z.posts.length && !z.jobs.length && !z.areas?.length) continue;
     const o = s.invasion.objectives[index];
-    if (index < s.inv.cur) {
+    if (!attack && index < s.inv.cur) {
       if (!z.closed) {
         for (const p of z.posts) releaseStation(s,p);
         for (const u of s.units) if (u.area?.zone === index) { if (u.order?.area) { u.order = null; u.path = []; } u.area = null; }
@@ -206,11 +233,14 @@ export function runPlans(s, ctx) {
       u.work = null; u.order = null; u.path = [];
       if (holder.has(u.id)) sendToPost(ctx.terrain,u,holder.get(u.id));
     }
-    runAreas(s,ctx,index,o,z,sendToPost);
+    if (!attack) runAreas(s,ctx,index,o,z,sendToPost);
     if (z.posts.length) assignPosts(s,ctx,o,z,team,soldiers);
     for (const job of z.jobs) {
       if (job.squad || !job.tasks.length) continue;
-      const crate = s.crates.find(k => !inUse(s,k) && k.team === team && k.ammo === supplyFor(job.what) && k.n >= pieceNeed(job.what) - 1e-6 && inside(o,k));
+      const stock=supplyFor(job.what)==='supplies' && buildStock(s,o,team);
+      const paid=job.tasks.some(t=>t.s===0 && t.paid);
+      const crate=stock ? (paid || stock.reduce((n,k)=>n+k.n,0)>=pieceNeed(job.what)) && (stock[0]||{}) :
+        s.crates.find(k => !inUse(s,k) && k.team === team && k.ammo === supplyFor(job.what) && k.n >= pieceNeed(job.what) - 1e-6 && inside(o,k));
       // Any soldier on foot in the objective can build; only combat engineers lay mines. During the preparation time
       // soldiers holding posts or squad areas help too; afterwards only idle ones do.
       const idle = u => !u.order || (prep && (u.order.post || u.order.area || u.order.reserve)) || (u.eng && (u.order.engCover || u.order.area || u.order.reserve));
@@ -218,27 +248,40 @@ export function runPlans(s, ctx) {
       const engineers = soldiers.filter(u => (u.eng || job.what !== 'mines') && fit(u) && idle(u) && !busy(u) && !s.squads.find(q => q.id === u.squad)?.job)
         .sort((a,b) => (b.eng?1:0) - (a.eng?1:0));
       if (!crate || !engineers.length) {
-        const need = job.what==='shelter' ? 'sandbag crate' : 'crate', who = job.what==='mines' ? 'engineers' : 'builders';
+        const need = stock ? 'supplies' : 'crate', who = job.what==='mines' ? 'engineers' : 'builders';
         job.status = !crate && !engineers.length ? 'Needs '+who+' and '+need : !crate ? 'Needs '+need : 'Needs '+who;
         continue;
       }
       const g = s.squads.find(q => q.id === engineers[0].squad);
+      // Split long unclaimed runs between idle members of this crew when
+      // other work is queued. Preserve the material cost across the cut.
+      if (job.what==='wire' && z.jobs.some(j=>j!==job && !j.squad && j.tasks.length)) {
+        const size=engineers.filter(u=>u.squad===g.id).length;
+        while(job.tasks.length<size) {
+          const t=job.tasks.find(t=>!t.paid && t.s===0 && taskCost(job.what,t)>=100);
+          if(!t) break;
+          const cost=taskCost(job.what,t), f=Math.floor(cost/2)/cost, end=t.b;
+          t.b=t.a.map((v,i)=>v+(end[i]-v)*f);
+          t.cost=Math.floor(cost/2);
+          job.tasks.push({a:t.b,b:end,cost:cost-t.cost,s:0});
+        }
+      }
       job.squad = g.id; job.status = 'Building';
       g.job = { what: job.what, crate: crate.id, tasks: job.tasks, planId: job.id, zone: index };
       for (const u of engineers.filter(p => p.squad === g.id && (p.eng || job.what !== 'mines'))) {
         u.work = { key:String(g.id), phase:'fetch', plan:true }; u.focus = null; u.order = null; u.path = [];
       }
     }
-    engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep);
+    engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep, team);
   }
 }
 
 // Dec 17 (Yusuf): while there is anything to build at the objective every combat engineer there builds: one whose
 // squad has no job of its own joins a job under way (same pieces, same crate). With nothing he can build (no job, or
 // no supplies left), he doesn't stand about: he goes into the nearest building in the objective and takes cover there.
-function engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep) {
+function engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep, team) {
   const t = ctx.terrain, crateOk = j => { const k = s.crates.find(c => c.id === j.crate); return k && k.n >= pieceNeed(j.what) - 1e-6; };
-  const running = s.squads.filter(q => q.job && q.job.zone === index && q.job.planId && q.job.tasks.some(p => p.s === 0) && crateOk(q.job));
+  const running = s.squads.filter(q => q.team===team && q.job && q.job.zone === index && q.job.planId && q.job.tasks.some(p => p.s === 0) && crateOk(q.job));
   const men = soldiers.filter(u => u.eng && fit(u) && !u.work && !holder.has(u.id) && (!u.order || u.order.reserve || u.order.area || (u.order.engCover && !u.path.length)));
   if (!men.length) return;
   const occupied = new Set(soldiers.filter(u => u !== null).map(u => u.order || u).filter(p => !p.floor).map(p => t.at(p.x, p.y)));
@@ -263,18 +306,8 @@ function engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep) {
   }
 }
 
-// Sandbags change the existing game cover bonus without blocking visibility.
-export function behindBags(s, u, source) {
-  if (!s.sandbags?.length || u.building != null || u.layer || u.kind === 'truck') return false;
-  for (const {a,b} of s.sandbags) {
-    const dx = b[0]-a[0], dy = b[1]-a[1], len = Math.hypot(dx,dy);
-    if (!len) continue;
-    const side = p => dx*(p.y-a[1])-dy*(p.x-a[0]);
-    const projection = ((u.x-a[0])*dx+(u.y-a[1])*dy) / len;
-    if (projection >= 0 && projection <= len && Math.abs(side(u)) <= 3*len && side(u)*side(source) <= 0) return true;
-  }
-  return false;
-}
+// Kept for callers that query the directional cover bonus.
+export const behindBags = supported;
 
 export const idleTruck = (s,t,team) => t?.alive && t.team === team && t.kind === 'truck' && !t.heli && !t.fixedGun &&
   !t.towGun && !t.run && !t.trip && !t.convoy && !t.order && !t.immobile && !seatsTaken(s,t);
@@ -535,15 +568,12 @@ export function tripStep(s,ctx,v,dt) {
 // What an objective asks for (Yusuf, Dec 16), shown when it is opened and used to fill supply missions:
 // construction supplies its unbuilt blueprints still need, what is already on site, ammunition there, and the
 // soldiers its posts and squad areas call for.
-export function objectiveNeeds(s, zone) {
-  const z = s.plans?.[zone], o = s.invasion?.objectives[zone], team = roleTeam(s,'defender');
-  const need = { wire:0, sandbags:0, mines:0, traps:0 }, site = {}, ammo = {};
+export function objectiveNeeds(s, zone, team=roleTeam(s,'defender')) {
+  const z=plansFor(s,team)?.[zone], o=s.invasion?.objectives[zone];
+  const need={supplies:0,mines:0,traps:0}, site={}, ammo={};
   if (!z || !o) return null;
-  for (const j of z.jobs) for (const t of j.tasks) if (t.s !== 2) {
-    if (j.what === 'shelter') need.sandbags += ENG.shelter.bags;
-    else if (t.p) need[j.what] += j.what === 'mines' ? 1 : 1;
-    else need[j.what] += Math.hypot(t.b[0]-t.a[0], t.b[1]-t.a[1]);
-  }
+  for(const j of z.jobs) for(const t of j.tasks) if(t.s!==2 && !t.paid && (t.s!==1 || !t.p))
+    need[supplyFor(j.what)]+=taskCost(j.what,t);
   for (const k of s.crates) if (k.team === team && k.n > 0 && inside(o,k)) {
     const key = k.ammo === 'he' || k.ammo === 'smoke' ? k.cal + '/' + k.ammo : k.ammo;
     (k.ammo in need ? site : ammo)[key] = ((k.ammo in need ? site : ammo)[key] || 0) + k.n;

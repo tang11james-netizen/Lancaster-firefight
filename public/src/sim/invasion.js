@@ -104,7 +104,8 @@ export function setupInvasion(state, map, rand, terrain, prep = INVASION.prep, s
   if (terrain) for (const zone of objectives) fitZone(zone, terrain, state.invasion.noEntry);
   if (terrain) closeCells(terrain, state.invasion.noPlayer);
   state.plans = objectives.map(() => ({ jobs: [], posts: [], areas: [] }));
-  state.sandbags = []; state.traps=[]; state.shelters = [];
+  state.attackPlans=objectives.map(()=>({jobs:[],posts:[],areas:[]}));
+  state.hasco=[]; state.sandbags = []; state.traps=[]; state.shelters = [];
   state.inv = { cur: 0, rate: 0, hold: 0, def: 0, att: 0, taken: [] };
   return state.invasion;
 }

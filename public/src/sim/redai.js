@@ -626,6 +626,26 @@ function gunSupport(s,ctx,o,nearest) {
   }
 }
 
+// Only completed obstacles seen by a member of this wave affect routing.
+// Remember them briefly, without looking at enemy orders or blueprints.
+function observedCover(s,t,A) {
+  const seen=(A.seenCover||[]).filter(h=>s.time-h.t<90);
+  if((s.hasco?.length || s.sandbags?.length || s.wire?.length) && s.time>=(A.scanCover||0)) {
+    A.scanCover=s.time+5;
+    const eyes=s.units.filter(u=>u.team===A.team && u.alive && !u.kind && !u.mounted && !u.broken);
+    for(const h of [...(s.hasco||[]),...(s.sandbags||[]),...(s.wire||[])]) {
+      if(h.team===A.team || h.to) continue;
+      const x=h.x??(h.a[0]+h.b[0])/2, y=h.y??(h.a[1]+h.b[1])/2;
+      if(!eyes.some(u=>Math.hypot(x-u.x,y-u.y)<155 && smokeShare(s,u.x,u.y,x,y)<.5 &&
+          lineOfSight(t,u.x,u.y,1.5,x,y,h.a?1:2.1,[u.building]).clear)) continue;
+      const old=seen.find(p=>p.id===h.id);
+      if(old) old.t=s.time;
+      else seen.push({x,y,id:h.id,r:h.a?14:22,w:h.a?4:7,t:s.time});
+    }
+  }
+  return A.seenCover=seen.slice(-32);
+}
+
 export function aiStep(s, ctx, dt) {
   const A = s.ai; if (!A || s.winner || !s.invasion) return;
   if ((A.t -= dt) > 0) return; A.t = level(s).think;
@@ -637,7 +657,7 @@ export function aiStep(s, ctx, dt) {
   } return; }
   if (inPrep(s)) return;
   markDanger(s, A);
-  A.hazards=[...A.danger,...freshIntel(s,A.team).filter(r=>r.n>=3 && r.t>r.t0).map(r=>({
+  A.hazards=[...A.danger,...observedCover(s,ctx.terrain,A),...freshIntel(s,A.team).filter(r=>r.n>=3 && r.t>r.t0).map(r=>({
     x:r.x,y:r.y,r:Math.min(60,36+r.r),w:Math.min(10,2+Math.sqrt(r.n))
   }))];
   const squads = A.squads.map(id => s.squads.find(q => q.id === id)).filter(q => q && alive(s, q).length);

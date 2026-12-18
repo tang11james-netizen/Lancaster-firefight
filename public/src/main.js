@@ -10,7 +10,7 @@ import { canLiftGun, seatsTaken, freeCrates, groupOwner, crewPrice, crewOf, crew
 import { HELI, aloft, crateSlots } from './sim/air.js';
 import { gridRef } from './grid.js';
 import { LANCASTER_BBOX, fetchOverpass, osmToGameMap, summariseMap } from './sim/osm.js';
-import { syncTraps, buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
+import { syncTraps, syncBarriers, buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
 import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, driveDestination, nearestVehicleSpot, SMOKE, GL, glReach, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionArea, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, rearSeats, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
 import { LocalServer } from './net/local.js';
 import { Link, HostServer, RemoteServer, OTHER, ROLE } from './net/online.js';
@@ -754,9 +754,10 @@ async function start() {
   const refillOpts = [['', '— empty —']];
   for (const [cal, spec] of Object.entries(ART)) { if (cal === 'cram') continue;
     for (const ammo of ['he', 'smoke']) refillOpts.push([cal + '/' + ammo, `${spec.cal} ${ammo === 'he' ? 'HE' : 'smoke'}`]); }
-  refillOpts.push(['/infantry', 'Infantry supplies'], ['/cram', 'C-RAM ammunition'], ['/traps', 'Tank traps'], ['/sandbags', 'Sandbag walls'], ['/wire', 'Barbed wire'], ['/mines', 'Mines']);
+  refillOpts.push(['/infantry', 'Infantry supplies'], ['/cram', 'C-RAM ammunition'], ['/traps', 'Tank traps'], ['/supplies', 'Supplies · 500'], ['/mines', 'Mines']);
   const refills = [...document.querySelectorAll('#refillSlots .refillType')];
   refills.forEach((sel, i) => { for (const [v, t] of refillOpts) sel.add(new Option(i ? t : t.replace('— empty —', '—'), v)); sel.value = i ? '' : 'l118/he'; });
+  $('climbBtn').onclick=()=>send({type:'climb',groups:selKeys()});
   $('runnerBtn').onclick = () => send({ type: 'runner', groups: selKeys() });
   $('liftGun').onclick = () => send({type:'liftGun',groups:selKeys(),gun:+$('airGun').value});
   $('dropGuns').onclick = () => send({type:'dropGuns',groups:selKeys()});
@@ -817,6 +818,7 @@ async function start() {
     const foot = sel.filter(u => u.alive && u.hammer && !u.mounted && u.kind !== 'crew');
     $('fieldCtl').hidden = !foot.length;
     if (!foot.length) return;
+    $('climbBtn').hidden=!st.hasco?.some(h=>h.team===TEAM && foot.some(u=>Math.hypot(h.x-u.x,h.y-u.y)<30));
     const local=foot.some(u=>defenceZone(st,u)>=0);
     const crate = st.crates.some(k => k.ammo === 'infantry' && k.n > 0 && k.cache==null && defenceZone(st,k)<0);
     const runner = st.units.find(u => u.alive && u.runner && foot.some(p => p.squad === u.squad));
@@ -913,8 +915,8 @@ async function start() {
     { const eg = selEngineers(); $('engCtl').hidden = !eg.length;
       if (eg.length) { const wc = eg.map(([, g]) => engCrate(st, g, 'wire')).find(Boolean), mc = eg.map(([, g]) => engCrate(st, g, 'mines')).find(Boolean), job = eg.map(([, g]) => g.job).find(Boolean);
         $('wireBtn').hidden = !wc; $('minesBtn').hidden = !mc;
-        const jt = job ? (job.what === 'traps' ? 'Building tank traps' : job.what === 'sandbags' ? 'Building sandbag walls' : job.what === 'wire' ? `laying barbed wire: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} lengths done` : `laying mines: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} in`) : '';
-        $('engState').textContent = [jt, wc || mc ? [wc && `wire crate ${Math.round(wc.n)} m`, mc && `mine crate ${mc.n}`].filter(Boolean).join(', ') : `no wire or mine crate within ${ENG.range} m (a truck can bring some: Resupply, Combat engineering)`].filter(Boolean).join(' · '); } }
+        const jt = job ? (job.what==='hasco' ? 'Building a HASCO wall' : job.what==='shelter' ? 'Building an indirect fire shelter' : job.what === 'traps' ? 'Building tank traps' : job.what === 'sandbags' ? 'Building sandbag walls' : job.what === 'wire' ? `laying barbed wire: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} lengths done` : `laying mines: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} in`) : '';
+        $('engState').textContent = [jt, wc || mc ? [wc && `${wc.n} supplies`, mc && `mine crate ${mc.n}`].filter(Boolean).join(', ') : `no supplies or mine crate within ${ENG.range} m (a truck can bring some: Resupply, Combat engineering)`].filter(Boolean).join(' · '); } }
     document.querySelectorAll('#artyCtl button[data-ammo]').forEach(b => b.classList.toggle('on', b.dataset.ammo === artyAmmo));
     { const gu = selGun(); $('artyCtl').hidden = !gu;
       if (gu) { document.querySelectorAll('#artyCtl button[data-rounds]').forEach(b => b.classList.toggle('on', +b.dataset.rounds === artyRounds)); $('ceaseBtn').hidden = !gu.mission; $('fireBtn').disabled = fundsLeft(st, TEAM) < SHELL_PRICE[artyAmmo];
@@ -968,6 +970,8 @@ async function start() {
         : u.alive && u.shelter ? 'Taking cover · ' + Math.ceil(u.shelter.until - st.time) + ' s'
         : u.alive && u.hide ? 'Taking cover · Tank'
         : u.alive && u.reaction ? (u.reaction.armour?'Taking cover · Tank':'Taking cover · Under fire')
+        : u.alive && u.onStep ? 'HASCO firing step'
+        : u.alive && u.climbing ? 'Climbing wall'
         : u.alive && u.response ? (u.response.mode==='cover'?'Team taking cover':'Team returning fire')
         : u.alive && u.areaUntil>st.time ? 'Suppressing last contact'
         : u.alive && u.pressure>=.5 ? 'Under heavy fire'
@@ -986,7 +990,7 @@ async function start() {
   function frame(now) {
     const dt = (now - last) / 1000; last = now;
     const st = server.update(dt);
-    syncTraps(terrain,st.traps);
+    syncTraps(terrain,st.traps); syncBarriers(terrain,st);
     const pan = 300 / R.cam.zoom * dt;
     if (keys.has('w') || keys.has('arrowup')) R.cam.y -= pan; if (keys.has('s') || keys.has('arrowdown')) R.cam.y += pan;
     if (keys.has('a') || keys.has('arrowleft')) R.cam.x -= pan; if (keys.has('d') || keys.has('arrowright')) R.cam.x += pan;

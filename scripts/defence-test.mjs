@@ -5,7 +5,9 @@ import { makeFixture, FIXTURE_BBOX } from '../test/fixture.mjs';
 import { osmToGameMap } from '../public/src/sim/osm.js';
 import { buildTerrain, findPath, syncBarriers } from '../public/src/sim/terrain.js';
 import { INVASION, inPrep } from '../public/src/sim/invasion.js';
-import { SHELTER } from '../public/src/sim/field.js';
+import { supported } from '../public/src/sim/fortifications.js';
+import { objectiveNeeds } from '../public/src/sim/operations.js';
+import { SHELTER, takeCover } from '../public/src/sim/field.js';
 import * as G from '../public/src/sim/game.js';
 
 const map = osmToGameMap(makeFixture(), FIXTURE_BBOX);
@@ -28,9 +30,9 @@ const buy = (s, item) => { const n = s.units.length; send(s, 'buy', { at: 'base'
 const sq = units => String(units[0].squad);
 
 // Prices and supplies.
-assert.equal(G.ENG.wire.crate, 600, 'twice the wire in a crate');
+assert.equal(G.ENG.supplies.crate,500);
 assert.equal(G.CATALOGUE.find(c => c.id === 'truck').cost, 1, 'logistics truck £1M');
-assert(G.ENG.sandbags.crate >= 270, 'sandbags much cheaper per metre');
+assert.equal(G.supplyFor('sandbags'),G.supplyFor('wire'));
 assert(INVASION.income === 0.05 && INVASION.prep === 360);
 
 // Preparation time: attackers can't move, defenders can; the clock starts after it.
@@ -69,7 +71,7 @@ assert(INVASION.income === 0.05 && INVASION.prep === 360);
   console.log('own wire: men walked round it, enemies path through; sandbags slow (x%s)', G.ENG.sandbags.slow);
 }
 
-// Shelter: planned, built straight from a sandbag crate inside the objective (no trips to the crate), men run into it.
+// Shelter: planned, built straight from supplies inside the objective (no trips to the crate), men run into it.
 {
   const s = start(), eng = buy(s, 'engineer'), z = s.plans[0];
   for (const u of eng) Object.assign(u, { x: -50, y: -45, building: null });
@@ -77,14 +79,14 @@ assert(INVASION.income === 0.05 && INVASION.prep === 360);
   send(s, 'plan', { action: 'build', what: 'shelter', line: [[-28, -40]] });   // too close to the first
   send(s, 'plan', { action: 'build', what: 'sandbags', line: [[-50, -10], [-20, -10]] });
   assert.deepEqual(z.jobs.map(j => j.what), ['shelter', 'sandbags']);
-  const crate = { id: s.nextId++, team: 'blue', x: 40, y: 40, ...G.makeLoad('sandbags') };   // far side of the objective
-  s.crates.push(crate);
+  const crate = { id: s.nextId++, team: 'blue', x: 40, y: 40, ...G.makeLoad('supplies') };   // far side of the objective
+  s.crates.push(crate,{...crate,id:s.nextId++});
   let nearCrate = 0; for (let i = 0; i < 20 * 240; i++) { G.step(s, ctx); for (const u of eng) if (u.alive && Math.hypot(u.x - crate.x, u.y - crate.y) < 15) nearCrate++; }
   assert.equal(s.shelters.length, 1, JSON.stringify(s.log.slice(-5)));
   assert.equal(nearCrate, 0, 'nobody walked to the crate');
   assert(s.sandbags.length >= 4, 'sandbag wall built');
-  const left = s.crates.find(c => c.id === crate.id);
-  assert(left && Math.abs(left.n - (G.ENG.sandbags.crate - SHELTER.bags - 30)) < 0.6, 'crate ran down: ' + (left && left.n));
+  const left=s.crates.filter(c=>c.ammo==='supplies' && c.x===40).reduce((n,c)=>n+c.n,0);
+  assert.equal(left,1000-SHELTER.cost-30*10);
   // shellfire: a rifle squad nearby runs to the shelter; inside only a direct hit hurts
   const men = buy(s, 'rifle'); for (const [i, u] of men.entries()) Object.assign(u, { x: -45 + i, y: 10, building: null, order: null, path: [] });
   G.shellImpact(s, ctx, { id: 991, x: -45, y: 50, team: 'red', by: 'test', wpn: 'm252' });
@@ -162,7 +164,7 @@ assert(INVASION.income === 0.05 && INVASION.prep === 360);
   const m = s.missions[0];
   assert(m && m.points.length >= 1 && m.line.length > 2, 'route made at once');
   const loads = trucks.flatMap(v => v.convoy.loads.map(l => l.ammo));
-  assert(loads.includes('wire') && loads.includes('sandbags') && loads.includes('infantry'), loads.join());
+  assert(loads.filter(l=>l==='supplies').length>=3 && loads.includes('infantry'), loads.join());
   // drag a point somewhere no truck can drive: route unchanged; to a good spot: changed
   const before = JSON.stringify(m.line);
   send(s, 'missionRoute', { mission: m.id, index: 0, x: 1e6, y: 1e6 });
@@ -295,7 +297,7 @@ console.log('Preparation, wire, sandbags, shelters, direct building and squad ar
 {
   const s=start(), [v]=buy(s,'truck'), [h]=buy(s,'chinook');
   s.crates=[];
-  v.loads=Array.from({length:3},()=>G.makeLoad('wire'));
+  v.loads=Array.from({length:3},()=>G.makeLoad('supplies'));
   send(s,'mission',{trucks:[v.id],quantity:0});
   assert(!v.convoy,'no empty missions');
   send(s,'mission',{trucks:[v.id,h.id],quantity:1});
@@ -321,10 +323,106 @@ console.log('Preparation, wire, sandbags, shelters, direct building and squad ar
 {
   const s=start(), [h]=buy(s,'chinook');
   s.crates=[];
-  Object.assign(h,{x:0,y:-25,facing:0,loads:Array.from({length:8},()=>G.makeLoad('wire'))});
+  Object.assign(h,{x:0,y:-25,facing:0,loads:Array.from({length:8},()=>G.makeLoad('supplies'))});
   while(h.loads.length) G.dropCrate(s,h,0,terrain,s.invasion.objectives[0]);
   assert.equal(s.crates.length,8);
   for(const a of s.crates) for(const b of s.crates) if(a!==b)
     assert(Math.hypot(a.x-b.x,a.y-b.y)>=7,'unloaded crates have distinct spaces');
 }
 console.log('Partial deliveries, spare cargo, troops-only trips and crate spacing OK');
+
+for (const what of ['wire','sandbags']) {
+  const tasks=G.engTasks(what,[[0,0],[16,0],[16,7]]);
+  assert.equal(tasks.reduce((n,t)=>n+G.taskCost(what,t),0),230);
+  assert(tasks.some(t=>t.b[0]===16 && t.b[1]===0),'keep the corner');
+  assert.deepEqual(tasks.at(-1).b,[16,7]);
+}
+
+// Selected types are authoritative. Deliver a partial crate already on
+// board and a new crate without unloading the passenger's spare cargo.
+{
+  const s=start(), [v]=buy(s,'truck');
+  s.crates=[];
+  v.loads=[G.makeLoad('mines'),{ammo:'supplies',n:143}];
+  send(s,'mission',{trucks:[v.id],mix:{'/traps':2}});
+  assert(!v.convoy,'cannot repurpose a slot occupied by spare cargo');
+  send(s,'mission',{trucks:[v.id],mix:{'/supplies':1,'l118/he':1}});
+  assert.deepEqual(v.convoy.loads.map(l=>l.cal),['l118']);
+  run(s,300);
+  assert.deepEqual(v.loads.map(l=>l.ammo),['mines']);
+  assert.deepEqual(s.crates.map(k=>[k.ammo,k.n]),[['supplies',143],['he',G.ART.l118.pallet]]);
+}
+{
+  const s=start(), [h]=buy(s,'chinook');
+  send(s,'mission',{trucks:[h.id],mix:{'/supplies':-1}});
+  send(s,'mission',{trucks:[h.id],mix:{'/supplies':1.5}});
+  send(s,'mission',{trucks:[h.id],mix:{'/wire':1}});
+  assert(!h.convoy);
+  send(s,'mission',{trucks:[h.id],mix:{'/supplies':3,'/traps':1,'/infantry':2,'m252/smoke':2}});
+  assert.deepEqual(h.convoy.loads.map(l=>l.ammo),['supplies','supplies','supplies','infantry','infantry','traps','smoke','smoke']);
+  send(s,'stop',{groups:[sq([h])]});
+  assert(!h.convoy && !s.missions.length);
+}
+{
+  const s=start(), workers=buy(s,'engineer');
+  for (const u of workers) Object.assign(u,{x:-26,y:-21,building:null,atBase:false});
+  const stock=n=>({id:s.nextId++,team:'blue',x:-45,y:30,ammo:'supplies',n});
+  s.crates=[stock(120),stock(380)];
+  const build=(what,line,angle)=>send(s,'plan',{action:'build',what,line,angle});
+  build('hasco',[[-15,-20]],Math.PI/2);
+  build('shelter',[[-35,-27]],Math.PI/2);
+  build('wire',[[-25,-10],[-20,-10]]);
+  build('hasco',[[64,0]],0);
+  assert.equal(s.plans[0].jobs.length,3,'entire structure must fit the objective');
+  assert.equal(objectiveNeeds(s,0).need.supplies,500);
+  run(s,190);
+  assert(!s.crates.length,'pooled partial crates cover exactly 150 + 300 + 50');
+  assert.equal(s.hasco.length,1);
+  assert.equal(s.shelters[0].angle,Math.PI/2);
+  assert.equal(s.wire.length,1);
+  const a={x:-25,y:-20,team:'blue',building:null,layer:0};
+  const b={...a,x:-5,team:'red'};
+  assert(!G.canSee(terrain,a,b,s) && !G.canSee(terrain,b,a,s),'2 m face blocks shots both ways');
+  assert(G.canSee(terrain,{...a,y:-24},{...b,y:-24},s),'line clears the end of the wall');
+  const men=buy(s,'rifle');
+  men.forEach((u,i)=>Object.assign(u,{x:-24,y:-24+i,building:null,atBase:false}));
+  send(s,'climb',{groups:[sq(men)]});
+  run(s,14);
+  const on=men.filter(u=>u.onStep);
+  assert.equal(on.length,3,'three separate places on the step');
+  assert(on.every(u=>G.canSee(terrain,u,b,s) && G.canSee(terrain,b,u,s) && supported(s,u,b)));
+  assert(on.every(u=>!supported(s,u,a)),'no rear protection');
+  assert(!supported(s,{...a,y:-20},{...b,y:-20}));
+  const h=s.shelters[0];
+  s.units=men.slice(0,2);
+  for(const [i,u] of s.units.entries()) Object.assign(u,{x:h.x,y:h.y+(i?14:-14),path:[],order:null});
+  takeCover(s,ctx,h,()=>{});
+  for (const [i,u] of s.units.entries()) {
+    assert.equal(u.shelter.at,h.id);
+    const door=u.path.at(-2);
+    assert(Math.abs(door[0]-h.x)<.01 && Math.abs(door[1]-h.y-(i?3.5:-3.5))<.01,'use the closer rotated door');
+  }
+}
+{
+  const s=start(), men=s.units.filter(u=>u.team==='red' && !u.kind);
+  assert(men.length);
+  for (const u of men) Object.assign(u,{x:130,y:-20,atBase:false});
+  s.crates=[{...G.makeLoad('supplies'),id:s.nextId++,team:'blue',x:138,y:-16}];
+  const build={team:'red',zone:1,action:'build',what:'sandbags',line:[[130,-25],[142,-25]]};
+  send(s,'plan',build);
+  assert.equal(s.attackPlans[1].jobs.length,1);
+  assert(!s.plans[1].jobs.length);
+  run(s,10);
+  assert(!s.sandbags.length,'defender supplies stay private');
+  s.crates.push({...G.makeLoad('supplies'),id:s.nextId++,team:'red',x:139,y:-14});
+  run(s,90);
+  assert.equal(s.inv.cur,0,'no early capture');
+  assert.equal(s.inv.hold,0);
+  assert.equal(s.crates[1].n,380);
+  assert.equal(s.sandbags.length,2);
+  const a={x:132,y:-24},b={x:132,y:-40};
+  assert(supported(s,a,b) && !supported(s,b,a));
+  assert(!supported(s,a,{x:165,y:-26}),'no bonus past the end of the wall');
+  assert(G.canSee(terrain,a,b,s),'can still shoot over sandbags');
+}
+console.log('Typed cargo, supplies pooling, shelter doors, wall sight lines, firing steps and attack plans OK');

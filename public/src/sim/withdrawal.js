@@ -66,12 +66,33 @@ function walkOut(s,ctx,u,goal,team) {
 // Re-evaluate who can walk each tick. A lone survivor need not wait for a
 // dead, diverted or sheltered partner. The overlap gives both groups time
 // to stop before the other starts. Only orders still on this plan take part.
-export function rotateWatch(s) {
+export function rotateWatch(s,terrain,clear,toss) {
   for (const z of s.plans || []) {
     const w=z.withdrawal;
     if (!w) continue;
     const men=s.units.filter(u=>u.alive && u.order?.withdrawal===w.id && !u.broken);
     if (!men.length) continue;
+    // One screen per party on departure. Renew only during continuing
+    // contact, alternating throwers and retaining the original routes.
+    if(toss && s.time>=(w.checkSmoke||0)) {
+      w.checkSmoke=s.time+2;
+      w.screen ||= {};
+      for(const party of [0,1]) {
+        const group=men.filter(u=>u.order.party===party);
+        const underFire=group.find(u=>s.time-(u.shotAt??-100)<8 && u.contact?.until>s.time);
+        if(w.screen[party]!=null && (!underFire || s.time-w.screen[party]<24)) continue;
+        const target=underFire?.contact || {x:w.ox,y:w.oy};
+        for(const u of group) {
+          if(!u.smoke || u.building!=null || u.shelter || u.cooldown>0 || u.sup>65) continue;
+          const dist=Math.hypot(target.x-u.x,target.y-u.y);
+          const a=dist>7 ? Math.atan2(target.y-u.y,target.x-u.x) : Math.atan2(w.oy-w.y,w.ox-w.x);
+          const x=u.x+12*Math.cos(a), y=u.y+12*Math.sin(a);
+          if(terrain.at(x,y)<0 || !clear(terrain,u,x,y) ||
+              s.smoke?.some(g=>Math.hypot(g.x-x,g.y-y)<14)) continue;
+          toss(s,u,x,y); w.screen[party]=s.time; break;
+        }
+      }
+    }
     const both=men.some(u=>u.order.party===0) && men.some(u=>u.order.party===1);
     const elapsed=s.time-(w.start || 0), turn=Math.floor(elapsed/6);
     for (const u of men) {

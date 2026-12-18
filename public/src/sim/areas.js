@@ -1,3 +1,4 @@
+import { offset, HASCO } from './fortifications.js';
 // Squad defence areas (Yusuf, Dec 16): instead of marking every post, the defender can hand a whole rifle squad one
 // floor of a building, a whole building, or the whole objective, and the squad spreads itself over it as well as it
 // can: men along the outside walls (where the windows are) facing out, spread apart, floors shared out in turn.
@@ -126,6 +127,29 @@ export function areaSpots(ctx, o, a, n) {
 
 const free = u => u.alive && !u.kind && !u.mounted && !u.broken && !u.board && !u.ride && !u.shelter && !u.work &&
   !u.breach && !u.runner && !u.pickup && !u.patientOf && !u.rescue && !u.hide && !u.reaction;
+// Reserve distinct positions at completed walls for squads guarding the
+// entire objective. A building or floor assignment stays indoors.
+function coverSpots(s,t,o,z,a,team) {
+  const spots=[];
+  const occupied=z.areas.filter(v=>v!==a).flatMap(v=>v.spots||[]).concat(z.posts);
+  function add(x,y,face) {
+    const i=t.at(x,y);
+    if(i<0 || !inZone(o,x,y) || [T.WATER,T.BUILDING,T.RAILFENCE,T.VOID].includes(t.type[i])) return;
+    if(occupied.some(p=>distance(p,{x,y})<2) || spots.some(p=>distance(p,{x,y})<2)) return;
+    spots.push({x,y,face,building:null,floor:0,fort:true});
+  }
+  for (const h of s.hasco||[]) if(h.team===team && inZone(o,h.x,h.y)) {
+    for(const d of [-2.4,2.4,0]) add(...offset(h,d,HASCO.step),h.angle-Math.PI/2);
+  }
+  for(const {a:[x,y],b,team:owner,to} of s.sandbags||[]) {
+    if(owner!==team || to || !inZone(o,x,y)) continue;
+    const mx=(x+b[0])/2,my=(y+b[1])/2;
+    let face=Math.atan2(b[1]-y,b[0]-x)-Math.PI/2;
+    if((mx-o.x)*Math.cos(face)+(my-o.y)*Math.sin(face)<0) face+=Math.PI;
+    add(mx-Math.cos(face)*1.4,my-Math.sin(face)*1.4,face);
+  }
+  return spots;
+}
 // Every second on the host: each squad with an area gets its spots, and an idle man who is not on his goes to it.
 export function runAreas(s, ctx, index, o, z, walk) {
   if (!z.areas || !z.areas.length) return;
@@ -134,16 +158,24 @@ export function runAreas(s, ctx, index, o, z, walk) {
     const list = q ? men(s, q) : [];
     if (!list.length) continue;
     list.sort((x, y) => x.id - y.id);
-    if (!a.spots || a.n !== list.length) { a.spots = areaSpots(ctx, o, a, list.length).map(p => ({ ...p, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, face: Math.round(p.face * 100) / 100 })); a.n = list.length; }
+    const stamp=a.scope==='objective' ? (s.hasco?.length||0)+':'+(s.sandbags||[]).filter(w=>!w.to).length : '';
+    if (!a.spots || a.n!==list.length || stamp!==a.fortStamp) {
+      const cover=stamp ? coverSpots(s,ctx.terrain,o,z,a,q.team).slice(0,Math.ceil(list.length/3)) : [];
+      const base=areaSpots(ctx,o,a,list.length);
+      a.spots=[...cover,...base].slice(0,list.length).map(p=>({...p,x:Math.round(p.x*10)/10,
+        y:Math.round(p.y*10)/10,face:Math.round(p.face*100)/100}));
+      a.n=list.length; a.fortStamp=stamp;
+    }
     const nodes = areaNodes(ctx, a, () => zoneBuildings(ctx.terrain, o).filter(b => buildingCells(ctx.terrain, o, b).length >= 2)).filter(n => inZone(o, n.x, n.y));
     list.forEach((u, i) => {
       let p = a.spots[i % Math.max(1, a.spots.length)]; if (!p) return;
       u.area = { zone: index, id: a.id };
       if (!free(u) || (u.order && !u.order.area)) return;
       // once he is on his spot (or has moved between nodes), his own state machine picks his node (nodes.js)
+      if(p.fort) u.node=null;
       const arrived = u.node || (u.building === p.building && (u.floor || 0) === p.floor && distance(u, p) < 1.5);
-      if (arrived && !inPrep(s)) { const n = nodeStep(s, ctx, u, nodes, list); if (n) p = n; }
-      const here = u.building === p.building && (u.floor || 0) === p.floor && distance(u, p) < 1.2;
+      if (arrived && !p.fort && !inPrep(s)) { const n = nodeStep(s, ctx, u, nodes, list); if (n) p = n; }
+      const here = u.building === p.building && (u.floor || 0) === p.floor && distance(u,p)<(p.fort ? .4 :1.2);
       if (here) { if (!u.order && Number.isFinite(p.face) && !u.targetId && !(u.contact?.until>s.time)) u.facing = p.face; return; }
       if (u.order && u.order.area && Math.hypot(u.order.x - p.x, u.order.y - p.y) < 0.5) return;   // on his way
       if (walk(ctx.terrain, u, p)) { u.order.area = true; delete u.order.post; }

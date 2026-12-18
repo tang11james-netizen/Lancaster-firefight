@@ -48,6 +48,7 @@ export function guestView(s,terrain,team) {
     units:s.units.filter(u=>u.team===team || visible.has(u.id)),
     squads:s.squads.filter(q=>q.team===team),
     missions:s.missions?.filter(m=>m.team===team),
+    attackPlans:team==='red' ? s.attackPlans : undefined,
     plans:team==='red' && s.plans ? s.plans.map(()=>({jobs:[],posts:[],areas:[]})) : s.plans
   };
 }
