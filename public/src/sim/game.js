@@ -1,7 +1,8 @@
 // Authoritative game simulation. No DOM, no rendering: the same module can run in a
 // Node/WebSocket server later. All game state is plain JSON (serialisable snapshot);
 // players change it only by sending commands through applyCommand().
-import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, inNoPlayer, inNoAttack, closeCells, roleTeam, ATTACKER_BASE, frozen, inPrep } from './invasion.js';
+import { SMALL } from './smallmap.js';
+import { setupInvasion, invasionStep, noEntryBefore, noEntryAfter, inNoEntry, inNoPlayer, inNoAttack, inRally, closeCells, roleTeam, ATTACKER_BASE, frozen, inPrep } from './invasion.js';
 import { STOREY_HEIGHT, makeProjection, pointInPoly } from './osm.js';
 import { luneCrossings } from './bridges.js';
 import { syncTraps, syncBarriers, ownWireCell, BAG_COST, trapCell, T, CELL, DECK_HEIGHT, findPath, groundLayer, lineOfSight, coverAt, VEH_SPEED, vehSpeedAt, vehPassable, roadCentre } from './terrain.js';
@@ -678,7 +679,7 @@ function forces(state, map, terrain) {
   return { add, man, spawnForce };
 }
 
-export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null, muster = false, invasion = muster, prep = undefined, ai = false, aiArtillery = true, defendAI = false, aiLevel = 'normal' } = {}) {
+export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null, muster = false, invasion = muster, prep = undefined, ai = false, aiArtillery = true, defendAI = false, aiLevel = 'normal', small = false } = {}) {
   const proj = makeProjection(map.bbox);
   const state = { version: 4, breaches: [], damage: {}, shellSpend: { blue: 0, red: 0 }, aircraft: (scenario.aircraft || []).map(a => ({ ...a })), time: 0, tick: 0, paused: false, rng: seed, nextId: 1, units: [], squads: [], effects: [], smoke: [], incoming: [], craters: [], crates: [], wire: [], mines: [], wind: 0.25 * Math.sin(seed * 12.9898), log: [], winner: null, aiLevel: ['easy', 'normal', 'hard'].includes(aiLevel) ? aiLevel : 'normal' };   // wind: the way smoke drifts (Lancaster: mostly westerly, so drifting east)
   const deployed = !muster && isDeployed(army) ? cleanDeploy(army) : null, buy = muster ? {} : deployed ? deployTotal(deployed) : cleanArmy(army || scenario.army || DEFAULT_ARMY, DEFENDER_BUDGET); state.army = buy; if (deployed) state.deploy = deployed;
@@ -689,6 +690,7 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
   const aiOn = !!(ai && muster && invasion && !redBuy);   // playing the defender alone: the attackers are the computer's (redai.js)
   if (aiOn) { state.redArmy = {}; state.musters.red = newMuster('red', BUDGET); }
   const { add, spawnForce } = forces(state, map, terrain);
+  const bases = small && invasion ? { defender: SMALL.defender, attacker: SMALL.attacker } : BASES;   // Dec 18: the small map's bases
   // --- Blue (defenders): the sections bought, on foot near the castle (the first rifle squad on the castle itself) ---
   let bx0, by0;
   if (muster) [bx0, by0] = proj.toXY(scenario.blue.lat, scenario.blue.lon);   // nothing yet: bought during the game
@@ -699,7 +701,7 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
     if (bx0 == null) [bx0, by0] = proj.toXY(scenario.blue.lat, scenario.blue.lon);
   } else [bx0, by0] = spawnForce('blue', buy, ...proj.toXY(scenario.blue.lat, scenario.blue.lon), Math.PI, 1);
   if (redBuy) {   // --- Red (attackers, a second player): their own bought force, just out from their Morecambe base towards the defenders' ---
-    const [ux, uy] = proj.toXY(BASES.attacker.lat, BASES.attacker.lon), [dx, dy] = proj.toXY(BASES.defender.lat, BASES.defender.lon), dd = Math.hypot(dx - ux, dy - uy) || 1;
+    const [ux, uy] = proj.toXY(bases.attacker.lat, bases.attacker.lon), [dx, dy] = proj.toXY(bases.defender.lat, bases.defender.lon), dd = Math.hypot(dx - ux, dy - uy) || 1;
     spawnForce('red', redBuy, ux + (dx - ux) / dd * RED_START, uy + (dy - uy) / dd * RED_START, Math.atan2(uy - dy, ux - dx), 201);
   } else if (!aiOn) {
     // Red defenders: pairs on the upper floors of buildings near Dalton Square.
@@ -717,13 +719,13 @@ export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, arm
   }
   // The two sides: who defends and who attacks, and where each one's supply base is.
   { const roles = scenario.sides || { blue: 'defender', red: 'attacker' }; state.sides = {};
-    for (const [team, role] of Object.entries(roles)) { const base = placeBase(map, terrain, proj, BASES[role]); state.sides[team] = { role, base, entries: [] }; } }   // (the attackers no longer come in from the south edge: their base is in Morecambe)
+    for (const [team, role] of Object.entries(roles)) { const base = placeBase(map, terrain, proj, bases[role]); state.sides[team] = { role, base, entries: [] }; } }   // (the attackers no longer come in from the south edge: their base is in Morecambe)
   if (invasion) {
-    setupInvasion(state, map, () => rng(state), terrain, prep);
+    setupInvasion(state, map, () => rng(state), terrain, prep, small);
     if (aiOn) setupAI(state,aiArtillery);
     const side = state.sides[roleTeam(state, 'defender')], b = side.base;
     if (b) {
-      let w = placeBase(map, terrain, proj, WAREHOUSE);
+      let w = placeBase(map, terrain, proj, small ? SMALL.warehouse : WAREHOUSE);
       if (!w || Math.hypot(w.x - b.x, w.y - b.y) < 50) {   // (other maps: 260 m up the road from the base)
         const road = roadChain(terrain, b.x, b.y, b.x, b.y - 400, 340), [x,y] = road.at(Math.min(260, road.length)), p = nearestVehicleSpot(terrain, x, y, 50, true);
         w = p && { x: p[0], y: p[1] };
@@ -777,7 +779,7 @@ function applyMuster(state, ctx, cmd) {
   }
   // Dec 17 (Yusuf): in Invasion the attackers choose where their HQ goes (until play starts) and put rally posts
   // anywhere in the blue zone (the defenders' no-entry zone), instead of fixed deployment pins.
-  const attackerZone = (x, y) => inNoEntry(state, ctx, x, y) && !inNoPlayer(state, ctx, x, y);
+  const attackerZone = (x, y) => inRally(state, ctx, x, y) && !inNoPlayer(state, ctx, x, y);
   if (state.invasion && cmd.type !== 'buy' && !(attacking(state, m.team) && ['rallyPost', 'removePost', 'placeHQ'].includes(cmd.type))) return;
   if (cmd.type === 'placeHQ') {
     const b = state.sides[m.team]?.base;
@@ -815,13 +817,16 @@ function applyMuster(state, ctx, cmd) {
     pt={x:p.x,y:p.y,name:o.name};
   }
   const initial = attacking(state,m.team) && openingDeployment(state) &&
-    (cmd.at === 'road' || (pt && pt.zone == null && inNoEntry(state,ctx,pt.x,pt.y)));
+    (cmd.at === 'road' || (pt && pt.zone == null && inRally(state,ctx,pt.x,pt.y)));
   if (initial && cmd.at === 'road') {
     const pin = roadPin(state,ctx,cmd.x,cmd.y);
     if (!pin) return say('Choose a road in the protected starting area');
     pt = { ...pin, name:'deployment pin' };
   }
   if (!c || !pt || state.winner) return;
+  // Small map (Dec 18, Yusuf): attacking artillery must be outside the defenders' no-entry zone (where the HQ starts).
+  if (state.invasion?.small && attacking(state,m.team) && c.section === 'Artillery section' && inNoEntry(state,ctx,pt.x,pt.y))
+    return say(`Artillery can't be placed in the defenders' no-entry zone: buy the ${c.name} at a rally post outside it`);
   if (setup && defenderCount(state,state.invasion.objectives[0])+deploymentSize(c)>DEFENDER_LIMIT)
     return say('Not enough room at Objective 1 · 50 defenders maximum');
   const forward = pt.zone != null;
@@ -832,7 +837,7 @@ function applyMuster(state, ctx, cmd) {
   const base = musterPoints(state, m.team).find(q => q.base), foe = Object.entries(state.sides || {}).find(([t]) => t !== m.team), fb = foe && foe[1].base;
   const away = base && fb ? (() => { const d = Math.hypot(base.x - fb.x, base.y - fb.y) || 1; return [pt.x + (base.x - fb.x) / d * 2000, pt.y + (base.y - fb.y) / d * 2000]; })() : [pt.x, pt.y + 2000];
   const rear = pt.entry ? [pt.entry.ex, pt.entry.ey] : pt.base || !base || Math.hypot(base.x - pt.x, base.y - pt.y) < 150 ? away : [base.x, base.y];   // the defenders' rear: back towards their base (at the base: away from the enemy's)
-  const protectedRoad = initial ? (x,y) => inNoEntry(state,ctx,x,y) && !inNoPlayer(state,ctx,x,y)
+  const protectedRoad = initial ? (x,y) => inRally(state,ctx,x,y) && !inNoPlayer(state,ctx,x,y)
     : state.invasion ? (x,y) => !inNoPlayer(state,ctx,x,y) : null;   // Dec 17: never a column into the no-player zone
   const col = setup ? null : roadChain(terrain, pt.x, pt.y, rear[0], rear[1], 800, protectedRoad);
   const firstSq = state.squads.length, firstUnit = state.units.length;
@@ -2694,7 +2699,7 @@ function attachGun(s,h,g) {
 }
 
 const liftArea=(s,ctx,h,x,y)=>!s.invasion || (!inNoPlayer(s,ctx,x,y) &&
-  (attacking(s,h.team) ? !inNoAttack(s,ctx,x,y) : !inNoEntry(s,ctx,x,y)));
+  (attacking(s,h.team) ? !inNoAttack(s,ctx,x,y) && !(s.invasion.small && h.slings?.length && inNoEntry(s,ctx,x,y)) : !inNoEntry(s,ctx,x,y)));   // small map: no attacking guns landed in the defenders' no-entry zone
 
 function dropGuns(s,ctx,h) {
   if (!h.slings?.length || frozen(s,h)) return;

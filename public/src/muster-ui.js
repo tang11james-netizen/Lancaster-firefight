@@ -1,6 +1,6 @@
 // Both sides use the same on-map shop with different deployment locations.
 import { attacking, openingDeployment, roadPin, captured, baseAt, supplySites } from './sim/attack.js';
-import { inNoEntry, inNoPlayer } from './sim/invasion.js';
+import { inRally, inNoPlayer } from './sim/invasion.js';
 import { firstObjectiveSetup } from './sim/setup.js';
 import { idleTruck } from './sim/operations.js';
 import { supplyOptions, options } from './planner.js';
@@ -20,7 +20,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
   // no more suggested deployment pins on the map.
   let site = -1, previousCount = 0, warning = '';
   const musterPoints = s => mPoints(s,team);
-  const blueZone = (x,y) => inNoEntry(st(),ctx,x,y) && !inNoPlayer(st(),ctx,x,y);
+  const blueZone = (x,y) => inRally(st(),ctx,x,y) && !inNoPlayer(st(),ctx,x,y);
   const musterLeft = s => mLeft(s, team), musterBought = (s, id) => mBought(s, id, team);   // this page's side
   let placing = false, at = null, bridge = null;
   const el = $('muster'), card = $('bridgeCard');

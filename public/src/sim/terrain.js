@@ -95,6 +95,9 @@ export function buildTerrain(map) {
   // Fences only stand on open ground (never across a road, track or water).
   const fence = hgt => (cx, cy) => { if (!inside(cx, cy)) return; const i = cy * w + cx, t = type[i]; if (t === T.OPEN || t === T.TREE || t === T.WOOD || t === T.HEDGE) { type[i] = T.FENCE; height[i] = Math.max(t === T.HEDGE ? height[i] : 0, hgt); } };
   for (const f of map.fences || []) if (!f.low) strokeLine(f.line, 0.3, fence(1.4));   // garden fences (the low front walls / gates are no obstacle)
+  // Walls and fences (Dec 18): climbed over slowly like a garden fence; walls and wooden fences block the view up to their
+  // height, railings are see-through.
+  for (const wl of map.walls || []) strokeLine(wl.line, 0.4, fence(wl.kind === 'railing' ? 0 : wl.h));
   // Bridge decks: a second layer. Ramps are the deck cells at the ends of a bridge (not where two bridge ways join).
   const deckId = new Int32Array(w * h).fill(-1), deckCells = [], ramp = new Uint8Array(w * h);
   const vr = bridgeVehicleRule(map);   // which decks a vehicle may use (over the Lune: Yusuf's rules, see bridges.js)

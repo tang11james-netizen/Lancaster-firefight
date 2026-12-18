@@ -61,7 +61,7 @@ export class HostServer extends LocalServer {
     link.on('spd', m => { if ([1, 2, 4].includes(m.v)) this.speed = m.v; });
     link.on('left', () => { this.guestHere = false; if (!this.state.paused) this.send({ team: this.guestTeam, type: 'pause', paused: true }); });
     link.on('up', () => { this.needFull = true; });
-    link.on('peer', () => { this.guestHere = true; this.needFull = true; link.send({ t: 'hello', team: this.guestTeam, started: true }); });
+    link.on('peer', () => { this.guestHere = true; this.needFull = true; link.send({ t: 'hello', team: this.guestTeam, started: true, small: !!opts.small }); });
   }
   update(realDt) {
     for (const c of this.queue.splice(0)) applyCommand(this.state, this.ctx, c);

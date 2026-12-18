@@ -15,6 +15,18 @@ export const DETAIL_AREAS = [
   { name: 'Castle Hill and Fenton Street', south: 54.04591, west: -2.80820, north: 54.05116, east: -2.80178 },
   { name: 'Moorlands', south: 54.04473, west: -2.79566, north: 54.04790, east: -2.78831 },
 ];
+// What a wall or fence is (drawn in its own colour; see-through ones don't block the view): stone, brick, retaining
+// (a drop on one side), railings / metal fences, wooden fences. Heights are typical ones (my picks) unless OSM gives one.
+const WALL_KINDS = { wall: 1, fence: 1, retaining_wall: 1, city_wall: 1, guard_rail: 1, handrail: 1, jersey_barrier: 1 };
+export const WALL_HEIGHT = { stone: 1.5, brick: 1.8, retaining: 1.2, railing: 1.2, fence: 1.6 };
+export function wallKind(t) {
+  const mat = (t.material || t.wall || '').toLowerCase(), ft = (t.fence_type || '').toLowerCase();
+  if (t.barrier === 'retaining_wall') return 'retaining';
+  if (t.barrier === 'wall' || t.barrier === 'city_wall' || t.barrier === 'jersey_barrier') return mat === 'brick' ? 'brick' : 'stone';   // Lancaster's old walls are mostly sandstone
+  if (/rail|metal|chain|bar|wire|mesh|pales|steel|iron/.test(ft + mat) || t.barrier === 'guard_rail' || t.barrier === 'handrail') return 'railing';
+  return 'fence';
+}
+const inDetailArea = el => !!el.geometry && el.geometry.some(g => g && DETAIL_AREAS.some(a => g.lat >= a.south && g.lat <= a.north && g.lon >= a.west && g.lon <= a.east));
 export const BARRIER_QUERY = bb => `way["barrier"~"^(wall|fence|retaining_wall|city_wall|guard_rail|handrail|jersey_barrier|kerb)$"]${bb};way["man_made"="embankment"]${bb};`;
 export const STOREY_HEIGHT = 3; // metres per storey
 import { addDetail } from './detail.js';
@@ -46,6 +58,7 @@ export function overpassTasks(b = LANCASTER_BBOX) {
   const tasks = [];
   const add = (label, body, nx, ny) => TILE(b, nx, ny).forEach((t, i) => tasks.push({ name: `${label} ${i + 1}/${nx * ny}`, body, bbox: t }));
   add('roads, rail, rivers, bridges', roads, 2, 2); add('buildings', buildings, 3, 3); add('land use', land, 2, 2); add('hedges and trees', nature, 3, 3);
+  for (const a of DETAIL_AREAS) if (a.south < b.north && a.north > b.south && a.west < b.east && a.east > b.west) tasks.push({ name: `walls and fences, ${a.name}`, body: BARRIER_QUERY, bbox: a });   // Dec 18
   return tasks;
 }
 const qlFor = (body, bb) => `[out:json][timeout:120];(${body(BB(bb))});out geom;`;
@@ -413,7 +426,7 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
   const map = {
     format: 7, attribution: '© OpenStreetMap contributors (ODbL)',
     bbox, bounds: { minX: r1(x0), minY: r1(y0), maxX: r1(x1), maxY: r1(y1) }, boundary: [],
-    roads: [], rails: [], platforms: [], stations: [], bridges: [], bridgeAreas: [], buildings: [], hedges: [], trees: [], woods: [],
+    roads: [], rails: [], platforms: [], stations: [], bridges: [], bridgeAreas: [], buildings: [], hedges: [], walls: [], trees: [], woods: [],
     treeRows: [], water: [], rivers: [], areas: [],
   };
   const riverLines = [], allRiverLines = [], m6Lines = [], a683Lines = [];
@@ -454,6 +467,9 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
       const [x, y] = P([el.lat, el.lon]); map.stations.push({ id, name: t.name || 'Station', x, y });
     } else if (t.man_made === 'bridge') {
       for (const ring of rings()) map.bridgeAreas.push({ id, name: t.name || null, poly: ring.map(P) });
+    } else if (WALL_KINDS[t.barrier] && el.type === 'way' && !t.leisure && !t.landuse && !t.amenity && inDetailArea(el)) {   // Dec 18: walls and fences, only in the street-detail areas
+      const ln = line(); if (ln.length < 2) continue;
+      const kind = wallKind(t), h = parseFloat(t.height); map.walls.push({ id, kind, h: r1(h > 0 && h < 6 ? h : WALL_HEIGHT[kind]), line: ln });
     } else if (t.barrier === 'hedge' && el.type === 'way') {
       const ln = line(); if (ln.length >= 2) map.hedges.push({ id, line: ln });
     } else if (t.natural === 'tree' && el.type === 'node') {
@@ -596,6 +612,7 @@ export function osmToGameMap(raw, bbox = LANCASTER_BBOX, { clip = true, crop } =
   }
   // Gardens and yards with fences, terraces split into houses, doors and windows, railway fences.
   addDetail(map);
+  yardWalls(map, proj);
   return map;
 }
 // Shrink map.bounds to the CROP rectangle and drop what lies wholly outside it. The river / M6 boundaries were already
@@ -604,13 +621,22 @@ export function cropMap(map, crop) {
   const F = map.bounds;
   map.grid = { x0: F.minX, y0: F.maxY };                       // grid origin: the full map's south-west corner
   const R = { minX: r1(F.minX + crop.west), minY: r1(Math.max(F.minY, F.maxY - crop.north)), maxX: crop.east ? r1(Math.min(F.maxX, F.minX + crop.east)) : F.maxX, maxY: r1(F.maxY - (crop.south || 0)) };
+  return cropToBounds(map, R);
+}
+// Shrink map.bounds to R and drop what lies wholly outside it (also used on a finished map: the small map, Dec 18).
+export function cropToBounds(map, R) {
   map.bounds = R;
   const PAD = 30;                                               // keep things that poke a little over the edge
   const hit = pts => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const [x, y] of pts) { if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y; } return c >= R.minX - PAD && a <= R.maxX + PAD && d >= R.minY - PAD && b <= R.maxY + PAD; };
-  for (const k of ['roads', 'rails', 'hedges', 'treeRows', 'rivers']) map[k] = map[k].filter(o => o.m6 || hit(o.line));
-  for (const k of ['woods', 'areas', 'platforms', 'bridgeAreas', 'water']) map[k] = map[k].filter(o => hit(o.poly));
-  map.buildings = map.buildings.filter(b => { const [x, y] = centroidOf(b.poly); return x >= R.minX && x <= R.maxX && y >= R.minY && y <= R.maxY; });
-  for (const k of ['trees', 'stations']) map[k] = map[k].filter(t => t.x >= R.minX && t.x <= R.maxX && t.y >= R.minY && t.y <= R.maxY);
+  const inR = ([x, y]) => x >= R.minX && x <= R.maxX && y >= R.minY && y <= R.maxY;
+  for (const k of ['roads', 'rails', 'hedges', 'treeRows', 'rivers', 'fences', 'railFences', 'walls']) if (map[k]) map[k] = map[k].filter(o => o.m6 || hit(o.line));
+  for (const k of ['woods', 'areas', 'platforms', 'bridgeAreas', 'water']) if (map[k]) map[k] = map[k].filter(o => hit(o.poly));
+  if (map.buildings && map.gardens) {   // gardens point at their house by index: keep the pairs together
+    const keep = map.buildings.map(b => inR(centroidOf(b.poly))), idx = []; let n = 0; for (const k of keep) idx.push(k ? n++ : -1);
+    map.gardens = map.gardens.filter(g => g.b == null ? hit(g.poly) : keep[g.b]).map(g => g.b == null ? g : { ...g, b: idx[g.b] });
+    map.buildings = map.buildings.filter((b, i) => keep[i]);
+  } else if (map.buildings) map.buildings = map.buildings.filter(b => inR(centroidOf(b.poly)));
+  for (const k of ['trees', 'stations']) if (map[k]) map[k] = map[k].filter(t => inR([t.x, t.y]));
   for (const key of ['farGrid', 'bankGrid']) { const G = map[key];
   if (G) {   // re-pack the far-side grid for the cropped rectangle
     const full = new Uint8Array(G.w * G.h); let k = 0, f = 0; for (const n of G.runs) { if (f) full.fill(1, k, k + n); k += n; f ^= 1; }
@@ -621,6 +647,33 @@ export function cropMap(map, crop) {
     map[key] = { x0: G.x0 + i0 * G.cell, y0: G.y0 + j0 * G.cell, cell: G.cell, w, h, runs };
   } }
   return map;
+}
+// Dec 18 (Yusuf's Apple Maps views of Balmoral Road and Fenton Street): the terraced houses' back yards there are walled
+// in brick, which OpenStreetMap doesn't map. In the street-detail areas only, each small house plot gets brick walls
+// along both sides of its back yard and across the back (with a 1 m gate in the middle), unless OSM already has a wall
+// there. From the plots in detail.js (OSM building outlines), so nothing is invented beyond the yard edges.
+const YARD_TYPES = new Set(['terrace', 'house', 'residential', 'yes', 'semidetached_house']);
+function yardWalls(map, proj) {
+  if (!map.gardens || !map.walls) return;
+  const boxes = DETAIL_AREAS.map(a => { const [x0, y0] = proj.toXY(a.north, a.west), [x1, y1] = proj.toXY(a.south, a.east); return [x0, y0, x1, y1]; });
+  const inBox = ([x, y]) => boxes.some(([a, b, c, d]) => x >= a && x <= c && y >= b && y <= d);
+  const near = [];   // OSM walls already there (midpoints, 1 m steps)
+  for (const w of map.walls) for (let i = 1; i < w.line.length; i++) { const [ax, ay] = w.line[i - 1], [bx, by] = w.line[i], n = Math.ceil(Math.hypot(bx - ax, by - ay)); for (let k = 0; k <= n; k++) near.push([ax + (bx - ax) * k / n, ay + (by - ay) * k / n]); }
+  const grid = new Map(), key = (x, y) => Math.floor(x / 4) + ',' + Math.floor(y / 4);
+  for (const p of near) { const k = key(...p); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(p); }
+  const covered = (x, y) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of grid.get((Math.floor(x / 4) + i) + ',' + (Math.floor(y / 4) + j)) || []) if (Math.hypot(p[0] - x, p[1] - y) < 1.2) return true; return false; };
+  const seen = new Set(), out = [];
+  const add = (a, b, id) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.8) return;
+    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], k = Math.round(m[0] * 2) + ',' + Math.round(m[1] * 2); if (seen.has(k) || covered(...m)) return; seen.add(k);
+    out.push({ id, kind: 'brick', h: WALL_HEIGHT.brick, yard: true, line: [a.map(r1), b.map(r1)] }); };
+  map.gardens.forEach((g, gi) => {
+    const b = map.buildings[g.b]; if (g.across || !b || !YARD_TYPES.has(b.type) || b.area > 160 || !(g.back > 0.8 && g.back <= 14) || !inBox(g.poly[0])) return;
+    const [p0, p1, p2, p3] = g.poly, along = (p, q, d) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [p[0] + (q[0] - p[0]) * d / L, p[1] + (q[1] - p[1]) * d / L]; };
+    add(p0, along(p0, p3, g.back), `${b.id}_y${gi}l`); add(p1, along(p1, p2, g.back), `${b.id}_y${gi}r`);
+    const w = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+    if (w > 3) { add(p0, along(p0, p1, w / 2 - 0.5), `${b.id}_y${gi}b`); add(along(p0, p1, w / 2 + 0.5), p1, `${b.id}_y${gi}c`); } else add(p0, p1, `${b.id}_y${gi}b`);
+  });
+  map.walls.push(...out);
 }
 export function centroidOf(poly) { let x = 0, y = 0; for (const p of poly) { x += p[0]; y += p[1]; } return [x / poly.length, y / poly.length]; }
 

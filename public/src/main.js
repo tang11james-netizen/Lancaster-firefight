@@ -18,6 +18,7 @@ import { makeRenderer, loadAssets } from './render.js';
 import { makeTracks } from './sim/tracks.js';
 import { setupMuster } from './muster-ui.js';
 import { loadDemInBrowser } from './sim/dem.js';
+import { cropSmall } from './sim/smallmap.js';
 
 let TEAM = 'blue';   // the side this page plays: blue defends, red attacks (two-player games)
 const $ = id => document.getElementById(id);
@@ -59,6 +60,8 @@ async function loadMap() {
 // the other joins with the code). Resolves with { kind: 'solo' | 'host' | 'guest', team, link, readyP, fullP, started }.
 // The computer's difficulty (npc.js LEVELS), chosen on the first screen and remembered.
 const aiLevel = () => { try { const l = localStorage.getItem('lancaster-ai-level'); if (['easy', 'normal', 'hard'].includes(l)) return l; } catch {} return 'normal'; };
+// Map size (Dec 18): the full map or the small map (smallmap.js), chosen on the first screen and remembered.
+const mapSize = () => { try { return localStorage.getItem('lancaster-map-size') === 'small' ? 'small' : 'full'; } catch {} return 'full'; };
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function lobby() {
   return new Promise(resolve => {
@@ -67,6 +70,8 @@ function lobby() {
     const done = mode => { el.remove(); resolve(mode); };
     const home = err => {
       show(`<header><h2>Lancaster Firefight</h2></header><div class="body">${err ? `<p class="err">${esc(err)}</p>` : ''}
+        <div class="row lvl">Map: ${[['full', 'Full map'], ['small', 'Small map']].map(([v, l]) => `<button data-size="${v}" class="${mapSize() === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <p class="mapNote" id="mapNote"></p>
         <label class="cpuOption"><input type="checkbox" id="computerHE" checked> Allow attacking computer HE missions</label>
         <button class="go" id="lbSolo">Defend against the computer</button>
         <button class="go" id="lbAttack">Attack the computer</button>
@@ -76,9 +81,13 @@ function lobby() {
         <p>One of you starts a game and picks a side. The other joins with the 4-letter code and gets the other side.</p>
         <button id="lbHost">Start a game for two</button>
         <div class="row"><input id="lbCode" maxlength="4" placeholder="Code" autocapitalize="characters" autocomplete="off" spellcheck="false"><button id="lbJoin">Join a game</button></div></div>`);
-      $('lbSolo').onclick = () => done({ kind: 'solo', team: 'blue', aiArtillery:$('computerHE').checked });
-      $('lbAttack').onclick = () => done({kind:'solo',team:'red',defendAI:true});
-      $('lbPractice').onclick = () => done({ kind:'solo', team:'red' });
+      const small = () => mapSize() === 'small';
+      $('lbSolo').onclick = () => done({ kind: 'solo', team: 'blue', aiArtillery:$('computerHE').checked, small: small() });
+      $('lbAttack').onclick = () => done({kind:'solo',team:'red',defendAI:true, small: small()});
+      $('lbPractice').onclick = () => done({ kind:'solo', team:'red', small: small() });
+      const note = () => { $('mapNote').textContent = mapSize() === 'small' ? 'Small map: attackers start in Skerton, defenders at Jamea Al Kauthar. 4 objectives: the Castle or the High School, then a mosque, then the Infirmary, then the defenders\' base.' : 'Full map: 5 objectives from Standfast to the south of Lancaster.'; };
+      note();
+      el.querySelectorAll('[data-size]').forEach(b => b.onclick = () => { try { localStorage.setItem('lancaster-map-size', b.dataset.size); } catch {} el.querySelectorAll('[data-size]').forEach(x => x.classList.toggle('on', x === b)); note(); });
       el.querySelectorAll('[data-level]').forEach(b => b.onclick = () => { try { localStorage.setItem('lancaster-ai-level', b.dataset.level); } catch {} el.querySelectorAll('[data-level]').forEach(x => x.classList.toggle('on', x === b)); });
       $('lbHost').onclick = pickSide;
       $('lbJoin').onclick = join; $('lbCode').onkeydown = e => { if (e.key === 'Enter') join(); };
@@ -97,7 +106,7 @@ function lobby() {
         <div class="code">${esc(link.code)}</div><p>Waiting for them to join…</p><button id="lbCancel">Cancel</button></div>`);
       $('lbCancel').onclick = () => { link.close(); home(); };
       let joined = false;
-      link.on('peer', () => { if (joined) return; joined = true; link.send({ t: 'hello', team: OTHER[team], started: false }); done({ kind: 'host', team, link, readyP }); });
+      link.on('peer', () => { if (joined) return; joined = true; const small = mapSize() === 'small'; link.send({ t: 'hello', team: OTHER[team], started: false, small }); done({ kind: 'host', team, link, readyP, small }); });
     };
     const join = async () => {
       const code = $('lbCode').value.trim().toUpperCase(); if (code.length !== 4) { $('lbCode').focus(); return; }
@@ -105,7 +114,7 @@ function lobby() {
       const link = new Link(); let fullRes; const fullP = new Promise(r => { fullRes = r; });
       link.on('full', m => fullRes(m));
       let got = false;
-      link.on('hello', m => { if (got) return; got = true; done({ kind: 'guest', team: m.team === 'red' ? 'red' : 'blue', started: !!m.started, link, fullP }); });
+      link.on('hello', m => { if (got) return; got = true; done({ kind: 'guest', team: m.team === 'red' ? 'red' : 'blue', started: !!m.started, small: !!m.small, link, fullP }); });
       try { await link.open({ t: 'join', code }); } catch (e) { home(e.message); }
     };
     home();
@@ -119,6 +128,7 @@ async function start() {
   $('loading').hidden = false;
   let map;
   try { map = await mapP; } catch (e) { $('loading').textContent = 'Could not load map: ' + e.message; return; }
+  if (mode.small) cropSmall(map);   // Dec 18: the small map (both players cut the same map the same way)
   console.log('Map loaded', summariseMap(map), map.warnings || '');
   if (map.warnings && map.warnings.length) $('attribution').insertAdjacentHTML('beforeend', ' · <b>Note:</b> ' + map.warnings.join('; '));
   if ((!map.boundary || !map.boundary.length) && !(map.chains && map.chains.a683)) $('attribution').insertAdjacentHTML('beforeend', ' · <b>Note:</b> the River Lune / M6 were not found, so the map is the plain rectangle');
@@ -138,7 +148,7 @@ async function start() {
   } else {
     if (mode.kind === 'host') { wait('Waiting for the other player to load the map…'); await mode.readyP; }
     wait('Deploying…'); await new Promise(r => setTimeout(r, 20));
-    const opts = { seed:Date.now() | 0, muster:true, aiLevel:aiLevel(), aiArtillery:mode.aiArtillery, defendAI:mode.defendAI, redArmy:mode.kind === 'host' || TEAM === 'red' ? {} : null, ai:mode.kind === 'solo' && TEAM === 'blue' };
+    const opts = { seed:Date.now() | 0, muster:true, aiLevel:aiLevel(), aiArtillery:mode.aiArtillery, defendAI:mode.defendAI, small:!!mode.small, redArmy:mode.kind === 'host' || TEAM === 'red' ? {} : null, ai:mode.kind === 'solo' && TEAM === 'blue' };
     server = mode.kind === 'host' ? new HostServer(ctx, opts, mode.link, OTHER[TEAM]) : new LocalServer(ctx, opts);
   }
   if (mode.link) {   // two players: a line in the top bar says who is who and how the connection is
