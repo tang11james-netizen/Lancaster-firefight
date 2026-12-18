@@ -956,7 +956,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   const run = (s, until) => { let i = 0; for (; i < s * 20 && !(until && until()); i++) step(st, ctx); return i / 20; };
   const eng = st.squads.find(q => q.team === 'blue' && q.type === 'engineer'), ek = String(eng.id), men = eng.unitIds.map(id => st.units.find(u => u.id === id));
   const [t1, t2] = st.units.filter(u => u.kind === 'truck' && u.team === 'blue'), tk1 = String(t1.squad), tk2 = String(t2.squad);
-  for (const u of st.units) { if (u.team === 'red' && !G.isVehicle(u) && !u.mounted) { u.x = u.y = -1e6; } u.ammo = 0; u.shells = 0; u.rounds = 0; }   // nobody shoots: this checks the stores, wire and mines
+  for (const u of st.units) { if (u.team === 'red' && !G.isVehicle(u) && !u.mounted) { u.x = u.y = -1e6; } u.ammo = 0; u.frags = 0; u.shells = 0; u.rounds = 0; }   // isolate the stores, wire and mines test from unrelated gunfire and grenades
   // the trucks start with HE (no guns: empty); wire and mines can go anywhere a truck can drive, no gun needed
   const ex = men[0].x, ey = men[0].y, drop = nvs(terrain, ex + 10, ey, 60, true);
   applyCommand(st, ctx, { team: 'blue', type: 'supply', groups: [tk1], ammo: 'wire', x: drop[0], y: drop[1] }); assert(t1.run && t1.run.ammo === 'wire', 'wire run accepted without a gun nearby');
@@ -1126,7 +1126,7 @@ assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.
   console.log(`invasion money: defender $${st.musters.blue.money}M, attacker $${st.musters.red.money}M; winner ${st.winner} (${st.winReason})`);
 }
 // Chinook (Dec 17): bought for £50M, 2 pilots + 2 door gunners, 33 seats, 6 + 2 crates (no seats used), flies over
-// everything at up to 300 km/h and lands on clear ground; untouchable in the air; door gunners fire to their own side.
+// everything at up to 300 km/h and lands on clear ground; door gunners suppress targets on their own side.
 {
   const G = await import('../public/src/sim/game.js'), A = await import('../public/src/sim/air.js');
   assert.equal(G.CATALOGUE.find(c => c.id === 'chinook').cost, 50);
@@ -1168,8 +1168,13 @@ assert.equal(st.inv.cur, 0, 'equal numbers hold the zone'); assert.equal(st.inv.
   const red = st.units.find(u => u.team === 'red' && u.alive && !u.kind);
   Object.assign(red, { x: h.x + Math.cos(h.facing + Math.PI / 2) * 150, y: h.y + Math.sin(h.facing + Math.PI / 2) * 150, building: null, floor: 0, layer: 0, hp: 100 });
   const gR = st.units.find(u => u.vehicle === h.id && u.door === 1), gL = st.units.find(u => u.vehicle === h.id && u.door === -1), aR = gR.ammo, aL = gL.ammo;
-  for (i = 0; i < 20 * 20 && red.alive; i++) step(st, ctx);
-  assert(!red.alive && gR.ammo < aR && gL.ammo === aL, 'the door gunner on that side kills him; the other one holds fire');
+  for (const g of [gL,gR]) {
+    const dx=g.x-h.x, dy=g.y-h.y, c=Math.cos(h.facing), s=Math.sin(h.facing);
+    assert(Math.abs(dx*c+dy*s-4.5)<.01 && Math.abs(dy*c-dx*s-g.door*1.85)<.01,'gunner behind cockpit on own side');
+  }
+  let peak=0;
+  for (i = 0; i < 20 * 20 && red.alive; i++) { step(st, ctx); peak=Math.max(peak,red.sup); }
+  assert(peak>20 && gR.ammo < aR && gL.ammo === aL, 'the door HMG suppresses its own side only');
   JSON.parse(JSON.stringify(st));
 }
 console.log('ALL OK');

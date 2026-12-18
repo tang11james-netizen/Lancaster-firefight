@@ -96,7 +96,7 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
 // edge, then goes for Objective 1 (here undefended, so it takes it).
 {
   const s = createGame(map,t,{muster:true, ai:true, seed:7}); assert(!s.paused);
-  const { aiEntries } = await import('../public/src/sim/redai.js');
+  const { aiEntries, aiStep, approachRisk } = await import('../public/src/sim/redai.js');
   const entries = aiEntries(s,ctx), o = s.invasion.objectives[0];
   assert(entries.length >= 3 && entries.every(e => e.y > map.bounds.minY + 20), 'roads in over the north edge');
   assert(!s.units.some(u=>u.team==='red'), 'no attackers before they buy');
@@ -111,6 +111,19 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   const hmgs = s.squads.filter(q=>q.team==='red' && q.type==='hmg_team');
   assert(inf.length >= 5 && hmgs.length >= 5 && inf.filter(q=>hmgs.some(h=>h.id===q.hmg)).length >= 5, 'an HMG team for each squad');
   assert(inf.every(q=>q.ai.mover==='A' || q.ai.mover==='B'), 'support and movement groups');
+  const goals=inf.map(q=>q.ai);
+  const gaps=goals.map(p=>Math.min(...goals.filter(a=>a!==p).map(a=>Math.hypot(p.gx-a.gx,p.gy-a.gy))));
+  assert(gaps.filter(d=>d>=25).length>=goals.length-1,'separate objective entrances: '+gaps);
+  // Exercise the decision in a copy so the original can still test an empty town.
+  const test=JSON.parse(JSON.stringify(s));
+  const lead=test.squads.find(q=>q.ai?.phase==='approach' && Number.isFinite(q.ai.gx));
+  const goal={x:lead.ai.gx,y:lead.ai.gy}, from={x:lead.ai.sx,y:lead.ai.sy};
+  test.intel={red:[{...goal,t:test.time,t0:test.time-5,n:16,r:10}]};
+  test.ai.t=0;
+  aiStep(test,ctx,.05);
+  const hazards=test.ai.hazards, alternative={x:lead.ai.gx,y:lead.ai.gy};
+  assert(lead.ai.redirected && approachRisk(hazards,from,alternative)<approachRisk(hazards,from,goal),
+    'a moving squad changes its entry after repeated reports');
   const pts = inf.map(q=>[q.ai.sx,q.ai.sy]);
   const nn = pts.map(p=>Math.min(...pts.filter(q=>q!==p).map(q=>Math.hypot(p[0]-q[0],p[1]-q[1]))));
   assert(nn.filter(d=>d>=40).length >= nn.length-1, 'their staging points are spread out: '+nn.map(Math.round));

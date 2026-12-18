@@ -8,6 +8,12 @@ import { T, CELL } from './terrain.js';
 
 export const HELI = { name: 'CH-47 Chinook', seats: 33, crates: 6, sling: 2, speed: 300 / 3.6, accel: 4, climb: 8, cruise: 60, lift: 12, turn: 0.8,
   len: 30, wid: 3.8, rotor: 9.1, boardR: 10, ramp: 9, clear: 10, apart: 32, armour: 0.35, eye: 2.5 };
+// Local offsets behind the cockpit. Canvas +Y points to the right of the nose.
+export const DOOR={forward:4.5,out:1.85,barrel:2.1};
+export function doorPosition(h,side) {
+  const c=Math.cos(h.facing), s=Math.sin(h.facing);
+  return [h.x+c*DOOR.forward-s*side*DOOR.out,h.y+s*DOOR.forward+c*side*DOOR.out];
+}
 export const aloft = u => (u?.alt || 0) > 2;
 export const crateSlots = v => v.heli ? HELI.crates + HELI.sling - (v.slings?.length || 0) : 3;
 

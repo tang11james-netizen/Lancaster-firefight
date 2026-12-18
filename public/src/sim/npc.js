@@ -91,6 +91,7 @@ export function fsmStep(s, u) {
   else if (u.sup >= 65 && !moving) st = 'pinned';
   else if (u.reloadUntil > s.time) st = 'reload';
   else if (u.hide || u.order?.kind === 'cover' || u.node?.cover) st = 'cover';
+  else if (u.response && !u.order?.reacting) st=u.response.mode;
   else if (moving && u.node) st = 'relocate';
   else if (moving) st = u.npcRole === 'movement' ? 'bound' : u.npcRole === 'assault' ? 'assault' : 'move';
   else if (u.supActive || u.areaUntil > s.time) st = 'suppress';

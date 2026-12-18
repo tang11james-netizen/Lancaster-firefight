@@ -290,3 +290,41 @@ console.log('Preparation, wire, sandbags, shelters, direct building and squad ar
   assert.equal(s.missions.length,1,'uses the idle vehicle again');
   console.log('Computer defender resupply and truck reuse OK');
 }
+
+// Host-side limits apply across the convoy, including cargo already aboard.
+{
+  const s=start(), [v]=buy(s,'truck'), [h]=buy(s,'chinook');
+  s.crates=[];
+  v.loads=Array.from({length:3},()=>G.makeLoad('wire'));
+  send(s,'mission',{trucks:[v.id],quantity:0});
+  assert(!v.convoy,'no empty missions');
+  send(s,'mission',{trucks:[v.id,h.id],quantity:1});
+  assert(v.convoy.onboard===1 && !v.convoy.loads.length && !h.convoy);
+  send(s,'dropCrate',{groups:[sq([v])]});
+  assert.equal(v.loads.length,3,'reserved cargo stays aboard on a mission');
+  run(s,240);
+  assert(!v.convoy && v.loads.length===2 && s.crates.length===1,'spare crates stay aboard');
+  send(s,'mission',{trucks:[h.id,h.id],quantity:2});
+  assert.equal(h.convoy.loads.length,2);
+  run(s,240);
+  assert(!h.convoy && s.crates.length===3,'only requested crates unloaded');
+}
+{
+  const s=start(), [v]=buy(s,'truck'), men=buy(s,'rifle');
+  s.crates=[];
+  for (const u of men) Object.assign(u,{x:-130,y:5,building:null,atBase:true});
+  send(s,'mission',{trucks:[v.id],squads:[men[0].squad],quantity:0});
+  assert(v.convoy && v.convoy.men===9 && !v.convoy.loads.length);
+  run(s,300);
+  assert(men.every(u=>!u.ride && Math.abs(u.x)<70) && !v.convoy && !s.crates.length,'troops only');
+}
+{
+  const s=start(), [h]=buy(s,'chinook');
+  s.crates=[];
+  Object.assign(h,{x:0,y:-25,facing:0,loads:Array.from({length:8},()=>G.makeLoad('wire'))});
+  while(h.loads.length) G.dropCrate(s,h,0,terrain,s.invasion.objectives[0]);
+  assert.equal(s.crates.length,8);
+  for(const a of s.crates) for(const b of s.crates) if(a!==b)
+    assert(Math.hypot(a.x-b.x,a.y-b.y)>=7,'unloaded crates have distinct spaces');
+}
+console.log('Partial deliveries, spare cargo, troops-only trips and crate spacing OK');

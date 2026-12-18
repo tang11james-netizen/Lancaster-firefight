@@ -315,8 +315,10 @@ export function findPath(terrain, sx, sy, tx, ty, allowBuildings = [], opts = {}
   let iter = 0;
   while (heap.length && iter++ < (seeking ? 20000 : 1500000)) {
     const [, cur] = pop();
+    if (seeking && opts.coverLimit && G[cur]*CELL>opts.coverLimit) break;
     if (seeking && cur < N && (type[cur] === T.BUILDING || type[cur] === T.TREE ||
-        type[cur] === T.WOOD || type[cur] === T.HEDGE)) {
+        type[cur] === T.WOOD || type[cur] === T.HEDGE) &&
+        (!opts.coverFree || opts.coverFree(...terrain.cellCentre(cur%w,(cur/w)|0)))) {
       goal = cur;
       if (type[cur] === T.BUILDING) allow.add(building[cur]);
       [tx, ty] = terrain.cellCentre(cur % w, (cur / w) | 0);

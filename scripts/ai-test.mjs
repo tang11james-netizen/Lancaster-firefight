@@ -169,3 +169,32 @@ console.log('Attacker responds to reported fire or runs to cover OK');
   run(s,5);
   assert(v.x>held+3,'helper resumes original route');
 }
+
+// A moving formation responds as one to an approximate report. The shooter
+// isn't in the simulation so an individual target lock cannot make this pass.
+for (const cover of [false,true]) {
+  const s=createGame(map,terrain,{seed:9,army:{rifle:1},redArmy:{rifle:1}});
+  const men=s.units.filter(u=>u.team==='blue');
+  s.paused=false;
+  for(const u of s.units) Object.assign(u,{x:350,y:100,building:null,layer:0,ammo:0,frags:0,order:null,path:[]});
+  men.forEach((u,i)=>Object.assign(u,{x:-60,y:6*(i-4),facing:0,ammo:210}));
+  const before=terrain.type.slice();
+  if(cover) for(let y=-45;y<45;y++) terrain.type[terrain.at(-69,y)]=T.WOOD;
+  const key=String(men[0].squad);
+  send(s,'blue','squadMove',{groups:[key],x:100,y:0,formation:'line',spacing:6});
+  men[0].shotAt=s.time;
+  if(cover) men[0].sup=55;
+  contact(s,men[0],{id:999,team:'red',x:40,y:0});
+  run(s,2.5);
+  assert(men.every(u=>u.response?.mode===(cover?'cover':'suppress')));
+  if(cover) {
+    assert.equal(new Set(men.map(u=>u.order?.x+','+u.order?.y)).size,men.length);
+    assert(men.every(u=>u.reaction && u.x< -60),'separate runs to cover');
+  } else {
+    assert(men.every(u=>u.x===-60 && u.lastShot>0),'whole team stops and returns area fire');
+  }
+  run(s,14);
+  assert(men.every(u=>!u.response && !u.reaction && u.order?.group===key),'resume the original formation');
+  terrain.type.set(before);
+}
+console.log('Formation stops and suppresses or scrambles to separate cover, then resumes');
