@@ -1,3 +1,4 @@
+import { offset } from './fortifications.js';
 // Orders that temporarily interrupt a soldier's normal movement.
 // Only geometry is cached across games. Damage and openings belong to a match.
 import { defenceZone } from './stores.js';
@@ -8,9 +9,7 @@ export const COVER_TIME = 60;
 export const HOLE_RADIUS = 3;
 export const CRAM = { radius: 350, chance: 0.6, capacity: 12 };
 export const SHELL_PRICE = { he: 1000, smoke: 1500 };
-// Indirect fire shelter (Yusuf, Dec 16): bags = metres of sandbags it takes, dig = seconds to build, cap = men inside,
-// r = its radius, seek = how far men run to one when shells land. My picks.
-export const SHELTER = { bags: 30, dig: 60, cap: 10, r: 3.5, seek: 200 };
+export const SHELTER = { cost: 300, dig: 60, cap: 10, r: 3.5, seek: 200 };
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const onFoot = u => u.hammer && u.alive && !u.mounted;
 const available = u => onFoot(u) && !u.broken && !u.shelter && !u.fetch && !u.work && u.board == null;
@@ -163,11 +162,14 @@ function freeShelter(s, t, u) {
   for (const h of list) {
     const inside = s.units.filter(v => v.alive && v !== u && v.shelter && v.shelter.at === h.id).length;
     if (inside >= SHELTER.cap) continue;
-    const a = inside * 2.4, r = Math.min(SHELTER.r - 0.8, 0.5 + 0.55 * (inside % 4)), x = h.x + Math.cos(a) * r, y = h.y + Math.sin(a) * r;
-    const path = findPath(t, u.x, u.y, x, y, [u.building], { startLayer: u.layer, goalLayer: 0, team:u.team }) || findPath(t, u.x, u.y, h.x, h.y, [u.building], { startLayer: u.layer, goalLayer: 0, team:u.team });
-    if (path) {
-      const [px,py]=path.at(-1) || [u.x,u.y];
-      return {h,path,x:px,y:py};
+    const [x,y]=offset(h,(inside%5-2)*1.05,inside<5 ? -.72 : .72);
+    const doors=[offset(h,-3.5),offset(h,3.5)].sort((a,b)=>
+      Math.hypot(a[0]-u.x,a[1]-u.y)-Math.hypot(b[0]-u.x,b[1]-u.y));
+    for (const door of doors) {
+      const path=findPath(t,u.x,u.y,...door,[u.building],{startLayer:u.layer,goalLayer:0,team:u.team});
+      if(!path) continue;
+      path.push([x,y,0]);
+      return {h,path,x,y};
     }
   }
   return null;
@@ -266,9 +268,18 @@ export function fieldStep(s, ctx, u, dt) {
   if (u.broken) { u.runner = null; u.breach = null; return; }
   if (u.shelter) {
     if (s.time + 1e-8 < u.shelter.until) return;
-    const { resume:goal } = u.shelter;
+    const { resume:goal,at } = u.shelter;
+    const h=at && s.shelters?.find(h=>h.id===at && distance(h,u)<4);
     u.shelter = null;
     halt(u);
+    if (h && goal) {
+      const doors=[offset(h,-3.5),offset(h,3.5)].sort((a,b)=>
+        Math.hypot(a[0]-goal.x,a[1]-goal.y)-Math.hypot(b[0]-goal.x,b[1]-goal.y));
+      for(const [x,y] of doors) {
+        const path=findPath(ctx.terrain,x,y,goal.x,goal.y,[goal.building],{team:u.team,through:goal.through});
+        if(path) { u.path=[[x,y,0],...path]; u.order={kind:'move',mode:'hurry',...goal}; return; }
+      }
+    }
     if (goal && !walk(ctx.terrain, u, goal)) log(s, u.team, u.name + ' cannot return to the objective');
   }
   if (u.runner) runnerStep(s, ctx, u);

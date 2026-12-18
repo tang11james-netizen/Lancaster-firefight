@@ -1,3 +1,4 @@
+import { HASCO, offset, wallBlock } from './fortifications.js';
 // Terrain grid derived from the game map: movement cost, line-of-sight heights, cover.
 // Derived data only (rebuilt from the map on client and server), never sent over the network.
 import { STOREY_HEIGHT } from './osm.js';
@@ -177,19 +178,26 @@ export function syncTraps(t,traps) {
   }
   t.vehicleBlocks=cells.size ? cells : null;
 }
-export const trapCell=(t,i,layer=0)=>!!t.vehicleBlocks?.has(i+(layer?t.w*t.h:0));
+export const trapCell=(t,i,layer=0)=>!!t.vehicleBlocks?.has(i+(layer?t.w*t.h:0)) || (!layer && !!t.wallCells?.has(i));
 // Built barbed wire and sandbag walls (Yusuf, Dec 16): a side's own soldiers never go over their own wire (they walk
 // round it; enemies still struggle through it), and anyone climbs over sandbags slowly. A derived mask on the
 // terrain, rebuilt when the built pieces change; never serialized. Engineers at work are exempt (they lay it).
 export const TEAM_BIT = { blue: 1, red: 2 };
 export const BAG_COST = 4;
 export function syncBarriers(t, state) {
+  if (t.hasco!==state.hasco || t.wallCount!==(state.hasco?.length||0)) {
+    t.hasco=state.hasco; t.wallCount=t.hasco?.length||0;
+    t.wallCells=t.wallCount ? new Set() : null;
+    for(const h of t.hasco||[]) for(let i=-HASCO.length/2;i<=HASCO.length/2;i+=.5)
+      t.wallCells.add(t.at(...offset(h,i)));
+    t.barrierSig=null;
+  }
   const wire = state.wire || [], bags = state.sandbags || [];
   let sig = bags.length * 7919;
   for (const w of wire) if (!w.to) sig += 1 + (w.id || 0) % 9973;
   if (t.barrierSig === sig && t.barrierN === wire.length) return;
   t.barrierSig = sig; t.barrierN = wire.length;
-  const cells = new Map(), bagSet = new Set();
+  const cells = new Map(), bagSet = new Set(t.wallCells);
   const trace = (a, b, f) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 0.75));
     for (let k = 0; k <= n; k++) { const i = t.at(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n); if (i >= 0) f(i); } };
   for (const w of wire) if (!w.to && TEAM_BIT[w.team]) trace(w.a, w.b, i => cells.set(i, (cells.get(i) || 0) | TEAM_BIT[w.team]));
@@ -511,6 +519,10 @@ export function lineOfSight(terrain, ax, ay, ah, bx, by, bh, ignore = []) {
   const { type, height, building } = terrain;
   const d = Math.hypot(bx - ax, by - ay); const steps = Math.ceil(d / (CELL / 2));
   const ea = terrain.groundAt(ax, ay) + ah, eb = terrain.groundAt(bx, by) + bh;
+  if(terrain.wallCount) {
+    const wall=wallBlock(terrain,ax,ay,ea,bx,by,eb);
+    if(wall) return wall;
+  }
   let foliage = 0;
   for (let s = 1; s < steps; s++) {
     const t = s / steps; const px = ax + (bx - ax) * t, py = ay + (by - ay) * t; const i = terrain.at(px, py);

@@ -1,7 +1,8 @@
 // Solo defence uses the same purchases and objective assignments as the player.
 // A reserve squad travels to the next zone while the others hold the active one.
 import { roleTeam } from './invasion.js';
-import { idleTruck } from './operations.js';
+import { lineOfSight, T } from './terrain.js';
+import { idleTruck, footprint } from './operations.js';
 import { inZone } from './zones.js';
 import { objectiveBuildings } from './areas.js';
 
@@ -15,7 +16,29 @@ function buy(s,ctx,send,item,at) {
 export function startDefender(s,ctx,send) {
   s.defenderAI={team:roleTeam(s,'defender'),next:0,buyAt:90,round:0};
   roster.forEach((item,i)=>buy(s,ctx,send,item,i===3?'base':'objective-1'));
+  planCover(s,ctx,send);
   defenderStep(s,ctx,send);
+}
+
+// Evaluate open ground in the starting objective, leaving the delivery
+// point and roads clear. The normal blueprint and supply rules still apply.
+function planCover(s,ctx,send) {
+  const o=s.invasion.objectives[0], t=ctx.terrain;
+  if(!o?.drop || s.invasion.prep<=0) return;
+  const candidates=[];
+  for (let r=12;r<=72;r+=6) for(let i=0;i<18;i++) {
+    const angle=(i-9)*Math.PI/18, dx=Math.sin(angle),dy=-Math.cos(angle);
+    const x=o.x+dx*r,y=o.y+dy*r;
+    if(Math.hypot(x-o.drop.x,y-o.drop.y)<14 || !inZone(o,x,y)) continue;
+    const shape=footprint('hasco',x,y,angle);
+    if(!shape.every(([a,b])=>inZone(o,a,b) && t.type[t.at(a,b)]===T.OPEN)) continue;
+    const view=lineOfSight(t,x,y,2.65,x+dx*65,y+dy*65,1.5).clear;
+    candidates.push({x,y,angle,score:(view?80:0)+r-Math.abs(angle)*12});
+  }
+  for(const {x,y,angle} of candidates.sort((a,b)=>b.score-a.score)) {
+    send(s,ctx,{type:'plan',team:s.defenderAI.team,zone:0,action:'build',what:'hasco',angle,line:[[x,y]]});
+    if(s.plans[0].jobs.length) break;
+  }
 }
 
 // The defending computer pays for transport just like the player. An
@@ -61,7 +84,7 @@ export function defenderStep(s,ctx,send) {
     const zone=i===3 && s.plans[cur+1]?cur+1:cur;
     if (s.plans[zone].areas?.some(a=>a.squad===q.id)) continue;
     let order={scope:'objective'};
-    if (zone===cur && blds.length) {
+    if (zone===cur && blds.length && !(i===2 && s.plans[cur].jobs.some(j=>j.what==='hasco'))) {
       const b=blds[k++ % blds.length], levels=Math.max(1,ctx.map.buildings[b].levels||1);
       order=q.type==='rifle_wpn' && levels>1 ? {scope:'floor',building:b,floor:levels-1} : k<=blds.length ? {scope:'building',building:b} : {scope:'objective'};
     }

@@ -83,11 +83,11 @@ cmd('armyBase',{zone:1,...remote});
 assert.equal(s.musters.red.posts.length,2);
 assert.equal(supplyBase(s,'red',v).zone,0);
 assert.equal(supplyBase(s,'red',remote).zone,1);
-cmd('resupply',{groups:[String(v.squad)],ammo:'wire'});
+cmd('resupply',{groups:[String(v.squad)],ammo:'supplies'});
 assert.equal(v.run.pickup.zone,0);
 run(60);
 assert.equal(v.loads.length,3);
-assert.equal(v.loads[2].ammo,'wire');
+assert.equal(v.loads[2].ammo,'supplies');
 console.log('Opening deployment, forward bases, direct pickups and resupply OK');
 { // Dec 17 (Yusuf): the attackers place their HQ and rally posts anywhere on the roads of the blue zone
   const g=createGame(map,terrain,{muster:true,prep:0,redArmy:{}});

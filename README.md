@@ -157,17 +157,16 @@ captured objective and return to the starting point. Before the first capture th
 
 Before the first **Go**, tap **Deploy at Objective 1** or open the first objective and choose **Deploy**.
 Choose any unit and use **Choose spot** to move the marker within the zone. Tap **Deploy** to spend its
-usual price from the £70M budget. Units arrive with their standard loads. Trucks arrive empty and there
-are no spare crates. Order extra ammunition from the **Supply warehouse** using **Logistics**.
+usual price from the £70M budget. Units arrive with their standard loads. Trucks arrive empty. Objective 1 starts with two 500-unit Supplies crates. Order extra ammunition from the **Supply warehouse** using **Logistics**.
 
-Each defended objective has **50 places** for living soldiers on foot, including guards, reserves,
+Each defended objective has **75 places** for living soldiers on foot, including guards, reserves,
 medics, engineers and dismounted crew. Vehicles and passengers aboard them do not use places.
-The objective panel shows the count. You can mark up to 50 positions on the **Posts** tab.
+The objective panel shows the count. You can mark up to 75 positions on the **Posts** tab.
 A squad needs enough free places to deploy or unload together. Extra soldiers on foot wait at
 the boundary and resume moving when space opens up.
 
 At every objective, including Objective 1, you can plan defences before play starts. Each blueprint
-waits for engineers and a matching supply crate delivered inside the objective. Use **Logistics** to
+waits for available builders and matching supplies inside the objective. Use **Logistics** to
 request the crate from the warehouse or transfer one from another objective.
 
 The **Army base** at Lancaster University sells units throughout the game. Tap the base to buy units.
@@ -182,7 +181,8 @@ direction. Each soldier finds a walkable route, including stairs and doors.
 
 **Start slow retreat** releases available foot soldiers from their posts and squad areas.
 Two groups take turns every six seconds. One walks at Sneak pace while the other stops,
-faces the objective and can return fire. Both groups pause briefly as they swap. Once only
+faces the objective and can return fire. During combat, troops use their own smoke grenades
+when they have a clear throw. They avoid duplicating smoke nearby. Both groups pause briefly as they swap. Once only
 one group remains on the move, it walks the rest of the way. Troops spread across the rally area in staggered rows
 and face back towards the objective. Vehicles, gun crews, medics doing rescues and troops already committed to transport
 stay out of the order. The panel shows progress and counts anyone who couldn't find a route.
@@ -203,19 +203,26 @@ priority for the selected troops. Leaving the objective can cost you control of 
   what will be removed when you release. Sections already under construction and completed defences stay.
   Tap **Eraser** again to pan. Use **×** in the list to discard an entire waiting blueprint.
   If supplies run out, unfinished sections wait for the next delivery. Sandbags give nearby soldiers cover across the wall while allowing them to fire.
-- **Shelter** (Dec 16): tap once per **indirect fire shelter**, a sandbagged dugout. It uses 30 m from a sandbag crate,
-  takes an engineer 60 s and holds 10 soldiers. When a shell or mortar bomb lands within 50 m, the squad runs to the
-  nearest shelter of its side with room (within 200 m) instead of the nearest cover, and waits there. Inside, only a
-  direct hit hurts. Built shelters are drawn as a ring of sandbags round a dark roof.
-- **Blueprints are blue** and look like what they will become: coils of wire, a sandbag wall, mines, tank traps and
-  shelters. Red means the eraser is over them, or the spot can't be reached.
-- **Building from the objective's own supplies** (Dec 16): once a matching crate is inside the objective, engineers
-  build straight from it wherever they are in the objective. Nobody walks back and forth to the crate. The crate still
-  runs down. Outside objectives the old way stays: engineers fetch each coil from a crate within 30 m.
-- **Wire and sandbags:** a crate holds **600 m of barbed wire** (was 300) and **270 m of sandbags** (was 90). Your own
-  soldiers never cross your own finished wire: they walk round it, and anyone already heading that way stops and finds
-  another way. Enemy soldiers still struggle through it at an eighth of their speed. Anyone crossing sandbags goes at
-  0.3 times their speed. Engineers at work are exempt (they lay it).
+- Each **Supplies** crate holds 500 units. The two starting crates give Objective 1 a total of 1,000.
+  Builders can draw on several partial crates in the same objective. To share those supplies,
+  unload them inside the zone. Mines, tank traps and ammunition have their own crates.
+- **Barbed wire** and **Sandbags** cost 10 supplies per metre. Friendly troops avoid their own wire.
+  Enemies move slowly through it. Both sides cross sandbags at 30% speed. Waist-high sandbags
+  reduce the chance of a hit and improve stationary soldiers' accuracy when firing across the wall
+  from directly behind it. Shots from the exposed side bypass the cover.
+- **Indirect fire shelter** costs 300 supplies, takes 60 seconds to build and holds ten soldiers.
+  It has entrances at both ends. Troops taking cover from nearby shelling use the nearest reachable
+  entrance to a friendly shelter with space.
+- Each **HASCO wall** costs 150 supplies. Its 7 m long, 2 m high face blocks ground-level fire.
+  The lighter row is the firing step. Select nearby infantry and tap **Climb HASCO wall** to send
+  up to three soldiers onto the step. They can fire over the wall with improved accuracy and
+  protection. They are still visible and can be hit.
+- Tap to place a shelter or wall. Drag from its centre to set the angle, or use the 15° rotation
+  buttons and **Flip** before placing it. Blue shapes show unbuilt plans.
+- Attackers can select **Defences** at a later objective, enter it and build with their own troops
+  and supplies after preparation. Capture progress only counts in the current objective.
+  Attacking squads consider visible fortifications when choosing routes. Squads defending the
+  whole objective can occupy finished walls without moving soldiers assigned to a specific floor.
 - **Posts** opens the building planner.
   - **Squad areas** (Dec 16): pick a rifle squad and tap **Whole objective**, or tap a building and choose **Whole
     building** or **Defend this floor**. The squad spreads itself out: along the outside walls (where the windows are),
@@ -237,12 +244,12 @@ priority for the selected troops. Leaving the objective can cost you control of 
 - Open an objective's **Logistics** tab and choose **Supply mission**. Select idle trucks or Chinooks,
   then any squads waiting at the army base. Each squad rides together. Passengers reduce a truck's
   cargo space. A Chinook has separate space for 33 soldiers and up to eight crates.
-  Use **Crates to deliver** to set the total across all vehicles. The slider starts at full capacity.
-  Pick zero to send troops alone. The preview lists the supplies, squad names and troop count.
+  Under **Crates to deliver**, adjust a slider for each crate type. The counter shows the total
+  across all vehicles and the remaining space limits each slider. **Match needs** suggests a full load.
+  Use **Clear crates** to send troops alone. The preview lists the supplies, squad names and troop count.
   Press **Start supply mission** to dispatch.
 - Vehicles collect troops first. They count crates already aboard towards the request and keep any
-  extras aboard. Vehicles that need more crates collect them at the warehouse, prioritising outstanding
-  building work, infantry ammunition and shells. They unload the requested crates in separate spaces
+  extras aboard. Vehicles collect the remaining requested crates from the warehouse. They unload the requested crates in separate spaces
   near the destination, aiming for a gap of at least 7 m wherever there is room.
 - The objective shows incoming supplies and troops under **On the way**. The top **Logistics** button
   lists missions, their contents and progress. **Show** frames a route, **Go to** redirects the delivery
@@ -256,7 +263,6 @@ priority for the selected troops. Leaving the objective can cost you control of 
   squad area (Dec 17): while any build job in the objective has supplies, every engineer there works, and an engineer
   squad with no job of its own joins one under way. With nothing left to build with, idle engineers go into the
   nearest building in the objective and take cover instead of standing about outside.
-- **Starting supplies:** Objective 1 always starts with one crate of sandbags and one of barbed wire.
 - **Logistics** sends an idle general truck to collect a squad at the army base, a crate at the warehouse,
   or a remaining crate at another friendly objective. Pick the destination objective first, choose a pickup and
   truck, then press **Send truck**. The driver unloads and waits at the destination.
@@ -449,7 +455,7 @@ number inside a building).
     starting point with them on board. Existing cargo stays on board.
   - **Go to** sends the truck to wait at a base or an objective (Deliver to map was removed on Dec 17).
 - **Combat engineers: barbed wire and anti-tank mines** (Dec 14). Engineer crates can go anywhere a truck can drive.
-  Select a combat engineer squad (or one of its teams) **within 30 m of a wire or mine crate** and **Place barbed wire**
+  Select a combat engineer squad (or one of its teams) **within 30 m of a Supplies or mine crate** and **Place barbed wire**
   / **Place mines** appear in the panel. Press (touch) where the line starts and draw it on the map (up to 500 m; red
   if it crosses a building or water), then let go. The men walk to the crate, each takes a 15 m coil of wire (or 2
   mines), walks to the next open piece of the line and lays it (wire about 0.4 m a second per man; a mine takes 20 s to

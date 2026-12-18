@@ -76,36 +76,37 @@ const buy = (s,item) => {
   const s=start(), o=s.invasion.objectives[0];
   s.paused=true;
   const deploy=item=>send(s,'buy',{at:'objective-1',item});
-  for (let i=0;i<5;i++) deploy('rifle');
-  assert.equal(defenderCount(s,o),45);
+  for (let i=0;i<7;i++) deploy('rifle');
+  deploy('hmg_team'); deploy('sniper_team'); deploy('medic');
+  assert.equal(defenderCount(s,o),70);
   const budget=G.fundsLeft(s,'blue');
   deploy('rifle');
   assert.equal(G.fundsLeft(s,'blue'),budget);
   deploy('medic'); deploy('cram'); deploy('truck');
-  assert.equal(defenderCount(s,o),50,'Opening dismounts count, cab passengers do not');
+  assert.equal(defenderCount(s,o),75,'Opening dismounts count, cab passengers do not');
   assert(s.units.some(u=>u.kind==='truck' && !u.fixedGun));
-  for (let i=0;i<51;i++) send(s,'plan',{action:'post',x:-40+i%10*4,y:-40+Math.floor(i/10)*4,floor:0});
-  assert.equal(s.plans[0].posts.length,50);
+  for (let i=0;i<76;i++) send(s,'plan',{action:'post',x:-40+i%10*4,y:-40+Math.floor(i/10)*4,floor:0});
+  assert.equal(s.plans[0].posts.length,75);
   send(s,'plan',{action:'post',zone:1,x:160,y:0,floor:0});
   assert.equal(s.plans[1].posts.length,1);
 }
 {
   const s=start(), [o,second]=s.invasion.objectives;
   s.invasion.objectives.length=s.plans.length=2;
-  const troops=Array.from({length:6},()=>buy(s,'rifle')).flat(), v=buy(s,'truck')[0];
-  for (const u of troops.slice(0,50)) Object.assign(u,{x:1,y:-30,building:null,atBase:false});
-  const [walker,...riders]=troops.slice(50);
+  const troops=Array.from({length:8},()=>buy(s,'rifle')).flat().concat(buy(s,'medic'),buy(s,'hmg_team'),buy(s,'sniper_team')), v=buy(s,'truck')[0];
+  for (const u of troops.slice(0,75)) Object.assign(u,{x:1,y:-30,building:null,atBase:false});
+  const [walker,...riders]=troops.slice(75);
   Object.assign(walker,{x:-65.02,y:-30,building:null,order:{kind:'move',x:-45,y:-30,floor:0,building:null,mode:'normal'},path:[[-45,-30,0]]});
   Object.assign(v,{x:0,y:-30});
   for (const u of riders) Object.assign(u,{ride:v.id,mounted:true,x:v.x,y:v.y});
   run(s,0.5);
-  assert.equal(defenderCount(s,o),50);
+  assert.equal(defenderCount(s,o),75);
   assert(walker.x<-65 && walker.order,'A full objective holds walkers at the boundary');
   Object.assign(troops[0],{x:150,y:-30});
   run(s,0.5);
   assert.equal(defenderCount(s,second),1);
   assert(walker.x>-65,'Pending move resumes when a place opens');
-  assert.equal(defenderCount(s,o),50);
+  assert.equal(defenderCount(s,o),75);
   const unload=()=>send(s,'unload',{groups:[String(v.squad)]});
   troops[1].alive=false;
   unload();
@@ -113,13 +114,13 @@ const buy = (s,item) => {
   troops[2].alive=false; troops[3].alive=false;
   unload();
   assert(riders.every(u=>!u.mounted));
-  assert.equal(defenderCount(s,o),50);
+  assert.equal(defenderCount(s,o),75);
 }
 {
   const s=start(), o=s.invasion.objectives[0];
   s.invasion.objectives.length=s.plans.length=2;
   const v=buy(s,'truck')[0], incoming=buy(s,'rifle');
-  const here=Array.from({length:5},()=>buy(s,'rifle')).flat();
+  const here=Array.from({length:7},()=>buy(s,'rifle')).flat().concat(buy(s,'medic'),buy(s,'hmg_team'),buy(s,'sniper_team'));
   for (const u of here) Object.assign(u,{x:-10,y:-30,building:null,atBase:false});
   const dispatch=()=>send(s,'dispatch',{truck:v.id,cargo:'troops',squad:incoming[0].squad});
   dispatch();
@@ -136,10 +137,10 @@ const buy = (s,item) => {
   here[0].x=10; // Only eight places remain by the time the truck arrives.
   for (let i=0;i<3000 && v.trip;i++) G.step(s,ctx);
   assert(!v.trip && G.ridersOf(s,v).length===9);
-  assert.equal(defenderCount(s,o),42);
+  assert.equal(defenderCount(s,o),67);
   here[0].x=-80;
   send(s,'unload',{groups:[String(v.squad)]});
-  assert.equal(defenderCount(s,o),50);
+  assert.equal(defenderCount(s,o),75);
 }
 {
   const s=start();
@@ -264,7 +265,7 @@ const buy = (s,item) => {
   assert.equal(z.jobs.length,1);
   send(s,'plan',{...draw,line:[[-8,-20]]});
   s.paused=false;
-  s.crates.push({id:s.nextId++,team:'blue',x:-12,y:-20,...G.makeLoad('wire')});
+  s.crates.push({id:s.nextId++,team:'blue',x:-12,y:-20,...G.makeLoad('supplies')});
   run(s,3);
   assert(!s.traps.length && !trapCell(terrain,terrain.at(-20,-20)));
   send(s,'dispatch',{truck:v.id,cargo:'supplies',ammo:'traps'});
@@ -312,7 +313,7 @@ for (const item of ['truck','tank']) {
   const s=start(), eng=buy(s,'engineer');
   for (const u of eng) Object.assign(u,{x:-19,y:-12,building:null});
   send(s,'plan',{action:'build',what:'wire',line:[[-30,-15],[15,-15]]});
-  s.crates.push({id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad('wire')});
+  s.crates.push({id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad('supplies')});
   run(s,1);
   const job=s.plans[0].jobs[0];
   assert(job.squad);
@@ -331,7 +332,7 @@ for (const item of ['truck','tank']) {
     const s=start(), eng=[...buy(s,'engineer'),...buy(s,'engineer')];
     for (const u of eng) Object.assign(u,{x:-19,y:-12,building:null,order:null,path:[]});
     for (const y of [-40,-48,-56]) send(s,'plan',{action:'build',what:'wire',line:[[-60,y],[40,y]]});
-    const k={id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad('wire')}; k.n=metres; s.crates.push(k);
+    const k={id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad('supplies')}; k.n=10*metres; s.crates.push(k);
     return {s,eng};
   };
   let {s,eng}=setup(600);
@@ -341,7 +342,7 @@ for (const item of ['truck','tank']) {
   assert(working>=eng.length-1,'both engineer squads build');
   ({s,eng}=setup(60));
   run(s,30);
-  assert(!s.crates.some(c=>c.ammo==='wire'),'the crate ran out');
+  assert(!s.crates.some(c=>c.ammo==='supplies'),'the crate ran out');
   const idle=eng.filter(u=>u.alive && !u.work), inside=idle.filter(u=>u.building!=null || u.order?.engCover).length;
   console.log('out of wire: idle engineers inside or going in:',inside,'of',idle.length);
   assert(idle.length>=10 && inside===idle.length,'out of supplies they take cover inside');
@@ -355,11 +356,11 @@ for (const item of ['truck','tank']) {
   assert(s.plans[0].jobs.every(j=>!j.squad));
   for(const u of eng) Object.assign(u,{x:-23,y:-10,building:null});
   run(s,2); assert(s.plans[0].jobs.every(j=>!j.squad),'wait for crates');
-  for(const ammo of ['wire','mines','sandbags']) s.crates.push({id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad(ammo)});
-  s.crates.find(k=>k.ammo==='sandbags').n=2;
+  for(const ammo of ['supplies','mines']) s.crates.push({id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad(ammo)});
+  s.crates.find(k=>k.ammo==='supplies').n=20;
   run(s,50);
   assert(s.plans[0].jobs[0].tasks.length,'partial delivery leaves work outstanding');
-  s.crates.push({id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad('sandbags')});
+  s.crates.push({id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad('supplies')});
   run(s,180);
   assert.equal(s.sandbags.reduce((sum,w)=>sum+Math.hypot(w.b[0]-w.a[0],w.b[1]-w.a[1]),0),12);
   assert(s.plans[0].jobs.every(j=>j.status==='Built'),JSON.stringify(s.plans[0]));
@@ -410,7 +411,7 @@ for (const item of ['truck','tank']) {
 {
   const s=start(), v=buy(s,'truck')[0], men=buy(s,'rifle');
   const order = (cargo,fields) => send(s,'dispatch',{truck:v.id,cargo,...fields});
-  order('supplies',{ammo:'sandbags'}); assert.equal(v.trip.from.x,s.sides.blue.warehouse.x);
+  order('supplies',{ammo:'supplies'}); assert.equal(v.trip.from.x,s.sides.blue.warehouse.x);
   order('troops',{squad:men[0].squad}); assert.equal(v.trip.type,'supplies');
   run(s,160);
   assert(idleTruck(s,v,'blue'),JSON.stringify(v.trip));
@@ -467,15 +468,15 @@ for (const item of ['truck','tank']) {
 {
   const s=start(), g=buy(s,'cram')[0], v=s.units.find(u=>u.id===g.transport);
   assert(v.fixedGun===g.id && v.loads[0].ammo==='cram');
-  send(s,'dispatch',{truck:v.id,cargo:'supplies',ammo:'wire'});
+  send(s,'dispatch',{truck:v.id,cargo:'supplies',ammo:'supplies'});
   assert(!v.trip);
-  send(s,'supply',{groups:[String(v.squad)],ammo:'sandbags',x:g.x,y:g.y});
+  send(s,'supply',{groups:[String(v.squad)],ammo:'supplies',x:g.x,y:g.y});
   assert(!v.run);
   send(s,'supply',{groups:[String(v.squad)],ammo:'cram',x:g.x,y:g.y});
   assert(v.run);
   run(s,45);
   assert(!v.run && s.crates.some(k=>k.ammo==='cram'));
 }
-console.log('50-defender limit, reinforcements and point traps with physical crate delivery OK');
+console.log('75-defender limit, reinforcements and point traps with physical crate delivery OK');
 console.log('Floor posts, individual kits, reserves, medic rescues and vehicle barriers OK');
 console.log('120-minute clock, capture, posts, reserves, blueprint erasure, passenger trips, transfers and crew replacement OK');
