@@ -44,7 +44,7 @@ function capacityNotice(s) {
   const last=s.inv.fullAt;
   s.inv.fullAt=s.time;
   if (last!=null && s.time-last<3) return;
-  s.log.push({t:s.time,msg:'Objective full · Maximum 50 defenders. Reinforcements will wait outside.'});
+  s.log.push({ team: roleTeam(s,'defender'),t:s.time,msg:'Objective full · Maximum 50 defenders. Reinforcements will wait outside.'});
 }
 
 // A forced dismount (for example a lost truck) may have no previous foot position.

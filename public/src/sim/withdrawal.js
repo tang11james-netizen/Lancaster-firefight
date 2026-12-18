@@ -10,7 +10,7 @@ import { releaseStation } from './garrison.js';
 const ground = new Set([T.OPEN,T.ROAD,T.WOOD,T.TREE]);
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 const pending = u => [u.order,u.shelter?.resume,u.reaction?.goal].find(o=>o?.withdrawal);
-const say = (s,msg) => s.log.push({t:s.time,msg});
+const say = (s,msg) => s.log.push({ team: roleTeam(s,'defender'),t:s.time,msg});
 
 export function eligibleDefenders(s,zone) {
   const team=roleTeam(s,'defender'), o=s.invasion.objectives[zone];

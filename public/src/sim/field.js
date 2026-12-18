@@ -14,7 +14,7 @@ export const SHELTER = { bags: 30, dig: 60, cap: 10, r: 3.5, seek: 200 };
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const onFoot = u => u.hammer && u.alive && !u.mounted;
 const available = u => onFoot(u) && !u.broken && !u.shelter && !u.fetch && !u.work && u.board == null;
-const log = (s, msg) => s.log.push({ t: s.time, msg });
+const log = (s, team, msg) => s.log.push({ team, t: s.time, msg });
 
 export function structureLimits(b) {
   return ['industrial', 'warehouse', 'retail', 'commercial', 'factory', 'supermarket'].includes(b.type)
@@ -134,7 +134,7 @@ function breachStep(s, ctx, u, dt) {
   if (!opening(s, b.from, b.to, b.floor)) {
     if ((b.left -= dt) > 0) return;
     s.breaches.push({ ...wall, floor: b.floor });
-    log(s, u.name + ' opened the shared wall');
+    log(s, u.team, u.name + ' opened the shared wall');
   }
   u.breach = null;
   // Only this one edge bypasses exterior doors. Keep the current storey.
@@ -230,9 +230,9 @@ export function sendRunner(s, ctx, units) {
       const building = ctx.terrain.type[i] === T.BUILDING ? ctx.terrain.building[i] : null;
       return walk(ctx.terrain, u, { x: k.x, y: k.y, building, layer: k.layer });
     });
-    if (!crate) { log(s, 'No reachable infantry crate needed by this squad'); continue; }
+    if (!crate) { log(s, u.team, 'No reachable infantry crate needed by this squad'); continue; }
     u.runner = { crate: crate.id, resume, home };
-    log(s, u.name + ' is collecting infantry supplies');
+    log(s, u.team, u.name + ' is collecting infantry supplies');
   }
 }
 
@@ -253,10 +253,10 @@ function runnerStep(s, ctx, u) {
   if (distance(u, home) > 4 || u.building !== home.building || u.floor !== home.floor || u.layer !== home.layer) {
     const { x, y, building, floor, layer } = home;
     if (walk(ctx.terrain, u, { x, y, building, floor, layer })) return;
-    log(s, u.name + ' cannot reach the squad');
+    log(s, u.team, u.name + ' cannot reach the squad');
   } else {
     for (const p of group) if (r.carry.includes(p.id) && defenceZone(s,p)<0) refill(p);
-    log(s, u.name + (r.carry.length ? ' resupplied the squad' : ' returned empty-handed'));
+    log(s, u.team, u.name + (r.carry.length ? ' resupplied the squad' : ' returned empty-handed'));
   }
   u.runner = null;
   if (r.resume) walk(ctx.terrain, u, r.resume);
@@ -269,7 +269,7 @@ export function fieldStep(s, ctx, u, dt) {
     const { resume:goal } = u.shelter;
     u.shelter = null;
     halt(u);
-    if (goal && !walk(ctx.terrain, u, goal)) log(s, u.name + ' cannot return to the objective');
+    if (goal && !walk(ctx.terrain, u, goal)) log(s, u.team, u.name + ' cannot return to the objective');
   }
   if (u.runner) runnerStep(s, ctx, u);
   if (u.breach) breachStep(s, ctx, u, dt);

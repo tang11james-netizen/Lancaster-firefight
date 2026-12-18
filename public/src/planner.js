@@ -13,7 +13,7 @@ const $ = id => document.getElementById(id);
 const store = { traps:'Tank traps', wire:'Barbed wire', mines:'Mines', sandbags:'Sandbags' };
 const built = { ...store, shelter:'Indirect fire shelter' };
 export function options(el, rows, empty) {
-  const key = JSON.stringify(rows);
+  const key = rows.length ? JSON.stringify(rows) : empty;
   if (key === el.dataset.list) return;
   el.dataset.list = key;
   const old = el.value;

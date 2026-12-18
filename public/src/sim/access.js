@@ -65,7 +65,7 @@ export function setAccess(s,ctx,cmd) {
   if (key!=='gate' && key!=='lz') return;
   if (cmd.reset) { delete z[key]; return; }
   const p=accessPoint(s,ctx,cmd.zone,key,cmd.x,cmd.y);
-  const say=msg=>s.log.push({t:s.time,msg});
+  const say=msg=>s.log.push({ team: cmd.team,t:s.time,msg});
   if (!p) return say(key==='gate'?'Choose a drivable edge of the objective':'Choose a clear landing area');
   if (key==='gate') {
     const from=s.sides[roleTeam(s,'defender')].warehouse, prev=z.gate;

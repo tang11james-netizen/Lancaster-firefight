@@ -25,7 +25,7 @@ function equip(u,kit) {
   u.mag=null; u.reloadUntil=0;
   u.maxAmmo=WEAPONS[u.weapon].rounds;
   u.ammo=Math.floor(fraction*u.maxAmmo);
-  u.at=kit==='antiTank' ? (u.stowedAt || {kind:'cg',n:AT.cg.rounds}) : null;
+  u.at=kit==='antiTank' ? (u.stowedAt || {kind:'rpg7',n:AT.rpg7.rounds}) : null;
   if (u.at) { u.stowedAt=null; u.atCd ??= 0; }
   u.role=kits[kit]; u.targetId=null;
 }
@@ -139,7 +139,7 @@ export function rescueStep(s,t,m,dt,walk) {
   u.hp=Math.min(MEDIC.cap,u.hp+MEDIC.rate*dt);
   u.morale=Math.min(100,u.morale+2*dt);
   if (u.hp>=MEDIC.cap) {
-    s.log.push({t:s.time,msg:m.name+' treated '+u.name});
+    s.log.push({ team: m.team,t:s.time,msg:m.name+' treated '+u.name});
     endRescue(s,m);
   }
 }

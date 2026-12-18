@@ -6,7 +6,7 @@
 // How they attack (Dec 17, Yusuf: "they shouldn't clump together"):
 // - Every squad gets its own line of approach, fanned out round the side of the objective they come from, and a
 //   staging point on it. They move through houses (in one door, out another) and wider apart (AI.spacing).
-// - About a third of the rifle squads (weapons and marksman squads first) are a base of fire: they find a spot with a
+// - About a third of the rifle squads (weapons squads first) are a base of fire: they find a spot with a
 //   view of the objective and suppress it, then whatever their side has reported (intel.js), while the rest go in.
 // - The others close in by bounds: a short leg in a formation that suits the ground (line or arrowhead in the open,
 //   column or double column between buildings), a pause to fire, the next leg. Pinned down, they wait longer.
@@ -26,8 +26,8 @@ export const AI = {
   lead: 20,            // seconds before the preparation time ends that the first wave is bought (it can't move until then)
   think: 2,            // seconds between decisions
   // the opening wave: every rifle squad with its own HMG team (Dec 17, Yusuf; not on Easy)
-  first: ['rifle', 'hmg_team', 'rifle', 'hmg_team', 'rifle_cg', 'hmg_team', 'rifle_wpn', 'hmg_team', 'rifle', 'hmg_team', 'rifle_mk', 'hmg_team', 'm252', 'tank'],
-  next: ['rifle', 'hmg_team', 'rifle', 'hmg_team', 'rifle_cg', 'hmg_team', 'rifle', 'hmg_team'],   // each later wave (plus a tank if none is left and it can pay)
+  first: ['rifle', 'hmg_team', 'rifle', 'hmg_team', 'rifle_rpg', 'hmg_team', 'rifle_wpn', 'hmg_team', 'rifle', 'hmg_team', 'rifle', 'hmg_team', 'm252', 'tank'],
+  next: ['rifle', 'hmg_team', 'rifle', 'hmg_team', 'rifle_rpg', 'hmg_team', 'rifle', 'hmg_team'],   // each later wave (plus a tank if none is left and it can pay)
   again: 0.45,         // buy the next wave when fewer than this share of the last one is still fighting
   gap: 150,            // and at least this many seconds after the last one
   edgeIn: 200,         // a north-edge entry starts this far in along its road
@@ -146,7 +146,7 @@ function buyWave(s, ctx, items) {
     if (q.kind === 'mortar') { const tube = s.units.find(u => u.id === q.tube); if (tube) tube.smokeShells = Math.max(tube.smokeShells || 0, AI.mortar.smokeStart); }
   }
   A.wave++; A.last = s.time; A.bought = fresh.reduce((a, q) => a + alive(s, q).length, 0);
-  if (fresh.length) s.log.push({ t: s.time, msg: `Enemy reinforcements are arriving (wave ${A.wave})` });
+  if (fresh.length) s.log.push({ team: A.team, t: s.time, msg: `Reinforcements are arriving (wave ${A.wave})` });
 }
 
 // Where the computer's own men have just been shot dead: keep away from there for a while.
@@ -483,7 +483,7 @@ function mortarStep(s, ctx, A, q, o, squads) {
     const dd = Math.hypot(cx - o.x, cy - o.y), k = Math.min(1, 25 / Math.max(1, dd)), sx = o.x + (cx - o.x) * k, sy = o.y + (cy - o.y) * k;   // on the defenders, a little to the near side
     if (!men.some(u => Math.hypot(u.x - sx, u.y - sy) < 35)) {
       A.arty.smoke = s.time; applyCommand(s, ctx, { team: A.team, type: 'fireMission', groups: [String(q.id)], x: r1(sx), y: r1(sy), r: 45, rounds: M.smokeRounds, ammo: 'smoke' });
-      s.log.push({ t: s.time, msg: 'Enemy smoke rounds incoming' }); return;
+      s.log.push({ team: A.team, t: s.time, msg: 'Smoke mission ordered' }); return;
     }
   }
   if (!A.artillery || (tube.shells || 0) < 2 || s.time - A.arty.he < M.he) return;

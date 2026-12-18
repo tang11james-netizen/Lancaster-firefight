@@ -89,7 +89,7 @@ for(const team of ['blue','red']) {
 {
   const [s,u,tank]=encounter();
   Object.assign(tank,{kind:'tank',turret:Math.PI,weapon:'coax',ammo:0,shells:0,mainCd:10,speed:0});
-  Object.assign(u,{at:{kind:'cg',n:2},atCd:0});
+  Object.assign(u,{at:{kind:'rpg7',n:2},atCd:0});
   send(s,u.team,'move',{unitIds:[u.id],x:0,y:0});
   run(s,3);
   assert.equal(u.at.n,1,'specialist can respond during a movement pause');

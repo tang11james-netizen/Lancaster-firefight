@@ -2,8 +2,8 @@
 // messages between them. The host's page runs the game (HostServer = LocalServer + sending the state); the other
 // player's page (RemoteServer) shows the state it receives and sends its orders to the host.
 import { LocalServer } from './local.js';
-import { step, applyCommand, TICK } from '../sim/game.js';
-import { Encoder, applyDelta, prepareFull, smooth } from './sync.js';
+import { step, applyCommand, TICK, visibleEnemies } from '../sim/game.js';
+import { Encoder, teamLog, applyDelta, prepareFull, smooth } from './sync.js';
 
 export const OTHER = { blue: 'red', red: 'blue' };
 export const ROLE = { blue: 'defender', red: 'attacker' };
@@ -39,6 +39,19 @@ export class Link {
   close() { this.closed = true; clearInterval(this.ping); try { this.ws.close(); } catch {} }
 }
 
+// Apply fog of war before sending both full snapshots and subsequent deltas.
+// The simulation stays on the host. Never send a hidden soldier's orders or
+// the opposing side's messages, including when the guest reconnects.
+export function guestView(s,terrain,team) {
+  const visible=visibleEnemies(s,terrain,team);
+  return {...s,log:teamLog(s,team),
+    units:s.units.filter(u=>u.team===team || visible.has(u.id)),
+    squads:s.squads.filter(q=>q.team===team),
+    missions:s.missions?.filter(m=>m.team===team),
+    plans:team==='red' && s.plans ? s.plans.map(()=>({jobs:[],posts:[],areas:[]})) : s.plans
+  };
+}
+
 // The host: runs the game, takes the other player's orders (always for the other side only) and sends the state.
 export class HostServer extends LocalServer {
   constructor(ctx, opts, link, guestTeam) {
@@ -56,8 +69,9 @@ export class HostServer extends LocalServer {
     while (this.acc >= TICK) { step(this.state, this.ctx, TICK); this.enc.collect(this.state); this.acc -= TICK; }
     if (this.guestHere && (this.sendT -= realDt) <= 0) {
       this.sendT = 0.1;
-      if (this.needFull) { this.needFull = false; this.link.send({ t: 'full', s: this.enc.full(this.state), spd: this.speed }); }
-      else { const { d, fx } = this.enc.delta(this.state); this.link.send({ t: 'd', d, fx, spd: this.speed }); }
+      const view=guestView(this.state,this.ctx.terrain,this.guestTeam);
+      if (this.needFull) { this.needFull = false; this.link.send({ t: 'full', s: this.enc.full(view), spd: this.speed }); }
+      else { const { d, fx } = this.enc.delta(view); this.link.send({ t: 'd', d, fx, spd: this.speed }); }
     }
     return this.state;
   }
