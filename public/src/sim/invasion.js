@@ -13,6 +13,7 @@
 // St Luke's Skerton, Asda, Our Lady's Catholic College): the north bank is now in the defenders' no-entry zone.
 import { fitZone, inZone } from './zones.js';
 import { makeProjection } from './osm.js';
+import { SMALL, smallObjectives } from './smallmap.js';
 
 // Money (Yusuf, Dec 15: yes to Squad-style money as tickets, defender income, attacker bonus): income = £M a minute the
 // defenders earn while at least one of them is inside the objective being fought for; bonus = £M the attackers get for each
@@ -88,13 +89,18 @@ export const roleTeam = (state, role) => { for (const [t, s] of Object.entries(s
 // Dec 17 (Yusuf, IMG_0347): "DEFENDERS ONLY" south of a line at grid northing 2.25 km, right across the map: the
 // attackers may not go there (the army base and supply warehouse are in it).
 export const DEFENDERS_ONLY_N = 2250;
-export function setupInvasion(state, map, rand, terrain, prep = INVASION.prep) {
+// small (Dec 18): the small map (smallmap.js): four objectives, objective 2 depending on objective 1, the defenders'
+// no-entry zone only the piece Yusuf drew, the attackers' rally zone still the full map's blue zone (state.invasion.rally).
+export function setupInvasion(state, map, rand, terrain, prep = INVASION.prep, small = false) {
   const proj = makeProjection(map.bbox), xy = P => P.map(([la, lo]) => proj.toXY(la, lo).map(r1));
-  const objectives = CANDIDATES.map((list, k) => { const pick = Math.min(list.length - 1, Math.floor(rand() * list.length)), c = list[pick], poly = xy(c.poly), [cx, cy] = centre(poly);
+  const lists = small ? smallObjectives(rand) : CANDIDATES.map(list => [list, Math.min(list.length - 1, Math.floor(rand() * list.length))]);
+  const objectives = lists.map(([list, pick], k) => { const c = list[pick], poly = xy(c.poly), [cx, cy] = centre(poly);
     return { n: k + 1, pick, of: list.length, name: c.name, compound: c.compound, poly, x: r1(cx), y: r1(cy) }; });
   const B = map.bounds, yd = map.grid ? map.grid.y0 - DEFENDERS_ONLY_N : null;
   const noAttack = B && yd != null && yd < B.maxY ? [[[B.minX - 50, yd], [B.maxX + 50, yd], [B.maxX + 50, B.maxY + 50], [B.minX - 50, B.maxY + 50]]] : [];
-  state.invasion = { objectives, noEntry: NO_ENTRY.map(xy), noPlayer: NO_PLAYER.map(xy), noAttack, prep, limit: prep + INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
+  state.invasion = small
+    ? { small: true, objectives, noEntry: [xy(SMALL.noEntry)], rally: NO_ENTRY.map(xy), noPlayer: [...NO_PLAYER.map(xy), xy(SMALL.noPlayer)], noAttack: [], prep, limit: prep + INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus }
+    : { objectives, noEntry: NO_ENTRY.map(xy), noPlayer: NO_PLAYER.map(xy), noAttack, prep, limit: prep + INVASION.minutes * 60, hold: INVASION.hold, income: INVASION.income, bonus: INVASION.bonus };
   if (terrain) for (const zone of objectives) fitZone(zone, terrain, state.invasion.noEntry);
   if (terrain) closeCells(terrain, state.invasion.noPlayer);
   state.plans = objectives.map(() => ({ jobs: [], posts: [], areas: [] }));
@@ -134,6 +140,9 @@ export function noEntryTest(state, ctx, key = 'noEntry') {
   return test;
 }
 export const inNoEntry = (state, ctx, x, y) => { const t = noEntryTest(state, ctx); return !!t && t(x, y); };
+// Where the attackers may put their HQ and rally posts: the defenders' no-entry zone, except on the small map (Dec 18),
+// where it stays the full map's blue zone while the defenders' no-entry zone is much smaller.
+export const inRally = (state, ctx, x, y) => { const t = noEntryTest(state, ctx, state.invasion && state.invasion.rally ? 'rally' : 'noEntry'); return !!t && t(x, y); };
 // Dec 17 (Yusuf): nobody, attacker or defender, may go into the no-player zone (the defenders' zone covers it too).
 export const inNoAttack = (state, ctx, x, y) => { const t = noEntryTest(state, ctx, 'noAttack'); return !!t && t(x, y); };
 export const inNoPlayer = (state, ctx, x, y) => { const t = noEntryTest(state, ctx, 'noPlayer'); return !!t && t(x, y); };
@@ -183,7 +192,7 @@ export function invasionStep(state, dt) {
         I.taken.push(Math.round(state.time)); I.cur++; I.hold = 0; I.rate = 0; I.def = I.att = 0;
         state.log.push({ team: 'all', t: state.time, msg: `Objective ${o.n}, ${o.name}, has fallen to the attackers` });
         const am = state.musters && state.musters[att]; if (am) { am.money += V.bonus; state.log.push({ team: att, t: state.time, msg: `Attackers get £${V.bonus}M for taking it` }); }
-        if (I.cur >= V.objectives.length) { state.winner = att; state.winReason = 'all five objectives taken'; return; }
+        if (I.cur >= V.objectives.length) { state.winner = att; state.winReason = `all ${V.objectives.length} objectives taken`; return; }
         const nx = V.objectives[I.cur]; state.log.push({ team: 'all', t: state.time, msg: `Next: objective ${nx.n}, ${nx.name}` });
       }
     }

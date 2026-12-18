@@ -53,6 +53,14 @@ const hash = id => { let h = 2166136261; for (const c of String(id)) h = Math.im
 const M_PER_PX = { tree: 0.085, hedge: 0.2, tarmac: 0.1, paving: 0.1, grass: 0.12, field: 0.16 };
 
 
+// Wall and fence looks (Dec 18): w = real thickness (m), min = thinnest on screen (px), posts = gap between posts (m).
+const WALL_STYLE = {
+  retaining: { col: '#6f665a', edge: '#2e2a25', w: 0.55, min: 2, coping: '#968b7b' },
+  stone: { col: '#8f7d60', edge: '#3a3126', w: 0.5, min: 1.8, coping: '#b3a185' },
+  brick: { col: '#9a4632', edge: '#4a2016', w: 0.3, min: 1.6, coping: '#c27a5c' },
+  railing: { col: '#2b2e33', edge: '#111214', w: 0.1, min: 1, posts: 0.12 },
+  fence: { col: '#7a5a35', edge: '#3d2c18', w: 0.12, min: 1.1, posts: 2.2 },
+};
 export function makeRenderer(canvas, map, assets = {}) {
   let ctx = canvas.getContext('2d'); const mainCtx = ctx; let worldCanvas = null, worldKey = '';
   const cam = { x: 0, y: 0, zoom: 1.4 };
@@ -101,6 +109,8 @@ export function makeRenderer(canvas, map, assets = {}) {
     return g; };
   for (const q of P.rails) q.d = railDetail(q.o);
   P.railFences = withBB(map.railFences || [], f => f.line, f => path(f.line));
+  // Walls and fences (Dec 18, from OpenStreetMap, in the street-detail areas), grouped by kind so each is one stroke.
+  P.walls = {}; for (const k of Object.keys(WALL_STYLE)) P.walls[k] = withBB((map.walls || []).filter(w => w.kind === k), w => w.line, w => path(w.line));
   // The M6: dark asphalt, hard shoulder, lane lines, edge lines and the central barrier, drawn over the off-map mask.
   P.motorways = P.roads.filter(q => q.o.kind === 'motorway' || q.o.kind === 'motorway_link' || q.o.m6);
   for (const q of P.motorways) { const r = q.o, W = r.width, link = r.kind === 'motorway_link', lanes = Math.max(1, Math.min(r.lanes || 3, Math.floor((W - 3.3) / 3.65) || 1));
@@ -293,6 +303,13 @@ export function makeRenderer(canvas, map, assets = {}) {
     if (view.contours) {
       ctx.lineCap = 'round'; for (const c of contours) { ctx.strokeStyle = c.major ? 'rgba(200,30,25,.7)' : 'rgba(210,45,35,.42)'; ctx.lineWidth = (c.major ? 1.3 : 0.8) / cam.zoom; ctx.stroke(c.p); }
     }
+    // Walls and fences: sandstone, brick, retaining walls (darker, a shadow on the low side), railings and wooden fences.
+    if (z > 0.35) for (const [kind, st] of Object.entries(WALL_STYLE)) { const qs = P.walls[kind].filter(q => visibleBB(q.bb, vb)); if (!qs.length) continue;
+      ctx.lineCap = 'butt'; ctx.strokeStyle = st.edge; ctx.lineWidth = Math.max(st.w + 0.12, (st.min + 0.5) / z); for (const q of qs) ctx.stroke(q.p);
+      ctx.strokeStyle = st.col; ctx.lineWidth = Math.max(st.w, st.min / z); for (const q of qs) ctx.stroke(q.p);
+      if (st.posts && z > 1.2) { ctx.strokeStyle = st.edge; ctx.setLineDash([0.18, st.posts]); ctx.lineWidth = st.w * 2.4; for (const q of qs) ctx.stroke(q.p); ctx.setLineDash([]); }
+      if (st.coping && z > 1.2) { ctx.strokeStyle = st.coping; ctx.lineWidth = st.w * 0.35; for (const q of qs) ctx.stroke(q.p); }
+      ctx.lineCap = 'round'; }
     // Hedges (real and field hedgerows)
     if (detail) {
       ctx.strokeStyle = COLOURS.hedge; ctx.lineWidth = 1.6; for (const q of P.hedges) if (visibleBB(q.bb, vb)) ctx.stroke(q.p);
@@ -1161,15 +1178,21 @@ export function makeRenderer(canvas, map, assets = {}) {
     // the edge point nearest the middle of the map: where the zone's name goes
     const mid = [(map.bounds.minX + map.bounds.maxX) / 2, (map.bounds.minY + map.bounds.maxY) / 2], nearMiddle = Z => Z.reduce((b, p) => Math.hypot(p[0] - mid[0], p[1] - mid[1]) < Math.hypot(b[0] - mid[0], b[1] - mid[1]) ? p : b, Z[0]);
     // Dec 17 (Yusuf): the no-player zone: nobody may go in. Dark red wash, solid red edge.
-    for (const Z of V.noPlayer || []) { path(Z); ctx.fillStyle = 'rgba(120,20,20,.28)'; ctx.fill(); ctx.strokeStyle = 'rgba(200,30,30,.95)'; ctx.lineWidth = 4 * k; ctx.stroke();
+    (V.noPlayer || []).forEach((Z, zi) => { path(Z); ctx.fillStyle = 'rgba(120,20,20,.28)'; ctx.fill(); ctx.strokeStyle = 'rgba(200,30,30,.95)'; ctx.lineWidth = 4 * k; ctx.stroke();
+      if (V.small && zi) return;   // the small map's extra piece joins the first one: one name is enough
       const at = nearMiddle(Z); ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
-      ctx.strokeText('NO-PLAYER ZONE', at[0], at[1] - 26 * k); ctx.fillStyle = 'rgba(170,20,20,1)'; ctx.fillText('NO-PLAYER ZONE', at[0], at[1] - 26 * k); }
+      ctx.strokeText('NO-PLAYER ZONE', at[0], at[1] - 26 * k); ctx.fillStyle = 'rgba(170,20,20,1)'; ctx.fillText('NO-PLAYER ZONE', at[0], at[1] - 26 * k); });
+    // Small map (Dec 18): the full map's blue zone is only where the attackers put their HQ and rally posts (dashed, no
+    // wash; the defenders may go in). The defenders' no-entry zone is drawn with a solid edge.
+    for (const Z of V.rally || []) { path(Z); ctx.setLineDash([14 * k, 8 * k]); ctx.strokeStyle = 'rgba(42,92,184,.75)'; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]);
+      const at = nearMiddle(Z); ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      const label = 'ATTACKERS\' RALLY ZONE'; ctx.strokeText(label, at[0], at[1] + 8 * k); ctx.fillStyle = 'rgba(42,92,184,1)'; ctx.fillText(label, at[0], at[1] + 8 * k); }
     // Dec 17 (Yusuf): south of the line only defenders may go. Red dashed edge and label, no wash.
     for (const Z of V.noAttack || []) { const y = Z[0][1]; ctx.beginPath(); ctx.moveTo(Z[0][0], y); ctx.lineTo(Z[1][0], y); ctx.setLineDash([14 * k, 8 * k]); ctx.strokeStyle = 'rgba(192,57,43,.9)'; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]);
       ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
       const label = team === 'blue' ? 'DEFENDERS ONLY' : 'DEFENDERS ONLY · NO ENTRY FOR ATTACKERS', x = (map.bounds.minX + map.bounds.maxX) / 2;
       ctx.strokeText(label, x, y + 8 * k); ctx.fillStyle = 'rgba(170,40,30,1)'; ctx.fillText(label, x, y + 8 * k); }
-    for (const Z of V.noEntry || []) { path(Z); ctx.fillStyle = 'rgba(42,92,184,.10)'; ctx.fill(); ctx.setLineDash([14 * k, 8 * k]); ctx.strokeStyle = 'rgba(42,92,184,.9)'; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]);
+    for (const Z of V.noEntry || []) { path(Z); ctx.fillStyle = `rgba(42,92,184,${V.small ? .2 : .1})`; ctx.fill(); if (!V.small) ctx.setLineDash([14 * k, 8 * k]); ctx.strokeStyle = 'rgba(42,92,184,.9)'; ctx.lineWidth = 3 * k; ctx.stroke(); ctx.setLineDash([]);
       const at = nearMiddle(Z); ctx.font = `bold ${13 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)';
       const label = team === 'blue' ? 'NO ENTRY FOR DEFENDERS' : 'DEFENDERS\' NO-ENTRY ZONE'; ctx.strokeText(label, at[0], at[1] - 8 * k); ctx.fillStyle = 'rgba(42,92,184,1)'; ctx.fillText(label, at[0], at[1] - 8 * k); }
     for (const o of V.objectives) {

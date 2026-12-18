@@ -273,6 +273,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #lobby .lvl button { flex: 1; min-height: 40px; padding: 6px; }
 #lobby .lvl button.on { background: #44607a; color: #fff; }
 #lobby .cpuOption { display:flex; align-items:center; gap:8px; padding:8px 0; cursor:pointer; font-size:14px; }
+#lobby .mapNote { margin: 2px 0 6px; font-size: 13px; color: #555; }
 #computerHE { width:20px; height:20px; margin:0; }
 
 #planner #retreatTab { margin-left:auto; font-weight:600; font-size:13px; color:#853914; }

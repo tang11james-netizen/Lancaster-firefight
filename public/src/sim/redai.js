@@ -18,7 +18,7 @@
 import { findPath, lineOfSight, coverAt, T, CELL } from './terrain.js';
 import { level } from './npc.js';
 import { inZone } from './zones.js';
-import { inPrep, roleTeam } from './invasion.js';
+import { inPrep, roleTeam, inNoEntry } from './invasion.js';
 import { freshIntel } from './intel.js';
 import { applyCommand, formationSlots, musterOf, rng, nearestVehicleSpot, CATALOGUE, ART, smokeShare, GL } from './game.js';
 
@@ -92,6 +92,14 @@ export function aiEntries(s, ctx) {
   return out;
 }
 
+// Where the computer sets up its guns and mortars: the HQ, except on the small map (Dec 18), where the HQ is inside the
+// defenders' no-entry zone and attacking artillery must be outside it: the nearest entry road outside it.
+function artyPoint(s, ctx) {
+  if (!s.invasion?.small) return { at: 'base' };
+  const b = s.sides[s.ai.team]?.base; let best = null, bd = Infinity;
+  for (const e of aiEntries(s, ctx)) { if (inNoEntry(s, ctx, e.x, e.y)) continue; const d = b ? Math.hypot(e.x - b.x, e.y - b.y) : 0; if (d < bd) { bd = d; best = e; } }
+  return best ? { at: 'entry', x: best.x, y: best.y } : { at: 'base' };
+}
 export function setupAI(s,artillery=true) {
   s.ai = { artillery, team: roleTeam(s, 'attacker'), wave: 0, bought: 0, last: -1e9, next: 0, t: 0, squads: [], danger: [], dead: [], fan: 0, arty: { he: -1e9, smoke: -1e9, refill: 0 } };
 }
@@ -183,7 +191,7 @@ function buyWave(s, ctx, items) {
     // tanks come in by road from the north edge where there is one; mortars set up at the base; infantry from every entry in turn
     for (let tries = 0; tries < points.length; tries++) {
       // an HMG team comes in with the squad bought just before it
-      const p = item === 'hmg_team' && lastAt && tries === 0 ? lastAt : vehicle && entries.length ? points[1 + (k % entries.length)] : item === 'm252' ? points[0] : points[k++ % points.length];
+      const p = item === 'hmg_team' && lastAt && tries === 0 ? lastAt : vehicle && entries.length ? points[1 + (k % entries.length)] : item === 'm252' ? artyPoint(s, ctx) : points[k++ % points.length];
       const n = s.squads.length; applyCommand(s, ctx, { team: A.team, type: 'buy', item, ...p });
       if (s.squads.length > n) { if (item !== 'hmg_team') lastAt = p; break; }
     }
@@ -625,7 +633,7 @@ export function aiStep(s, ctx, dt) {
   const prep = s.invasion.prep || 0, m = musterOf(s, A.team);
   if (!A.wave) { if (s.time >= prep - AI.lead) {
     buyWave(s,ctx,AI.first);
-    if (A.artillery) applyCommand(s,ctx,{team:A.team,type:'buy',at:'base',item:'l118'});
+    if (A.artillery) applyCommand(s,ctx,{team:A.team,type:'buy',...artyPoint(s,ctx),item:'l118'});
   } return; }
   if (inPrep(s)) return;
   markDanger(s, A);
