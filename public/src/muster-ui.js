@@ -6,6 +6,7 @@ import { idleTruck } from './sim/operations.js';
 import { supplyOptions, options } from './planner.js';
 import { CATALOGUE, MAX_EACH, DEFAULT_ARMY, RALLY, musterOf, musterPoints as mPoints, musterLeft as mLeft, musterBought as mBought } from './sim/game.js';
 import { bridgeAt } from './sim/bridges.js';
+import { OBJECTIVE_LIMIT } from './sim/capacity.js';
 
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = v => '£' + v.toLocaleString('en-GB', { maximumFractionDigits: 4 }) + 'M';
@@ -45,6 +46,8 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
       <div class="list">${sections.map(sec => `<h3>${esc(sec)}</h3>` + CATALOGUE.filter(c => c.section === sec && (!c.attackerOnly || attack)).map(c => `<div class="item" data-id="${c.id}">
         <span class="nm">${esc(c.name)}<span class="cost">${money(c.cost)}</span></span><button data-buy="${c.id}">Buy</button>
         <small>${c.men} ${c.men === 1 ? 'man' : 'men'}. ${esc(c.desc)} <em></em></small></div>`).join('')).join('')}</div></div></div>`;
+  // Dec 18 (Yusuf): the defender's deploy panel starts hidden (Deploy ▸ in the top bar opens it)
+  if (!attack) { el.classList.add('folded'); $('mFold').textContent = '▸'; }
   const touch = () => matchMedia('(pointer: coarse)').matches;
   const point = () => at && musterPoints(st()).find(q => q.id === at);
   const reveal = () => { el.classList.remove('folded'); $('mFold').textContent='▾'; showBridge(null); };
@@ -114,7 +117,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
       $('mPlace').textContent = 'Buy at army base'; $('mPlace').disabled = false;
       $('mHint').textContent = $('mFirst').hidden
         ? 'New units arrive at the army base. Tap an objective to plan or request a delivery.'
-        : 'Deploy up to 50 soldiers at Objective 1. Defences need engineers and supplies from the warehouse.';
+        : 'Deploy up to '+OBJECTIVE_LIMIT+' soldiers at Objective 1. Defences need engineers and supplies from the warehouse.';
     }
     $('mShop').hidden = !p;
     if (p) { $('mAt').textContent = p.name; $('mRemove').hidden = !!p.base || p.zone != null;

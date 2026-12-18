@@ -27,12 +27,16 @@ export const SMALL = {
 };
 
 const find = name => CANDIDATES.flat().find(c => c.name === name);   // (looked up when a game starts: invasion.js imports this file)
-const MOORLANDS = { name: 'Moorlands Islamic Centre', compound: 'mosque, school and the buildings round it, Dumbarton Road', poly: [[54.04685,-2.79358],[54.04685,-2.79165],[54.04596,-2.79165],[54.04596,-2.79358]] };
+// Dec 18 (Yusuf, IMG_0360/0361/0352): the castle cut down to the castle and Priory hill, Moorlands moved onto the
+// terraced streets east of the mosque, and the high school grown east over its playing fields (his red outlines,
+// traced against the grid lines in each screenshot).
+const MOORLANDS = { name: 'Moorlands Islamic Centre', compound: 'terraced streets east of the mosque, Dumbarton Road', poly: [[54.04633,-2.79102],[54.04599,-2.79103],[54.04597,-2.79111],[54.04597,-2.79179],[54.04598,-2.79206],[54.04601,-2.79217],[54.04602,-2.79296],[54.04617,-2.79293],[54.04643,-2.79277],[54.04668,-2.79269],[54.04668,-2.7921],[54.04664,-2.79172],[54.04666,-2.79154],[54.04675,-2.79136],[54.04673,-2.79104]] };
+const CASTLE = [[54.05009,-2.80434],[54.04994,-2.80433],[54.04989,-2.80428],[54.04984,-2.80434],[54.04979,-2.80435],[54.04932,-2.80428],[54.04913,-2.80434],[54.04916,-2.80468],[54.04915,-2.80506],[54.04924,-2.80541],[54.04926,-2.80578],[54.04934,-2.80603],[54.04935,-2.80633],[54.04948,-2.80652],[54.04994,-2.80695],[54.05021,-2.80702],[54.05038,-2.80701],[54.05056,-2.80695],[54.05078,-2.80675],[54.05098,-2.80646],[54.051,-2.80635],[54.05096,-2.80589],[54.05103,-2.80529],[54.05102,-2.80518],[54.05098,-2.80498],[54.05068,-2.80461],[54.05057,-2.80455],[54.0504,-2.80454],[54.05033,-2.8044]], SCHOOL = [[54.0542,-2.77992],[54.05384,-2.77992],[54.05375,-2.77994],[54.05366,-2.78002],[54.05353,-2.7805],[54.05327,-2.78167],[54.05326,-2.78221],[54.05328,-2.78273],[54.0534,-2.78397],[54.05347,-2.78434],[54.05353,-2.78452],[54.05361,-2.78464],[54.05379,-2.78478],[54.0541,-2.78479],[54.0543,-2.78486],[54.0544,-2.78477],[54.05455,-2.78441],[54.05474,-2.78404],[54.05478,-2.78391],[54.05488,-2.78308],[54.05521,-2.78187],[54.05523,-2.78162],[54.05519,-2.78092],[54.05522,-2.78024],[54.05517,-2.78007],[54.05463,-2.78005],[54.05446,-2.77997]];
 const NOOR = { name: 'Masjid Noor', compound: 'mosque, telephone exchange and Royal Mail delivery office, Dallas Road / Fenton Street', poly: [[54.04868,-2.80695],[54.04871,-2.80671],[54.04879,-2.80608],[54.0488,-2.806],[54.04848,-2.80364],[54.04812,-2.80297],[54.0481,-2.80297],[54.04752,-2.80285],[54.0475,-2.80307],[54.04751,-2.80328],[54.04814,-2.80679],[54.04816,-2.80682],[54.04818,-2.80685],[54.0482,-2.80686]] };
 
 // The objective lists for setupInvasion: [candidates, pick] for each objective, objective 2 following objective 1.
 export function smallObjectives(rand) {
-  const castle = { ...find('Lancaster Castle'), name: 'Lancaster Castle and Priory' }, school = { ...find('Lancaster High School'), name: 'Central Lancaster High School' };
+  const castle = { ...find('Lancaster Castle'), name: 'Lancaster Castle and Priory', poly: CASTLE }, school = { ...find('Lancaster High School'), name: 'Central Lancaster High School', poly: SCHOOL };
   const k = Math.min(1, Math.floor(rand() * 2));
   return [[[castle, school], k], [[k === 0 ? MOORLANDS : NOOR], 0], [[find('Royal Lancaster Infirmary')], 0], [[find('Jamea Al Kauthar')], 0]];
 }

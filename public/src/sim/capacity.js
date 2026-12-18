@@ -1,10 +1,10 @@
-// Defender limits (Yusuf, Dec 18): at most 50 defenders inside any one objective still held, and at most 75 inside
+// Defender limits (Yusuf, Dec 18): at most 48 defenders inside any one objective still held, and at most 75 inside
 // all the held objectives together.
 import { roleTeam, inNoEntry } from './invasion.js';
 import { inZone } from './zones.js';
 import { T } from './terrain.js';
 
-export const OBJECTIVE_LIMIT=50;
+export const OBJECTIVE_LIMIT=48;   // Dec 18 (Yusuf): 48, to keep the game running smoothly
 export const DEFENDER_LIMIT=75;
 export const deploymentSize = item => ['truck','tank'].includes(item.id) ? 0 : item.men;
 
