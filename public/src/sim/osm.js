@@ -7,6 +7,15 @@
 export const LANCASTER_BBOX = { south: 53.9985, west: -2.8600, north: 54.0850, east: -2.7050 }; // south edge: 1 km south of the north of Lancaster University (Dec 15; was 54.0075)
 export const REFERENCE_POINT = { lat: 54.0496, lon: -2.8024 }; // Lancaster Castle: which side of the river / M6 to keep
 
+// Dec 18 (Yusuf, Apple Maps screenshots IMG_0349/0350): extra street detail in two areas: brick walls and fences from
+// OpenStreetMap (barrier=wall/fence/...), and brick walls round the back yards of the terraced houses there.
+// Castle Hill, Meeting House Lane, Fenton Street and Dallas Road; and Moorlands (Balmoral Road, Melrose Street,
+// Stirling Road, Argyle / Elgin / Dumbarton Road, East Road and the cemetery). Downloaded by scripts/fetch-barriers.mjs.
+export const DETAIL_AREAS = [
+  { name: 'Castle Hill and Fenton Street', south: 54.04591, west: -2.80820, north: 54.05116, east: -2.80178 },
+  { name: 'Moorlands', south: 54.04473, west: -2.79566, north: 54.04790, east: -2.78831 },
+];
+export const BARRIER_QUERY = bb => `way["barrier"~"^(wall|fence|retaining_wall|city_wall|guard_rail|handrail|jersey_barrier|kerb)$"]${bb};way["man_made"="embankment"]${bb};`;
 export const STOREY_HEIGHT = 3; // metres per storey
 import { addDetail } from './detail.js';
 // Across the river (Skerton and the far bank) only the roads and railways are kept, up to this far from the
