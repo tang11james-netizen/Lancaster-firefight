@@ -1,3 +1,4 @@
+import { defenceZone } from './sim/stores.js';
 import { DEFENDER_LIMIT, defenderCount } from './sim/capacity.js';
 import { firstObjectiveSetup } from './sim/setup.js';
 import { planner, options } from './planner.js';
@@ -790,7 +791,7 @@ async function start() {
       : I.rate < 0 && I.hold > 0 ? 'Recovering' : I.att === I.def && I.att ? 'Tied' : I.def ? 'Held' : 'Open';
     const defending=o && !att ? defenderCount(st,o)+'/'+DEFENDER_LIMIT : I.def;
     const line = prep ? '<b>Preparation time</b> · ' + (att ? 'Buy your force and give orders. Your units move when it ends.' : 'Build defences and deploy. The attackers cannot move yet.') : o ? '<b>' + esc(o.name) + '</b> · ' + I.att + ' attackers / ' + defending + ' defenders · ' + pace + ' · ' + progress + '%' +
-      (I.def && !att ? ' · +£' + V.income + 'M/min' : '') : 'All objectives taken';
+      (I.def && !att ? ' · +£' + (V.income*1e6).toLocaleString('en-GB') + '/min' : '') : 'All objectives taken';
     const key = `${prep}|${I.cur}|${mm}:${ss}|${line}`; if (key === invKey && !el.hidden) return; invKey = key; el.hidden = false;
     $('invasionClock').textContent = (prep ? 'Prep ' : '') + `${mm}:${String(ss).padStart(2, '0')}`;
     $('invasionClock').classList.toggle('low', !prep && left < 300);
@@ -807,10 +808,12 @@ async function start() {
     const foot = sel.filter(u => u.alive && u.hammer && !u.mounted && u.kind !== 'crew');
     $('fieldCtl').hidden = !foot.length;
     if (!foot.length) return;
-    const crate = st.crates.some(k => k.ammo === 'infantry' && k.n > 0);
+    const local=foot.some(u=>defenceZone(st,u)>=0);
+    const crate = st.crates.some(k => k.ammo === 'infantry' && k.n > 0 && k.cache==null && defenceZone(st,k)<0);
     const runner = st.units.find(u => u.alive && u.runner && foot.some(p => p.squad === u.squad));
-    $('runnerBtn').disabled = !crate || !!runner;
+    $('runnerBtn').disabled = local || !crate || !!runner;
     $('supplyHint').textContent = runner ? (runner.runner.carry ? 'Returning to squad' : 'Collecting supplies')
+      : local ? 'Objective stores · 6 s to refill when stationary'
       : crate ? 'Auto-refill within 100 m' : 'No infantry crate on map';
     const actions = new Map();
     for (const u of foot) {
@@ -940,7 +943,11 @@ async function start() {
       const where = bd ? `in ${bd.name || bd.type.replace(/_/g, ' ')}, ${u.floor ? 'floor ' + u.floor : 'ground floor'}` : '';
       const doing = !u.alive ? 'dead' : u.door ? `${u.door > 0 ? 'right' : 'left'} door gun` : u.driver && st.units.find(v => v.id === u.vehicle)?.heli ? 'at the controls' : u.driver ? 'at the wheel' : u.cab ? 'in the cab' : u.ride ? `riding in ${(st.units.find(v => v.id === u.ride) || {}).name || 'a truck'}` : u.board ? 'going to the truck' : u.mounted ? 'riding in the truck' : u.broken ? 'BROKEN, fleeing' : u.stairsLeft > 0 ? 'on the stairs' : u.hiding ? 'down behind the wall' : u.ducked ? 'reloading in cover' : u.sup >= 65 ? 'pinned down' : u.path.length ? 'moving' : u.targetId ? 'firing' : u.atGun ? (u.tag === 'M' ? 'at the mortar' : 'working the gun') : 'holding';
       const pat = u.treat != null && st.units.find(v => v.id === u.treat);
-      const doing2 = u.alive && u.shelter ? 'Taking cover · ' + Math.ceil(u.shelter.until - st.time) + ' s'
+      const doing2 = u.alive && u.collect ? 'Collecting ammo · '+Math.ceil(u.collect.until-st.time)+' s'
+        : u.alive && u.reloadUntil>st.time ? 'RELOADING · '+Math.ceil(u.reloadUntil-st.time)+' s'
+        : u.alive && u.order?.watching ? 'Watching objective'
+        : u.alive && u.order?.withdrawal ? 'Withdrawing'
+        : u.alive && u.shelter ? 'Taking cover · ' + Math.ceil(u.shelter.until - st.time) + ' s'
         : u.alive && u.hide ? 'Taking cover · Tank'
         : u.alive && u.reaction ? (u.reaction.armour?'Taking cover · Tank':'Taking cover · Under fire')
         : u.alive && u.areaUntil>st.time ? 'Suppressing last contact'
@@ -951,7 +958,7 @@ async function start() {
       const W = WEAPONS[u.weapon], short = ({ carbine: 'M4A1', m249: 'M249', m240: 'M240', door: 'M240H', dmr: 'M110A1', sniper: 'M2010', rifle: 'Rifle', lmg: 'LMG', smg: 'SMG' }[u.weapon] || W.name) + (u.at ? ` · ${AT[u.at.kind].short} ${u.at.n}` : '') + (u.glHe != null ? ` · ${GL.name} ${u.glHe} HE, ${u.glSmoke} smoke` : '');
       const stress = u.sup > 10 || u.morale < 60 ? ` · morale ${Math.round(u.morale)} · supp ${Math.round(u.sup)}` : '';
       return `<div class="u" title="${W.name}"><span>${u.fireteam ? `<i class="ft">${u.fireteam}</i> ` : ''}${u.name} <small style="color:#666">${u.role || ''}</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
-        + `<div class="ud">${short} ${u.ammo} · ${u.frags} frag · ${u.smoke} smoke · ${doing2}${where ? ' · ' + where : ''}${stress}</div>`;
+        + `<div class="ud">${short} ${u.ammo}${u.mag!=null ? " · "+u.mag+" loaded" : ""} · ${u.frags} frag · ${u.smoke} smoke · ${doing2}${where ? ' · ' + where : ''}${stress}</div>`;
     }).join('') : 'No squad selected. Click a soldier to select his section; click him again for just his fire team.';
     $('stopBtn').hidden = !sel.length;
   }

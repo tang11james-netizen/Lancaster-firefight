@@ -1,4 +1,4 @@
-// Objective withdrawals are normal walking orders with staggered departures.
+// Objective withdrawals alternate short walks with stationary watches.
 // Store the order on the soldier so shelter, other orders, and casualties
 // interrupt it the same way as other movement. Only the host issues orders.
 import { T, findPath, ownWireCell } from './terrain.js';
@@ -63,13 +63,35 @@ function walkOut(s,ctx,u,goal,team) {
   return path;
 }
 
+// Re-evaluate who can walk each tick. A lone survivor need not wait for a
+// dead, diverted or sheltered partner. The overlap gives both groups time
+// to stop before the other starts. Only orders still on this plan take part.
+export function rotateWatch(s) {
+  for (const z of s.plans || []) {
+    const w=z.withdrawal;
+    if (!w) continue;
+    const men=s.units.filter(u=>u.alive && u.order?.withdrawal===w.id && !u.broken);
+    if (!men.length) continue;
+    const both=men.some(u=>u.order.party===0) && men.some(u=>u.order.party===1);
+    const elapsed=s.time-(w.start || 0), turn=Math.floor(elapsed/6);
+    for (const u of men) {
+      const o=u.order;
+      o.watching=both && (turn%2!==o.party || elapsed%6>=5.5);
+      if (o.watching) {
+        if (u.path.length) { o.departPath=u.path; u.path=[]; }
+        u.facing=Math.atan2(w.oy-u.y,w.ox-u.x);
+      } else if (o.departPath) { u.path=o.departPath; delete o.departPath; }
+    }
+  }
+}
+
 export function withdrawalStatus(s,w) {
   let waiting=0,moving=0,arrived=0;
   for (const u of s.units) {
     if (!u.alive || !w.units.includes(u.id)) continue;
     const o=pending(u);
     if (o?.withdrawal===w.id) {
-      if (s.time<o.departAt || u.shelter || u.reaction) waiting++;
+      if (o.watching || u.shelter || u.reaction) waiting++;
       else moving++;
     } else if (distance(u,w)<w.radius) arrived++;
   }
@@ -95,10 +117,10 @@ export function withdraw(s,ctx,cmd,stopWork) {
   if (!rallyGround(s,ctx,x,y)) return say(s,'Choose clear ground outside the objectives');
   const men=eligibleDefenders(s,zone);
   if (!men.length) return say(s,'No available foot soldiers in this objective');
-  const w={id:s.nextId++,x,y,units:[],radius:5,blocked:0};
+  const w={id:s.nextId++,x,y,start:s.time,ox:o.x,oy:o.y,units:[],radius:5,blocked:0};
   const occupied=s.units.filter(u=>u.alive && !u.mounted && distance(u,w)<40);
   const assignments=[];
-  // Nearby men step out first. Later groups can watch and return fire.
+  // Alternate neighbours between the two parties.
   men.sort((a,b)=>distance(a,w)-distance(b,w) || a.id-b.id);
   const slots=[];
   for (let i=0;i<320 && slots.length<men.length+12;i++) {
@@ -112,9 +134,8 @@ export function withdraw(s,ctx,cmd,stopWork) {
     if (k<0) { w.blocked++; continue; }
     const [p]=slots.splice(k,1);
     w.radius=Math.max(w.radius,distance(p,w)+2);
-    const delay=Math.floor(w.units.length/3)*6+(w.units.length%3)*.7;
     const order={kind:'move', ...p, building:null, floor:0, mode:'sneak', through:true,
-      face:Math.atan2(o.y-p.y,o.x-p.x),withdrawal:w.id,delay,departAt:s.time+delay};
+      face:Math.atan2(o.y-p.y,o.x-p.x),withdrawal:w.id,party:w.units.length%2};
     assignments.push({u,order,path});
     w.units.push(u.id);
   }
@@ -131,5 +152,6 @@ export function withdraw(s,ctx,cmd,stopWork) {
     else if (u.reaction) u.reaction.goal=order;
     else { u.order=order; u.path=path; u.stairsLeft=0; u.hide=null; }
   }
+  rotateWatch(s);
   say(s,o.name+' · '+w.units.length+' withdrawing in groups'+(w.blocked?' · '+w.blocked+' blocked':''));
 }

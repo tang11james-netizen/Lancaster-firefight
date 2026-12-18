@@ -345,6 +345,7 @@ function squadStep(s, ctx, A, q, o, zone) {
   if (h && alive(s, h).length) hmgStep(s, ctx, A, h, q, tgt);
 
   // 1. Approach: the whole squad to its staging point (fired on before that: start fighting where it is).
+  if (whole.busy && mem.some(u=>u.reaction)) { P.why='taking cover'; return; }
   if (P.phase === 'approach') {
     setRole(s, whole, 'move');
     if (whole.moving) {
@@ -397,9 +398,9 @@ function squadStep(s, ctx, A, q, o, zone) {
     const lost = q.unitIds.length - mem.length;
     if ((mover.incoming >= 2 || lost > (P.lost ?? lost)) && near > AI.assault) {
       P.lost = lost;
-      const sp = boundSpot(s, ctx, A, mover.key, mover.c, { x: mover.c[0] + (mover.c[0] - tgt.x) * 0.01, y: mover.c[1] + (mover.c[1] - tgt.y) * 0.01 }, null);
       applyCommand(s, ctx, { team: A.team, type: 'stop', groups: [mover.key] });
-      if (sp && Math.hypot(sp[0] - mover.c[0], sp[1] - mover.c[1]) < 20) groupMove(s, ctx, A, q, mover, sp[0], sp[1], 'hurry', 'line');
+      // Each soldier can now answer his own contact or run to nearby cover.
+      // Do not replace that estimate with the objective or a new group move.
       P.interrupted = (P.interrupted || 0) + 1; P.hold = s.time + 3; P.why = 'movers shot at: taking cover'; return;
     }
     P.lost = lost;

@@ -126,3 +126,46 @@ console.log('Return fire, imperfect accuracy, contact memory, vehicle reactions 
   run(s,2);
   assert(walker.divertedUntil>s.time && walker.path.some(([,y])=>Math.abs(y)>6),'the next soldier detours around a recent loss');
 }
+
+// A computer halt and earlier suppression order cannot erase fresh return fire.
+{
+  const [s,target,u]=encounter();
+  s.ai={team:u.team,t:60};
+  u.focus={mode:'suppress',x:150,y:0,r:10};
+  contact(s,u,target);
+  const report={...u.contact};
+  target.x=-370; target.ammo=0;
+  send(s,u.team,'stop',{groups:[String(u.squad)]});
+  run(s,4);
+  assert(u.areaUntil>s.time && u.ammo<=208 && !u.targetId);
+  assert(Math.hypot(u.lastImpact.x-report.x,u.lastImpact.y-report.y)<=report.r);
+}
+{
+  const [s,target,u]=encounter();
+  s.ai={team:u.team,t:60};
+  const i=terrain.at(u.x+9,u.y), prev=terrain.type[i];
+  terrain.type[i]=T.WOOD;
+  contact(s,u,target);
+  u.shotAt=s.time; u.ammo=target.ammo=0;
+  run(s,2.5);
+  assert(u.order?.reacting && u.order.mode==='hurry','exposed attacker unable to fire seeks cover');
+  terrain.type[i]=prev;
+}
+console.log('Attacker responds to reported fire or runs to cover OK');
+
+{
+  const {notifySquad}=await import('../public/src/sim/reactions.js');
+  const [s,source,u]=encounter();
+  s.ai={team:u.team,t:50};
+  const v={...u,id:100,squad:101,y:25,order:{kind:'move',x:130,y:25,floor:0},path:[[130,25,0]]};
+  s.units.push(v);
+  notifySquad(s,s.units,u,source);
+  assert(v.contact && v.contact.source==null);
+  const guess={...v.contact};
+  source.x=-390; source.ammo=0;
+  run(s,3.8);
+  assert(v.lastShot>1 && !v.targetId && Math.hypot(v.lastImpact.x-guess.x,v.lastImpact.y-guess.y)<=guess.r);
+  const held=v.x;
+  run(s,5);
+  assert(v.x>held+3,'helper resumes original route');
+}

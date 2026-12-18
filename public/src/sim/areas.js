@@ -55,7 +55,7 @@ export function dropArea(s, squad) {
 
 // The cells of a building inside the objective, and which of them lie on its outside wall.
 const cellsCache = new WeakMap();
-function buildingCells(t, o, id) {
+export function buildingCells(t, o, id) {
   let byZone = cellsCache.get(o); if (!byZone) cellsCache.set(o, byZone = new Map());
   if (byZone.has(id)) return byZone.get(id);
   const out = [], xs = o.poly.map(p => p[0]), ys = o.poly.map(p => p[1]);

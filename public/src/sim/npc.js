@@ -37,10 +37,16 @@ export function reloading(s, u) {
   if (u.reloadUntil > s.time) return true;
   if (u.reloadUntil) { u.reloadUntil = 0; u.mag = Math.min(M[0], u.ammo); }
   if (u.mag == null) u.mag = Math.min(M[0], u.ammo);
-  if (u.mag <= 0 && u.ammo > 0) { u.reloadUntil = s.time + M[1] * (1 + (u.sup || 0) / 200); return true; }
+  if (u.mag <= 0 && u.ammo > 0) { u.reloadStart=s.time; u.reloadUntil = s.time + M[1] * (1 + (u.sup || 0) / 200); return true; }
   return false;
 }
-export function spend(u, n) { if (MAGS[u.weapon] && u.mag != null) u.mag = Math.max(0, u.mag - n); }
+export function spend(u,n) {
+  if (MAGS[u.weapon] && u.mag!=null) {
+    n=Math.min(n,u.mag);
+    u.mag-=n;
+  }
+  return n;
+}
 
 // Aim: steadier the longer he has stood still.
 export function steadyAim(s, u) {

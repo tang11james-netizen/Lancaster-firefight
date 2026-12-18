@@ -74,6 +74,9 @@ export function nodeStep(s, ctx, u, nodes, mates) {
     const n = best(nodes.filter(n => n.tag === 'cover' && n.building === u.building && n.floor === (u.floor || 0)), dist);
     if (n) { u.node = { ...n, cover: true }; u.nodeT = s.time; return u.node; }
   }
+  // Finish changing magazines or collecting ammunition before moving
+  // to another window. The urgent cover reaction above still takes priority.
+  if (u.collect || u.reloadUntil>s.time) return u.node || null;
   // in cover and calm again: back to a free window, the one facing the enemy first
   if (u.node?.tag === 'cover' && u.calmSince != null && s.time - u.calmSince >= C.back) {
     const n = best(nodes.filter(n => n.tag !== 'cover'), n => dist(n) - (facing(n, th) ? 30 : 0));

@@ -1029,7 +1029,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert.equal(st.musters.blue.posts.length,0,'defender troops spawn only at the army base');
   const post = st.sides.blue.base;
   for (const item of ['rifle','truck','tank']) send({type:'buy', at:'base', item});
-  assert(Math.abs(st.musters.blue.spent - 22.1) < 1e-9); assert(Math.abs(G.musterLeft(st) - 57.9) < 1e-9);
+  assert(Math.abs(st.musters.blue.spent - 22.1) < 1e-9); assert(Math.abs(G.musterLeft(st) - 47.9) < 1e-9);
   const sq = st.squads.filter(q => q.team === 'blue'); assert.equal(sq.length, 3, 'squad, truck and tank');
   const men = st.units.filter(u => u.squad === sq[0].id); assert(men.every(u => Math.hypot(u.x - post.x, u.y - post.y) < 60), 'the squad is at the head of the column');
   assert.equal(sq[0].formation, 'column');

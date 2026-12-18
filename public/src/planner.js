@@ -1,3 +1,4 @@
+import { accessPoint } from './sim/access.js';
 import { eligibleDefenders, rallyGround, suggestRally, withdrawalStatus } from './sim/withdrawal.js';
 import { postEditor } from './post-ui.js';
 import { idleTruck, atBase, blueprintLine, eraserHits, inUse, objectiveNeeds } from './sim/operations.js';
@@ -39,7 +40,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   const money=n=>'£'+n.toLocaleString('en-GB');
   let spawn=null, wasSetup=false, rally=null;
   const ctx={map,terrain};
-  const retreatText='Foot soldiers leave in small groups, six seconds apart. They walk slowly to the rally point and turn to face the objective. Vehicles and weapon crews stay.';
+  const retreatText='Two groups take turns every six seconds. One watches the objective while the other walks to the rally point. Vehicles and weapon crews stay.';
   function showRally() {
     const s=state(), w=s.plans[zone].withdrawal;
     rally=w && withdrawalStatus(s,w).active ? {x:w.x,y:w.y} : suggestRally(s,ctx,zone);
@@ -64,7 +65,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     tool = name; line = null;
     $('postEdit').hidden = true;
     for (const b of panel.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === tool);
-    hint(name === 'rally' ? 'Tap clear ground outside the objectives. Tap Move rally point again to pan.'
+    hint(name === 'gate' ? 'Tap near a road or open ground on the objective boundary. Trucks use this crossing both ways.'
+      : name === 'lz' ? 'Tap open ground inside the objective. The marker snaps to a clear landing area.'
+      : name === 'rally' ? 'Tap clear ground outside the objectives. Tap Move rally point again to pan.'
       : tab === 'retreat' ? retreatText
       : name === 'erase' ? 'Tap or drag over waiting blueprints to erase them.'
       : name === 'traps' ? 'Tap once per tank trap. Deliver a tank trap crate and send engineers to build them.'
@@ -168,7 +171,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       $('startRetreat').disabled=!rally || !n || !!tool;
       const count=n===1 ? '1 soldier available' : n+' soldiers available';
       $('retreatStatus').textContent=active
-        ? status.waiting+' waiting · '+status.moving+' moving · '+status.arrived+' rallied'
+        ? status.waiting+' holding · '+status.moving+' moving · '+status.arrived+' rallied'
         : count+(rally ? ' · '+Math.round(Math.hypot(rally.x-current().x,rally.y-current().y))+' m from centre' : ' · Choose a rally point');
       if (w?.blocked) summary.push([w.blocked+' could not find a route. Choose a different point for them.']);
       if (!active && w?.units.length) summary.push([status.arrived+' of '+w.units.length+' at the rally point']);
@@ -181,6 +184,10 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       for (const q of s.squads) if (q.team===team && q.startZone===0 && q.item)
         summary.push([q.name+' · '+money(CATALOGUE.find(c=>c.id===q.item).cost*1e6)]);
     } else if (tab === 'logistics') {
+      $('clearGate').disabled=!z.gate;
+      $('clearLz').disabled=!z.lz;
+      $('gateBtn').textContent=z.gate?'Move truck entrance':'Set truck entrance';
+      $('lzBtn').textContent=z.lz?'Move Chinook landing area':'Set Chinook landing area';
       const mode = $('tripType').value;
       $('stockPicker').hidden = mode !== 'supplies';
       $('missionPicker').hidden = mode !== 'mission';
@@ -205,7 +212,10 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
         summary.push(['Supply mission · ' + vs.length + ' truck' + (vs.length===1?'':'s') + ' · ' + [...new Set(vs.map(v=>PHASE[v.convoy.phase]))].join(', '), 'mission:' + m.id]);
       }
       for (const t of s.units) if (t.team === team && t.trip?.zone === zone) summary.push([t.name + ' · ' + t.trip.phase + ' · ' + t.trip.label]);
-      for (const k of s.crates) if (k.team === team && inZone(current(),k.x,k.y)) summary.push(['On site · ' + loadText(k)]);
+      for (const k of s.crates) if (k.team === team && inZone(current(),k.x,k.y)) summary.push([k.cache!=null
+        ? (k.building==null ? 'Outdoor' : 'Building '+(k.building+1)+' · '+(k.floor?'Floor '+k.floor:'Ground'))+' · '+k.n+' refills'
+        : k.unpackAt ? 'Infantry · '+(k.unpackAt>s.time ? 'Unpacking '+Math.ceil(k.unpackAt-s.time)+' s':'Waiting for troops')
+        : 'On site · ' + loadText(k)]);
     } else if (tab === 'build') {
       for (const j of z.jobs) {
         const left = j.tasks.filter(t=>t.s!==2).length;
@@ -244,6 +254,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
         list.append(row);
       }
     }
+  }
+  for (const [id,key] of [['clearGate','gate'],['clearLz','lz']]) {
+    $(id).onclick=()=>{ command({action:'access',key,reset:true}); selectTool(''); };
   }
   $('startRetreat').onclick=()=>{ if (rally && !tool) command({action:'retreat',...rally}); };
   $('haltRetreat').onclick=()=>command({action:'haltRetreat'});
@@ -324,7 +337,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   canvas.addEventListener('pointermove', e => {
     if (routeDrag && e.isPrimary) { [routeDrag.x,routeDrag.y]=world(e); return; }
     if (!line || !e.isPrimary) return;
-    if (tool==='traps' || tool==='shelter' || tool==='rally') return;
+    if (tool==='traps' || tool==='shelter' || tool==='rally' || tool==='gate' || tool==='lz') return;
     if (tool==='erase') return eraseTo(world(e));
     const p = world(e), prev = line[line.length-1];
     if (tool === 'post' || tool === 'spawn') line[1] = p;
@@ -346,6 +359,15 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     }
     const end = world(e), pts = [...line,end]; line = null;
     const [x,y] = pts[0];
+    if (tool==='gate' || tool==='lz') {
+      if (!accessPoint(state(),ctx,zone,tool,x,y)) return hint(tool==='gate'
+        ? 'No crossing here. Tap within 25 m of a drivable edge.'
+        : 'No landing space here. Choose a wider clearing inside the objective.');
+      command({action:'access',key:tool,x,y});
+      selectTool('');
+      hint('Markers apply to new routes. Use Reset to restore automatic routing.');
+      return;
+    }
     if (tool==='rally') {
       if (!rallyGround(state(),ctx,x,y)) return hint('Choose open ground or a road outside the objectives and restricted zones.');
       rally={x,y}; selectTool(''); update(); return;

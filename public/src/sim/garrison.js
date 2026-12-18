@@ -22,6 +22,7 @@ function equip(u,kit) {
   if (u.at) u.stowedAt=u.at;
   const fraction=u.ammo/(u.maxAmmo || WEAPONS[u.weapon].rounds);
   u.weapon=kit==='sniper' ? 'sniper' : kit==='hmg' ? 'hmg' : 'carbine';
+  u.mag=null; u.reloadUntil=0;
   u.maxAmmo=WEAPONS[u.weapon].rounds;
   u.ammo=Math.floor(fraction*u.maxAmmo);
   u.at=kit==='antiTank' ? (u.stowedAt || {kind:'cg',n:AT.cg.rounds}) : null;

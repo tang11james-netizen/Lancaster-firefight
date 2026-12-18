@@ -118,7 +118,16 @@ function defend() {
   assert(!z.areas.length && z.withdrawal.units.length===9);
   run(s,4);
   const moved=men.map((u,i)=>Math.hypot(u.x-old[i][0],u.y-old[i][1]));
-  assert.equal(moved.filter(d=>d>.1).length,3);
+  assert.equal(moved.filter(d=>d>.1).length,5);
+  run(s,3);
+  const first=men.map(u=>[u.x,u.y]);
+  run(s,3);
+  men.forEach((u,i)=>{
+    if (moved[i]>.1) {
+      assert.deepEqual([u.x,u.y],first[i]);
+      assert.equal(u.facing,Math.atan2(zone.y-u.y,zone.x-u.x));
+    } else assert(Math.hypot(u.x-first[i][0],u.y-first[i][1])>1,'watchers now walk');
+  });
   assert(Math.max(...moved)<4,'walk slowly');
   const copy=JSON.parse(JSON.stringify(s));
   cmd(copy,'blue','plan',{zone:0,action:'haltRetreat'});
@@ -127,7 +136,7 @@ function defend() {
   cmd(copy,'blue','stop',{groups:[String(men[0].squad)]});
   run(copy,15);
   assert(copy.units.every(u=>!u.order),'stop overrides scheduled departures');
-  run(s,160);
+  run(s,330);
   assert(men.every(u=>!inZone(zone,u.x,u.y) && !u.order));
   assert.equal(withdrawalStatus(s,z.withdrawal).arrived,9);
 }
