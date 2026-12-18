@@ -1,4 +1,4 @@
-// Two-player games: the host's page runs the simulation (LocalServer) and sends the other player the game state
+// The host runs the simulation and sends each team its own game state
 // about ten times a second. To keep that small it sends only what changed since the last time (per soldier, per key),
 // with numbers rounded to centimetres. Shots and explosions (effects) live only a fraction of a second, so the host
 // collects every new one after each tick and sends each exactly once; the other player's page ages them itself.

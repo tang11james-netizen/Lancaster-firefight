@@ -1,7 +1,7 @@
 // Objective withdrawals alternate short walks with stationary watches.
 // Store the order on the soldier so shelter, other orders, and casualties
 // interrupt it the same way as other movement. Only the host issues orders.
-import { T, findPath, ownWireCell } from './terrain.js';
+import { T, findPath, wireCell } from './terrain.js';
 import { inNoEntry, inNoPlayer, roleTeam } from './invasion.js';
 import { inZone } from './zones.js';
 import { dropArea } from './areas.js';
@@ -23,7 +23,7 @@ export function rallyGround(s,ctx,x,y) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
   const t=ctx.terrain, i=t.at(x,y);
   return i>=0 && ground.has(t.type[i]) && t.deckId[i]<0 &&
-    !ownWireCell(t,i,roleTeam(s,'defender')) && !inNoEntry(s,ctx,x,y) && !inNoPlayer(s,ctx,x,y) &&
+    !wireCell(t,i,roleTeam(s,'defender')) && !inNoEntry(s,ctx,x,y) && !inNoPlayer(s,ctx,x,y) &&
     !s.invasion.objectives.some(o=>inZone(o,x,y));
 }
 

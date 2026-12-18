@@ -13,7 +13,7 @@ import { LANCASTER_BBOX, fetchOverpass, osmToGameMap, summariseMap } from './sim
 import { syncTraps, syncBarriers, buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
 import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, driveDestination, nearestVehicleSpot, SMOKE, GL, glReach, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionArea, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, rearSeats, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
 import { LocalServer } from './net/local.js';
-import { Link, HostServer, RemoteServer, OTHER, ROLE } from './net/online.js';
+import { Link, HostServer, RemoteServer, complete, ROLE } from './net/online.js';
 import { makeRenderer, loadAssets } from './render.js';
 import { makeTracks } from './sim/tracks.js';
 import { setupMuster } from './muster-ui.js';
@@ -56,8 +56,7 @@ async function loadMap() {
   return map;
 }
 
-// The first screen: play alone, or two players on two devices (one starts a game and picks a side and gets a code,
-// the other joins with the code). Resolves with { kind: 'solo' | 'host' | 'guest', team, link, readyP, fullP, started }.
+// Online teams share a force. Start once every guest has loaded the map.
 // The computer's difficulty (npc.js LEVELS), chosen on the first screen and remembered.
 const aiLevel = () => { try { const l = localStorage.getItem('lancaster-ai-level'); if (['easy', 'normal', 'hard'].includes(l)) return l; } catch {} return 'normal'; };
 // Map size (Dec 18): the full map or the small map (smallmap.js), chosen on the first screen and remembered.
@@ -77,9 +76,8 @@ function lobby() {
         <button class="go" id="lbAttack">Attack the computer</button>
         <button id="lbPractice">Practise attacking (no opponent)</button>
         <div class="row lvl">Computer: ${['easy', 'normal', 'hard'].map(l => `<button data-level="${l}" class="${aiLevel() === l ? 'on' : ''}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div>
-        <h3>Two players, on two devices</h3>
-        <p>One of you starts a game and picks a side. The other joins with the 4-letter code and gets the other side.</p>
-        <button id="lbHost">Start a game for two</button>
+        <h3>Online teams · up to 4 per side</h3>
+        <button id="lbHost">Host a team game</button>
         <div class="row"><input id="lbCode" maxlength="4" placeholder="Code" autocapitalize="characters" autocomplete="off" spellcheck="false"><button id="lbJoin">Join a game</button></div></div>`);
       const small = () => mapSize() === 'small';
       $('lbSolo').onclick = () => done({ kind: 'solo', team: 'blue', aiArtillery:$('computerHE').checked, small: small() });
@@ -93,29 +91,64 @@ function lobby() {
       $('lbJoin').onclick = join; $('lbCode').onkeydown = e => { if (e.key === 'Enter') join(); };
     };
     const pickSide = () => {
-      show(`<header><h2>Start a game for two</h2></header><div class="body"><p>Which side do you play? The other player gets the other side.</p>
-        <button class="go" data-team="blue">Defend (army base)</button><button class="go red" data-team="red">Attack (place your HQ in the blue zone)</button><button id="lbBack">Back</button></div>`);
-      el.querySelectorAll('[data-team]').forEach(b => b.onclick = () => host(b.dataset.team)); $('lbBack').onclick = () => home();
+      const aiArtillery=$('computerHE').checked;
+      const seats=(id,label)=>`<label>${label}<select id="${id}">
+        <option value="0">Computer</option>${[1,2,3,4].map(n=>`<option value="${n}" ${n===1?'selected':''}>${n} player${n===1?'':'s'}</option>`).join('')}</select></label>`;
+      show(`<header><h2>Host a team game</h2></header><div class="body">
+        <p>Include yourself in the player count. Teammates share units, orders and funds.</p>
+        <div class="seats">${seats('lbBlue','Defenders')}${seats('lbRed','Attackers')}</div>
+        <p id="lbTotal"></p><button class="go" data-team="blue">Host as defender</button>
+        <button class="go red" data-team="red">Host as attacker</button><button id="lbBack">Back</button></div>`);
+      const slots=()=>({ blue:+$('lbBlue').value, red:+$('lbRed').value });
+      function refresh() {
+        const s=slots(), total=s.blue+s.red;
+        $('lbTotal').textContent=total<2 ? 'Select at least two human players.' :
+          total+' players · '+(!s.blue || !s.red ? 'Co-op against the computer' : s.blue+' defending vs '+s.red+' attacking');
+        for (const b of el.querySelectorAll('[data-team]')) b.disabled=total<2 || !s[b.dataset.team];
+      }
+      $('lbBlue').onchange=$('lbRed').onchange=refresh;
+      refresh();
+      el.querySelectorAll('[data-team]').forEach(b => b.onclick = () => host(b.dataset.team,slots(),aiArtillery));
+      $('lbBack').onclick = () => home();
     };
-    const host = async team => {
-      show(`<div class="body"><p>Connecting…</p></div>`);
-      const link = new Link();
-      const readyP = new Promise(resolve => link.on('ready', resolve));
-      try { await link.open({ t: 'host', team }); } catch (e) { home(e.message); return; }
-      show(`<header><h2>You ${team === 'blue' ? 'defend' : 'attack'}</h2></header><div class="body"><p>Tell the other player to open the game on their device and type this code under "Join a game":</p>
-        <div class="code">${esc(link.code)}</div><p>Waiting for them to join…</p><button id="lbCancel">Cancel</button></div>`);
-      $('lbCancel').onclick = () => { link.close(); home(); };
-      let joined = false;
-      link.on('peer', () => { if (joined) return; joined = true; const small = mapSize() === 'small'; link.send({ t: 'hello', team: OTHER[team], started: false, small }); done({ kind: 'host', team, link, readyP, small }); });
+    const host = async (team,slots,aiArtillery) => {
+      show('<div class="body"><p>Connecting…</p></div>');
+      const link = new Link(), small=mapSize()==='small';
+      try { await link.open({ t:'host', team, slots, small }); } catch (e) { home(e.message); return; }
+      show(`<header><h2>You ${team === 'blue' ? 'defend' : 'attack'}</h2></header><div class="body">
+        <p>Share this code. Everyone joins from their own device.</p><div class="code">${esc(link.code)}</div>
+        <p id="lbReady"></p><p>Preparation begins when everyone has loaded the map.</p><button id="lbCancel">Cancel</button></div>`);
+      $('lbCancel').onclick = () => { link.send({t:'cancel'}); link.close(); home(); };
+      link.on('roster', r => {
+        if (!el.isConnected) return;
+        const count=k=>slots[k] ? (r[k]+Number(k===team))+'/'+slots[k] : 'Computer';
+        $('lbReady').textContent='Defenders '+count('blue')+' · Attackers '+count('red');
+        if (complete(r)) done({kind:'host',team,link,small,ai:!slots.red,defendAI:!slots.blue,aiArtillery});
+      });
+      link.emit('roster',link.roster || {blue:0,red:0,slots});
     };
     const join = async () => {
       const code = $('lbCode').value.trim().toUpperCase(); if (code.length !== 4) { $('lbCode').focus(); return; }
       show(`<div class="body"><p>Joining game ${esc(code)}…</p></div>`);
-      const link = new Link(); let fullRes; const fullP = new Promise(r => { fullRes = r; });
-      link.on('full', m => fullRes(m));
-      let got = false;
-      link.on('hello', m => { if (got) return; got = true; done({ kind: 'guest', team: m.team === 'red' ? 'red' : 'blue', started: !!m.started, small: !!m.small, link, fullP }); });
-      try { await link.open({ t: 'join', code }); } catch (e) { home(e.message); }
+      const link = new Link();
+      let cancelled=false;
+      link.on('choose', r => {
+        show(`<header><h2>Join ${esc(code)}</h2></header><div class="body">
+          <p>Choose a team. You share its units and funds.</p>
+          <button class="go" data-team="blue">Defend · ${r.blue} open</button>
+          <button class="go red" data-team="red">Attack · ${r.red} open</button>
+          <button id="lbBack">Back</button></div>`);
+        el.querySelectorAll('[data-team]').forEach(b=>b.onclick=()=>{
+          link.send({t:'join',code,team:b.dataset.team});
+          show('<div class="body">Joining team…</div>');
+        });
+        $('lbBack').onclick=()=>{ cancelled=true; link.close(); home(); };
+      });
+      try {
+        const m = await link.open({ t:'join', code });
+        link.on('closed',()=>{ link.close(); location.reload(); });
+        done({kind:'guest',team:m.team,small:m.small,link});
+      } catch (e) { if (!cancelled) home(e.message); }
     };
     home();
   });
@@ -142,23 +175,31 @@ async function start() {
   const wait = m => { $('loading').hidden = false; $('loading').textContent = m; };
   let server;
   if (mode.kind === 'guest') {
-    if (!mode.started) mode.link.send({ t:'ready' });
-    wait('Waiting for the host to load the map…');
-    server = new RemoteServer(mode.link, await mode.fullP);
+    const L = mode.link;
+    const waiting = r => wait(`Game ${L.code} · You ${TEAM==='blue'?'defend':'attack'} · ${r.blue+r.red+1}/${r.slots.blue+r.slots.red} ready · Waiting for the team…`);
+    L.on('roster',r=>{ if (!server) waiting(r); });
+    L.on('hostdown',()=>{ if (!server) wait('Waiting for the host to reconnect…'); });
+
+    const full = new Promise(resolve => L.on('full', resolve));
+    L.send({t:'ready'});
+    wait('Waiting for the rest of the players…');
+    server = new RemoteServer(L, await full);
   } else {
-    if (mode.kind === 'host') { wait('Waiting for the other player to load the map…'); await mode.readyP; }
     wait('Deploying…'); await new Promise(r => setTimeout(r, 20));
-    const opts = { seed:Date.now() | 0, muster:true, aiLevel:aiLevel(), aiArtillery:mode.aiArtillery, defendAI:mode.defendAI, small:!!mode.small, redArmy:mode.kind === 'host' || TEAM === 'red' ? {} : null, ai:mode.kind === 'solo' && TEAM === 'blue' };
-    server = mode.kind === 'host' ? new HostServer(ctx, opts, mode.link, OTHER[TEAM]) : new LocalServer(ctx, opts);
+    const ai=mode.kind==='solo' ? TEAM==='blue' : mode.ai;
+    const opts = { seed:Date.now() | 0, muster:true, aiLevel:aiLevel(), aiArtillery:mode.aiArtillery, defendAI:mode.defendAI, small:!!mode.small, redArmy:ai ? null : {}, ai };
+    server = mode.kind === 'host' ? new HostServer(ctx, opts, mode.link) : new LocalServer(ctx, opts);
   }
-  if (mode.link) {   // two players: a line in the top bar says who is who and how the connection is
+  if (mode.link) {
     const net = $('net'), base = `Online · you ${TEAM === 'blue' ? 'defend' : 'attack'} · game ${esc(mode.link.code || '')}`, say = (m, bad) => { net.innerHTML = base + (m ? ` · <b class="${bad ? 'bad' : ''}">${esc(m)}</b>` : ''); };
     net.hidden = false; say('');
     const L = mode.link;
     L.on('down', m => say(m && m.msg ? m.msg : 'connection lost, reconnecting…', true)); L.on('up', () => say(''));
-    L.on('left', () => say('the other player has gone; paused until they join again with the same code', true)); L.on('peer', () => say('the other player is back'));
-    L.on('hostdown', () => say('the other player\'s connection dropped, waiting for them…', true)); L.on('hostup', () => say(''));
-    L.on('closed', () => say('the other player has closed the game', true));
+    const presence=r=>say((r.blue+r.red+1)+'/'+(r.slots.blue+r.slots.red)+' players'+(complete(r)?'':' · waiting for reconnection'),!complete(r));
+    L.on('roster',presence);
+    if (L.roster) presence(L.roster);
+    L.on('hostdown', () => say('host connection lost, waiting…', true));
+
   }
   if (!mode.link) window.game = { server, map, terrain, tracks }; // handy for debugging in the console
   $('loading').hidden = true;
@@ -406,9 +447,9 @@ async function start() {
   const PIN_ZOOM = 1.4;
   const pins = () => { if (R.cam.zoom >= PIN_ZOOM) return [];
     const out = myGroups().map(([key, g, sq]) => { const veh = (g.kind === 'gun' || g.kind === 'truck') && st_().units.find(u => u.id === g.unitIds[0] && u.alive), c = veh?.lift ? null : veh ? [veh.x, veh.y] : squadCentre(st_(), g); if (!c) return null; const [sx, sy] = R.worldToScreen(c[0], c[1]);
-      const kind = veh?.heli ? 'heli' : g.kind || (sq.type === 'medic' ? 'medic' : 'infantry'), gu = gunOfGroup(st_(), g);
-      const title = g.kind === 'tank' ? 'Tank' : g.kind === 'gun' ? (gu?.wpn === 'cram' ? 'Air defence' : 'Artillery') : g.kind === 'mortar' ? 'Mortar' : veh?.heli ? 'Helicopter' : g.kind === 'truck' ? 'Supply' : sq.type === 'medic' ? 'Medics' : sq.type === 'engineer' ? 'Engineers' : sq.type === 'hmg_team' ? 'Heavy machine gun' : sq.type === 'sniper_team' ? 'Sniper team' : 'Infantry';
-      const label = g.kind === 'tank' ? `${g.name} · ${TANK.name}` : g.kind === 'gun' || g.kind === 'mortar' ? `${g.name.replace(/ \(\d+ mm\)/, '')} · ${gu ? artOf(gu).short : ''}` : veh?.heli ? `${g.name} · CH-47` : g.kind === 'truck' ? `${g.name} · M1083 MTV` : sq.type === 'medic' || sq.type === 'hmg_team' || sq.type === 'sniper_team' ? g.name : `${sq.type === 'engineer' ? 'Eng. squad' : sq.type==='rifle_rpg' ? 'RPG-7' : 'Squad'} ${sq.id}${g !== sq ? ' · ' + g.name + ' Team' : ''}`;
+      const kind = veh?.apc ? 'apc' : veh?.heli ? 'heli' : g.kind || (sq.type === 'medic' ? 'medic' : 'infantry'), gu = gunOfGroup(st_(), g);
+      const title = veh?.apc ? 'Armoured carrier' : g.kind === 'tank' ? 'Tank' : g.kind === 'gun' ? (gu?.wpn === 'cram' ? 'Air defence' : 'Artillery') : g.kind === 'mortar' ? 'Mortar' : veh?.heli ? 'Helicopter' : g.kind === 'truck' ? 'Supply' : sq.type === 'medic' ? 'Medics' : sq.type === 'engineer' ? 'Engineers' : sq.type === 'hmg_team' ? 'Heavy machine gun' : sq.type === 'sniper_team' ? 'Sniper team' : 'Infantry';
+      const label = veh?.apc ? g.name+' · HMG' : g.kind === 'tank' ? `${g.name} · ${TANK.name}` : g.kind === 'gun' || g.kind === 'mortar' ? `${g.name.replace(/ \(\d+ mm\)/, '')} · ${gu ? artOf(gu).short : ''}` : veh?.heli ? `${g.name} · CH-47` : g.kind === 'truck' ? `${g.name} · M1083 MTV` : sq.type === 'medic' || sq.type === 'hmg_team' || sq.type === 'sniper_team' ? g.name : `${sq.type === 'engineer' ? 'Eng. squad' : sq.type==='rifle_rpg' ? 'RPG-7' : 'Squad'} ${sq.id}${g !== sq ? ' · ' + g.name + ' Team' : ''}`;
       return { key, x: c[0], y: c[1], sx, sy, ax: sx, ay: sy, kind, title, label, sel: selGroups.has(key) || selGroups.has(String(sq.id)) }; }).filter(Boolean);
     // Each pin's point sits right on its own troops, even when groups are crowded together (Yusuf, Dec 13): pins may
     // overlap. The selected group's pin is drawn last, so it is on top; lower pins are drawn over higher ones.
@@ -452,7 +493,7 @@ async function start() {
     $('cancelMission').hidden = mode !== 'fire';
     $('focusHint').classList.toggle('mission',mode==='fire' || mode==='passengers');
     $('focusHint').textContent = mode === 'passengers' ? 'Choose a drop-off on the map. The truck will stop and unload everyone aboard.'
-      : mode === 'board' ? `Get in a truck: ${touch ? 'tap' : 'click'} the truck. The men walk to it and climb in once it has stopped (18 rear seats minus six per crate).${touch ? '' : ' Esc cancels.'}`
+      : mode === 'board' ? `Board: ${touch ? 'tap' : 'click'} a truck, APC or Chinook. The group boards when the vehicle stops.${touch ? '' : ' Esc cancels.'}`
       : mode === 'supply' ? (freeDrop(supplyAmmo) ? `Deliver to map (${supplyName(supplyAmmo)}): ${touch ? 'tap' : 'click'} where the crates go, anywhere the truck can drive. An empty truck collects supplies first.`
         : `Deliver to map (${supplyAmmo === 'he' ? 'HE' : 'smoke'} shells): ${touch ? 'tap' : 'click'} where the crates go, within ${SUPPLY.dropRange} m of a gun (dashed rings). An empty truck visits a supply pickup first.`) + (touch ? '' : ' Esc cancels.')
       : mode === 'wire' ? `Barbed wire: ${touch ? 'touch' : 'press'} where it starts and draw the line (up to ${ENG.maxLine} m). Not through buildings or water. The engineers carry ${ENG.wire.coil} m coils from the crate.${touch ? '' : ' Esc cancels.'}`
@@ -754,7 +795,7 @@ async function start() {
   const refillOpts = [['', '— empty —']];
   for (const [cal, spec] of Object.entries(ART)) { if (cal === 'cram') continue;
     for (const ammo of ['he', 'smoke']) refillOpts.push([cal + '/' + ammo, `${spec.cal} ${ammo === 'he' ? 'HE' : 'smoke'}`]); }
-  refillOpts.push(['/infantry', 'Infantry supplies'], ['/cram', 'C-RAM ammunition'], ['/traps', 'Tank traps'], ['/supplies', 'Supplies · 500'], ['/mines', 'Mines']);
+  refillOpts.push(['/infantry', 'Infantry supplies'], ['/cram', 'C-RAM ammunition'], ['/traps', 'Tank traps'], ['/supplies', 'Supplies · 500 · Free'], ['/mines', 'Mines']);
   const refills = [...document.querySelectorAll('#refillSlots .refillType')];
   refills.forEach((sel, i) => { for (const [v, t] of refillOpts) sel.add(new Option(i ? t : t.replace('— empty —', '—'), v)); sel.value = i ? '' : 'l118/he'; });
   $('climbBtn').onclick=()=>send({type:'climb',groups:selKeys()});
@@ -884,11 +925,11 @@ async function start() {
     $('teamCtl').hidden = !(sq && sq.teams && sq.teams.length);
     document.querySelectorAll('#teamCtl button').forEach(b => b.classList.toggle('on', ks.length === 1 && ks[0] === String(parseInt(ks[0], 10)) + b.dataset.team));
     if (gs.length) $('tForm').textContent = 'Formation: ' + FORMATIONS[gs[0].formation];
-    $('moveCtl').hidden = !gs.length; $('focusCtl').hidden = !gs.length || gs.every(g => g.kind === 'gun' || g.kind === 'truck');
+    $('moveCtl').hidden = !gs.length; $('focusCtl').hidden = !gs.length || gs.every(g => g.kind === 'gun' || g.kind === 'truck' && !g.apc);
     { const tr = selTrucks(), carry = tr.filter(v => ridersOf(st, v).length); $('unloadCtl').hidden = !carry.length; $('rideState').textContent = carry.map(v => `${v.name}: ${ridersOf(st, v).length} of ${rearSeats(v)} seats taken`).join(' · ');
       const canRide = riders().length > 0 && mine().some(u => u.kind === 'truck'), inTruck = gs.filter(g => !isVehicle(g)).map(g => g.unitIds.map(id => st.units.find(u => u.id === id)).find(u => u && u.alive && u.ride)).filter(Boolean);
       $('boardCtl').hidden = !canRide && !inTruck.length; $('boardBtn').hidden = !canRide; $('boardState').textContent = inTruck.map(u => `in ${(st.units.find(v => v.id === u.ride) || {}).name || 'a truck'}`).join(' · '); }
-    { const tr = selTrucks(); passengerControls(st,tr); $('supplyCtl').hidden = !tr.length;
+    { const vehicles=selTrucks(), tr=vehicles.filter(t=>!t.apc); passengerControls(st,vehicles); $('supplyCtl').hidden = !tr.length;
       { const places = goToPlaces(st, TEAM), key = places.map(p => p.id).join('|');
         if ($('goToSel').dataset.key !== key) { $('goToSel').dataset.key = key; options($('goToSel'), [['', 'Go to…'], ...places.map(p => [p.id, p.name])], 'Nowhere to go'); }
         $('goToSel').disabled = !places.length || tr.every(t => t.trip || t.towGun || t.run || t.convoy); }
@@ -928,7 +969,7 @@ async function start() {
       $('smokeBtn').hidden = !men.length; $('smokeLeft').textContent = men.length ? `${n} smoke grenade${n === 1 ? '' : 's'}` : ''; $('smokeBtn').disabled = !n; }
     $('focusState').textContent = fo ? (fo.mode === 'watch' ? 'watching an area' : 'suppressing an area') : '';
     const label = k => { const sqq = st.squads.find(q => q.id === parseInt(k, 10)); const g = groupOf(st, k); return g === sqq ? sqq.name : `${sqq.name}: ${g.name} team`; };
-    const head = ks.map(k => { const g = groupOf(st, k), gu = gunOfGroup(st, g); return g.kind === 'tank' ? `<b>${g.name}</b> · ${TANK.name} · crew of 4` : g.kind === 'truck' && st.units.find(u => u.id === g.unitIds[0])?.heli ? `<b>${g.name}</b> · ${HELI.name} · 2 pilots + 2 door gunners` : g.kind === 'truck' ? `<b>${g.name}</b> · ${TRUCK.name} · driver + cab soldier` : g.kind === 'gun' ? `<b>${g.name}</b> · ${artOf(gu).name} · ${g.unitIds.filter(id => { const u = st.units.find(v => v.id === id); return u && u.alive && u.kind === 'crew' && !u.driver; }).length} of ${g.unitIds.length - 1} crew`
+    const head = ks.map(k => { const g = groupOf(st, k), gu = gunOfGroup(st, g); return g.apc ? `<b>${g.name}</b> · Armoured personnel carrier · driver + gunner` : g.kind === 'tank' ? `<b>${g.name}</b> · ${TANK.name} · crew of 4` : g.kind === 'truck' && st.units.find(u => u.id === g.unitIds[0])?.heli ? `<b>${g.name}</b> · ${HELI.name} · 2 pilots + 2 door gunners` : g.kind === 'truck' ? `<b>${g.name}</b> · ${TRUCK.name} · driver + cab soldier` : g.kind === 'gun' ? `<b>${g.name}</b> · ${artOf(gu).name} · ${g.unitIds.filter(id => { const u = st.units.find(v => v.id === id); return u && u.alive && u.kind === 'crew' && !u.driver; }).length} of ${g.unitIds.length - 1} crew`
       : `<b>${label(k)}</b>${g.kind === 'mortar' && gu ? ' · ' + artOf(gu).name : ''} · ${FORMATIONS[g.formation]} · ${g.unitIds.filter(id => st.units.find(u => u.id === id)?.alive).length} men`; }).join('<br>');
     const grouped = ks.length>1 && ks.length===selGuns().length;
     $('selection').innerHTML = grouped ? '<b>'+ks.length+' artillery sections selected</b>' :
@@ -939,6 +980,11 @@ async function start() {
           + `<div class="ud">120 mm ${u.shells} · M240 ${u.ammo} · ${doing}</div>`;
       }
       if (u.kind === 'truck') {
+        if (u.apc) {
+          const status=!u.alive?'destroyed':u.supActive?'suppressing':u.targetId?'engaging':u.path.length?'moving':'holding';
+          return `<div class="u"><span>${u.name} · M2 HMG</span><span class="hp"><i style="width:${u.hp}%"></i></span></div>
+            <div class="ud">${ridersOf(st,u).length}/${rearSeats(u)} seated · ${u.ammo} rounds · ${status}</div>`;
+        }
         if (u.heli) { const doing = !u.alive ? 'destroyed' : u.run ? runText(u) : aloft(u) ? (u.path.length ? 'flying' : 'landing') : u.order ? 'taking off' : 'landed';
           return `<div class="u" title="${HELI.name}"><span>${u.name} <small style="color:#666">CH-47 Chinook</small></span><span class="hp"><i style="width:${u.hp}%"></i></span></div>`
             + `<div class="ud">${cargoText(u)} · ${doing}</div>`; }

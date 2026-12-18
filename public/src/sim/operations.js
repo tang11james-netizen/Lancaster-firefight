@@ -1,4 +1,4 @@
-import { HASCO, offset, supported } from './fortifications.js';
+import { HASCO, offset, supported, wallRun } from './fortifications.js';
 import { setAccess } from './access.js';
 import { withdraw } from './withdrawal.js';
 // The host owns plans, personnel assignments and truck reservations. The UI sends intent only.
@@ -138,6 +138,21 @@ export function planCommand(s, ctx, cmd, stopWork) {
     return;
   }
   if (cmd.action!=='build' || !['wire','mines','sandbags','traps','shelter','hasco'].includes(cmd.what)) return;
+  // The host derives and validates every segment, including its full
+  // footprint, before accepting any part of a dragged blueprint.
+  if (cmd.what==='hasco' && cmd.line?.length===2) {
+    const tasks=wallRun(o,cmd.line,cmd.flip);
+    if (!tasks.length) return say(s,cmd.team,'Drag a straight line at least 3.5 m long');
+    const others=(s.hasco||[]).map(h=>[h.x,h.y]).concat(z.jobs.filter(j=>j.what==='hasco').flatMap(j=>j.tasks.map(t=>t.p)));
+    for (const t of tasks) {
+      const outline=footprint('hasco',...t.p,t.angle);
+      if (!lineInside(o,outline) || !lineOk(ctx.terrain,outline) ||
+          others.some(([x,y])=>Math.hypot(t.p[0]-x,t.p[1]-y)<2))
+        return say(s,cmd.team,'Leave clear space inside the objective for the whole wall');
+    }
+    z.jobs.push({id:uid(s),what:'hasco',tasks,status:'Waiting'});
+    return;
+  }
   const line = blueprintLine(cmd.what,cmd.line);
   if (!line || !lineInside(o,line) || !lineOk(ctx.terrain,line)) return say(s,cmd.team,cmd.what==='traps' || rotatable(cmd.what) ? 'Tap clear ground inside the objective' : 'Draw a clear line inside the objective');
   const angle=Number.isFinite(cmd.angle) ? cmd.angle%(2*Math.PI) : 0;
@@ -309,7 +324,7 @@ function engineersAtWork(s, ctx, index, o, z, soldiers, holder, prep, team) {
 // Kept for callers that query the directional cover bonus.
 export const behindBags = supported;
 
-export const idleTruck = (s,t,team) => t?.alive && t.team === team && t.kind === 'truck' && !t.heli && !t.fixedGun &&
+export const idleTruck = (s,t,team) => t?.alive && t.team === team && t.kind === 'truck' && !t.heli && !t.apc && !t.fixedGun &&
   !t.towGun && !t.run && !t.trip && !t.convoy && !t.order && !t.immobile && !seatsTaken(s,t);
 export function atBase(s,team) {
   const b = s.sides[team].base;
@@ -348,7 +363,7 @@ export function pickupGroups(s, v, team) {
     if (q.team!==team || (q.kind && q.kind!=='mortar')) continue;
     // a mortar section goes as a whole, with its mortar (one crate's space)
     const tube = q.kind==='mortar' ? unit(s,q.tube) : null;
-    if (q.kind==='mortar' && (!tube?.alive || tube.ride!=null || (v.heli ? freeCrates(s,v)<1 : space-TRUCK.crateSeats<1))) continue;
+    if (q.kind==='mortar' && (v.apc || !tube?.alive || tube.ride!=null || (v.heli ? freeCrates(s,v)<1 : space-TRUCK.crateSeats<1))) continue;
     for (const g of q.kind==='mortar' ? [q] : [q,...(q.teams||[])]) {
       const men = g.unitIds.map(id=>unit(s,id)).filter(u=>u?.alive);
       const room = tube && !v.heli ? space-TRUCK.crateSeats : space;

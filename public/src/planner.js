@@ -1,3 +1,4 @@
+import { HASCO, wallRun } from './sim/fortifications.js';
 import { accessPoint } from './sim/access.js';
 import { eligibleDefenders, rallyGround, suggestRally, withdrawalStatus } from './sim/withdrawal.js';
 import { postEditor } from './post-ui.js';
@@ -10,7 +11,7 @@ import { areaSquad, areaLabel } from './sim/areas.js';
 import { crateTypes, cargoKey, missionPlan, crateRoom, missionCraft, freeSeats } from './sim/missions.js';
 
 const $ = id => document.getElementById(id);
-const store = { supplies:'Supplies · 500', traps:'Tank traps', mines:'Mines' };
+const store = { supplies:'Supplies · 500 · Free', traps:'Tank traps', mines:'Mines' };
 const built = { ...store, wire:'Barbed wire',sandbags:'Sandbags',hasco:'HASCO wall',shelter:'Indirect fire shelter' };
 export function options(el, rows, empty) {
   const key = rows.length ? JSON.stringify(rows) : empty;
@@ -35,14 +36,18 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   const panel = $('planner'), state = () => server.state;
   const attack=team==='red', ownPlans=()=>plansFor(state(),team);
   const rotating=()=>tool==='shelter' || tool==='hasco';
-  let angle=0;
+  let angle=0, flip=false;
   function rotate(deg) {
     angle=(angle+deg*Math.PI/180+Math.PI*2)%(Math.PI*2);
     $('angleReadout').textContent=Math.round(angle*180/Math.PI)%360+'°';
   }
   $('turnLeft').onclick=()=>rotate(-15);
   $('turnRight').onclick=()=>rotate(15);
-  $('reverse').onclick=()=>rotate(180);
+  $('reverse').onclick=()=>{
+    if (tool!=='hasco') return rotate(180);
+    flip=!flip;
+    $('angleReadout').textContent=flip?'Wire faces in':'Wire faces out';
+  };
   let zone = -1, tab = 'build', tool = '', line = null;
   const current = () => state().invasion.objectives[zone];
   const setup = () => firstObjectiveSetup(state(),team,zone);
@@ -62,7 +67,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     R.cam.x=(rally.x+o.x)/2-side/(2*R.cam.zoom);
     R.cam.y=(rally.y+o.y)/2-48/R.cam.zoom;
   }
-  options($('openingItem'),CATALOGUE.map(c=>[c.id,c.name+' · '+money(c.cost*1e6)]));
+  options($('openingItem'),CATALOGUE.filter(c=>!c.attackerOnly).map(c=>[c.id,c.name+' · '+money(c.cost*1e6)]));
   $('openingItem').onchange=()=>update();
   $('deployHere').onclick=()=>{
     if (!setup()) return;
@@ -73,6 +78,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   const posts=postEditor({state,map,terrain,R,command,current,zone:()=>zone,hint});
   const selectTool = name => {
     tool = name; line = null; $('orient').hidden=!rotating();
+    $('turnLeft').hidden=$('turnRight').hidden=tool==='hasco';
+    if (tool==='hasco') { flip=false; $('angleReadout').textContent='Wire faces out'; }
+    else rotate(0);
     $('postEdit').hidden = true;
     for (const b of panel.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === tool);
     hint(name === 'gate' ? 'Tap near a road or open ground on the objective boundary. Trucks use this crossing both ways.'
@@ -82,7 +90,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       : name === 'erase' ? 'Tap or drag over waiting blueprints to erase them.'
       : name === 'traps' ? 'Tap once per tank trap. Deliver a tank trap crate and send engineers to build them.'
       : name === 'shelter' ? 'Tap to place or drag to rotate. Both ends are entrances. Leave space for the doors.'
-      : name==='hasco' ? 'Tap to place or drag to rotate. The lighter row is the firing step. Select nearby troops and tap Climb HASCO wall.'
+      : name==='hasco' ? 'Drag a straight line. The arrow points toward the enemy. Tap Flip before drawing to reverse the wire.'
       : name==='sandbags' ? 'Draw waist-high cover. Troops firing across it from close behind gain accuracy and protection.'
       : name==='wire' ? 'Draw a line inside the objective. One Supplies crate builds up to 50 m.'
       : name === 'spawn' ? 'Tap open ground inside the zone to move the deployment marker.'
@@ -417,6 +425,12 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   canvas.addEventListener('pointermove', e => {
     if (routeDrag && e.isPrimary) { [routeDrag.x,routeDrag.y]=world(e); return; }
     if (!line || !e.isPrimary) return;
+    if(tool==='hasco') {
+      line[1]=world(e);
+      const n=wallRun(current(),line,flip).length;
+      hint(n ? (n*HASCO.length)+' m · '+n+' × 7 m · '+(n*HASCO.cost)+' supplies · Arrow faces enemy' : 'Drag further for a 7 m section.');
+      return;
+    }
     if(rotating()) {
       const [x,y]=world(e), [a,b]=line[0];
       if(Math.hypot(x-a,y-b)*R.cam.zoom>8) { angle=Math.atan2(y-b,x-a); rotate(0); }
@@ -457,6 +471,13 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       if (!rallyGround(state(),ctx,x,y)) return hint('Choose open ground or a road outside the objectives and restricted zones.');
       rally={x,y}; selectTool(''); update(); return;
     }
+    if (tool==='hasco') {
+      const run=[pts[0],end], walls=wallRun(current(),run,flip);
+      if (!walls.length) return hint('Drag a straight line at least 3.5 m long.');
+      command({action:'build',what:tool,line:run,flip});
+      hint('Drag another wall or tap Flip to reverse the wire for the next line.');
+      return;
+    }
     if (tool==='traps' || rotating()) {
       if (!rotating() && Math.hypot(end[0]-x,end[1]-y)*R.cam.zoom>12) return hint('Tap once per tank trap.');
       if (!inZone(current(),x,y) || !lineOk(terrain,[[x,y],[x,y]])) return hint('Tap clear ground inside the objective.');
@@ -476,7 +497,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     }
   });
   return { open, close, update, routesShown, drawing:()=>!!tool || !!routeDrag, active:()=>zone>=0, routeDrag:()=>routeDrag,
-    view:()=>zone<0 ? (routeDrag ? {zone:-1,routeDrag} : null) : {routeDrag,zone, tab, tool, line,angle, room:tab==='posts'?posts.view():null,
+    view:()=>zone<0 ? (routeDrag ? {zone:-1,routeDrag} : null) : {routeDrag,zone, tab, tool, line,angle,walls:tool==='hasco' && line ? wallRun(current(),line,flip) : null, room:tab==='posts'?posts.view():null,
       radius:eraseRadius(), erase:tool==='erase' && line ? eraserHits(ownPlans()[zone],line,eraseRadius()) : null,
       rally:tab==='retreat' && rally ? {...rally,radius:ownPlans()[zone].withdrawal?.radius || 0} : null,
       spawn:tab==='deploy' ? spawn || current().drop : null} };
