@@ -1,3 +1,4 @@
+import {suggestRally} from '../public/src/sim/withdrawal.js';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { openingPins, roadPin } from '../public/src/sim/attack.js';
@@ -31,6 +32,8 @@ for (const o of sites.values()) {
   assert(upstairs,'Upstairs position at '+o.name);
   const s=JSON.parse(JSON.stringify(game));
   s.invasion.objectives[o.n-1]=o;
+  const point=suggestRally(s,ctx,o.n-1);
+  assert(point && !inZone(o,point.x,point.y), 'reachable rally point for '+o.name);
   applyCommand(s,ctx,{type:'plan',action:'post',zone:o.n-1,team:'blue',slot:'reserve',floor:1,...upstairs});
   assert.equal(s.plans[o.n-1].posts[0]?.building,upstairs.building,o.name);
   const path = findPath(t,warehouse.x,warehouse.y,o.drop.x,o.drop.y,[],{vehicle:true});
@@ -92,7 +95,7 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
 // Dec 16 (Yusuf): defending alone, the attacking AI buys after preparation at its base and on roads over the north
 // edge, then goes for Objective 1 (here undefended, so it takes it).
 {
-  const s = createGame(map,t,{muster:true, ai:true, seed:7}); s.paused = false;
+  const s = createGame(map,t,{muster:true, ai:true, seed:7}); assert(!s.paused);
   const { aiEntries } = await import('../public/src/sim/redai.js');
   const entries = aiEntries(s,ctx), o = s.invasion.objectives[0];
   assert(entries.length >= 3 && entries.every(e => e.y > map.bounds.minY + 20), 'roads in over the north edge');
@@ -113,6 +116,7 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   assert(nn.filter(d=>d>=40).length >= nn.length-1, 'their staging points are spread out: '+nn.map(Math.round));
   assert(s.squads.some(q=>q.team==='red' && q.kind==='mortar'), 'a mortar section came with the first wave');
   for (let i=0;i<20*900 && !s.inv.cur;i++) step(s,ctx);
+  assert(s.ai.fireZone===0 && s.shellSpend.red>0,'computer ordered HE gun support');
   assert(s.log.some(l=>/Mortar.*fire mission/.test(l.msg)), 'the computer fired mortar missions on the objective');
   assert(s.inv.cur === 1, 'the AI took the undefended Objective 1 ('+o.name+')');
   console.log('attacking AI: %d men from %d road entries and the base, Objective 1 taken %d s after preparation', red.length, entries.length, Math.round(s.time - s.invasion.prep));
@@ -123,7 +127,7 @@ console.log(pins.length,'protected road pins and', sites.size, 'captured objecti
   assert.equal(s.plans[0].areas.length,3);
   assert.equal(s.plans[1].areas.length,1);
   assert(s.musters.blue.money<80 && s.musters.red.money===100,'computer pays for its own troops');
-  s.paused=false;
+  assert(!s.paused, 'preparation starts immediately');
   for (let i=0;i<20*22;i++) step(s,ctx);
   assert(s.units.some(u=>u.area && u.building!=null),'computer takes up indoor positions');
   s.inv.cur=1;

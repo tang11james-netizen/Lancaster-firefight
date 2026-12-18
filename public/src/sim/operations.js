@@ -1,3 +1,4 @@
+import { withdraw } from './withdrawal.js';
 // The host owns plans, personnel assignments and truck reservations. The UI sends intent only.
 import { DEFENDER_LIMIT, defenderCount, fitsDrop } from './capacity.js';
 import { changeKit, releaseStation, staffPositions, rescueStep } from './garrison.js';
@@ -80,8 +81,9 @@ function erasePlans(s,z,cmd) {
   say(s,hits.size===1 ? 'Blueprint section erased' : hits.size+' blueprint sections erased');
 }
 
-export function planCommand(s, ctx, cmd) {
+export function planCommand(s, ctx, cmd, stopWork) {
   if (!valid(s, cmd)) return;
+  if (cmd.action==='retreat' || cmd.action==='haltRetreat') return withdraw(s,ctx,cmd,stopWork);
   const z = s.plans[cmd.zone], o = s.invasion.objectives[cmd.zone];
   if (cmd.action === 'kit') return changeKit(s,z,o,cmd);
   if (cmd.action === 'area' || cmd.action === 'unarea') return areaCommand(s,ctx,z,o,cmd);
@@ -289,7 +291,7 @@ export function atBase(s,team) {
 // as objective deliveries. Every logistics truck and Chinook can take them, on either side (Dec 17, Yusuf).
 export function passengerTruck(s, v, team) {
   return !!s.invasion && !s.winner && v?.alive &&
-    v.team === team && v.kind === 'truck' && !v.fixedGun && !v.towGun && !v.immobile && !v.run;
+    v.team === team && v.kind === 'truck' && !v.fixedGun && !v.towGun && !v.immobile && !v.run && !v.convoy;
 }
 // Defenders can't drive into the no-entry zone; the attackers' vehicles can go anywhere.
 const barred = (s, ctx, team, x, y) => team === roleTeam(s,'defender') ? inNoEntry(s,ctx,x,y) : !!s.invasion && (inNoAttack(s,ctx,x,y) || inNoPlayer(s,ctx,x,y));   // Dec 17: attackers not south of the defenders-only line

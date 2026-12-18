@@ -92,8 +92,8 @@ export function aiEntries(s, ctx) {
   return out;
 }
 
-export function setupAI(s) {
-  s.ai = { team: roleTeam(s, 'attacker'), wave: 0, bought: 0, last: -1e9, next: 0, t: 0, squads: [], danger: [], dead: [], fan: 0, arty: { he: -1e9, smoke: -1e9, refill: 0 } };
+export function setupAI(s,artillery=true) {
+  s.ai = { artillery, team: roleTeam(s, 'attacker'), wave: 0, bought: 0, last: -1e9, next: 0, t: 0, squads: [], danger: [], dead: [], fan: 0, arty: { he: -1e9, smoke: -1e9, refill: 0 } };
 }
 
 // Somewhere a man can stand (or a building he can go into), near (x, y).
@@ -485,7 +485,7 @@ function mortarStep(s, ctx, A, q, o, squads) {
       s.log.push({ t: s.time, msg: 'Enemy smoke rounds incoming' }); return;
     }
   }
-  if ((tube.shells || 0) < 2 || s.time - A.arty.he < M.he) return;
+  if (!A.artillery || (tube.shells || 0) < 2 || s.time - A.arty.he < M.he) return;
   if (!assault.some(x => Math.hypot(x.c[0] - o.x, x.c[1] - o.y) < M.start)) return;   // softening up starts as the assault squads draw near
   // HE: the freshest report from inside the objective, else its centre; never with their own men close (allowing
   // for how widely unobserved rounds fall), so it lifts as the assault squads get in
@@ -496,12 +496,32 @@ function mortarStep(s, ctx, A, q, o, squads) {
   applyCommand(s, ctx, { team: A.team, type: 'fireMission', groups: [String(q.id)], x: r1(tx), y: r1(ty), r: 30, rounds: M.heRounds, ammo: 'he' });
 }
 
+function gunSupport(s,ctx,o,nearest) {
+  const a=s.ai;
+  if (!a.artillery) return;
+  const gun=s.units.find(u=>u.alive && u.team===a.team && u.wpn==='l118');
+  if (!gun) return;
+  const zone=s.inv.cur;
+  const risk=nearest<110 || s.units.some(u=>u.alive && u.team===a.team && !u.kind && inZone(o,u.x,u.y));
+  const send=type=>applyCommand(s,ctx,{team:a.team,type,groups:[String(gun.squad)],
+    x:o.drop.x,y:o.drop.y,ammo:'he',rounds:Math.min(gun.shells,4),r:34});
+  if (gun.mission && (risk || a.fireZone!==zone)) send('ceaseFire');
+  if (!risk && a.fireZone!==zone && !gun.mission && gun.deploy==='ready' && gun.shells &&
+      (nearest<650 || s.time-s.invasion.prep>120)) {
+    send('fireMission');
+    if (gun.mission) a.fireZone=zone;
+  }
+}
+
 export function aiStep(s, ctx, dt) {
   const A = s.ai; if (!A || s.winner || !s.invasion) return;
   if ((A.t -= dt) > 0) return; A.t = level(s).think;
   A.danger ||= []; A.dead ||= []; A.arty ||= { he: -1e9, smoke: -1e9, refill: 0 }; A.fan ||= 0;
   const prep = s.invasion.prep || 0, m = musterOf(s, A.team);
-  if (!A.wave) { if (s.time >= prep - AI.lead) buyWave(s, ctx, AI.first); return; }
+  if (!A.wave) { if (s.time >= prep - AI.lead) {
+    buyWave(s,ctx,AI.first);
+    if (A.artillery) applyCommand(s,ctx,{team:A.team,type:'buy',at:'base',item:'l118'});
+  } return; }
   if (inPrep(s)) return;
   markDanger(s, A);
   const squads = A.squads.map(id => s.squads.find(q => q.id === id)).filter(q => q && alive(s, q).length);
@@ -518,6 +538,7 @@ export function aiStep(s, ctx, dt) {
   const distance = u => Math.hypot(goal.x - u.x, goal.y - u.y);
   const units = s.units.filter(u => u.alive && u.team === A.team && !u.mounted);
   const nearest = units.reduce((d, u) => u.kind ? d : Math.min(d, distance(u)), Infinity);
+  gunSupport(s,ctx,o,nearest);
   for (const v of units) if (v.kind === 'tank') {
     const lead = nearest - distance(v);
     v.convoyLimit = !Number.isFinite(nearest) || lead < -55 ? null : lead > 45 ? 0.7 : 1.8;

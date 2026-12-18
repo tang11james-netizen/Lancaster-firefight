@@ -9,7 +9,8 @@ import { rng } from './game.js';
 export function contact(s, u, source) {
   if (!u.alive || u.kind || u.mounted || u.team===source.team) return;
   const old=u.contact, fresh=!old || old.until<s.time;
-  const ready=fresh ? s.time+0.45+(u.id%7)*0.13 : old.ready;
+  const behind=(source.x-u.x)*Math.cos(u.facing)+(source.y-u.y)*Math.sin(u.facing)<0;
+  const ready=fresh ? s.time+0.45+(u.id%7)*0.13+(behind ? 0.7 : 0) : old.ready;
   const armour=source.kind==='tank';
   const guess=estimate(s,()=>rng(s),u,source,!fresh && old.source===source.id ? old : null);
   u.contact={source:source.id,armour,ready,until:s.time+6,...guess};
@@ -55,7 +56,7 @@ export function react(s,t,u) {
     if (u.order && !u.order.reacting) return;
     u.order=null; u.path=[];
     if (goal) {
-      const path=findPath(t,u.x,u.y,goal.x,goal.y,[u.building,goal.building],{startLayer:u.layer});
+      const path=findPath(t,u.x,u.y,goal.x,goal.y,[u.building,goal.building],{startLayer:u.layer,through:goal.through});
       if (path) { u.order=goal; u.path=path; }
     }
   }
@@ -71,7 +72,8 @@ export function react(s,t,u) {
   const [x,y]=path[path.length-1],i=t.at(x,y), d=Math.hypot(x-u.x,y-u.y);
   if (d>23 || d<1) return;
   const building=t.type[i]===T.BUILDING?t.building[i]:null;
-  const goal=u.order?.kind==='move'?{...u.order,follow:null}:null;
+  const goal=u.order?.kind==='move'?{...u.order}:null;
+  if (goal) delete goal.departPath;
   u.reaction={until:s.time+Math.max(8,d+4),goal,armour};
   u.order={kind:'cover',x,y,building,floor:0,mode:'hurry',reacting:true};
   u.path=path;

@@ -63,12 +63,12 @@ export function friendInLine(alive, u, x, y) {
 
 // Position reservation: a spot nobody else of his side stands on or is walking to. Nudges the point round in a
 // small spiral until it is clear (the caller checks it is walkable).
-export function claimed(s, u, x, y, ok, floor = 0) {
-  const busy = (px, py) => s.units.some(o => o !== u && o.alive && o.team === u.team && !o.kind && !o.mounted &&
-    ((o.order && o.order.kind === 'move' && (o.order.floor || 0) === floor && Math.hypot(o.order.x - px, o.order.y - py) < NPC.reserve) ||
-     (!o.path?.length && !o.order && (o.floor || 0) === floor && Math.hypot(o.x - px, o.y - py) < NPC.reserve)));
+export function claimed(s, u, x, y, ok, floor = 0, gap = NPC.reserve, unassigned = null) {
+  const busy = (px, py) => s.units.some(o => o !== u && !unassigned?.has(o) && o.alive && o.team === u.team && !o.kind && !o.mounted &&
+    ((o.order && o.order.kind === 'move' && (o.order.floor || 0) === floor && Math.hypot(o.order.x - px, o.order.y - py) < gap) ||
+     (!o.path?.length && !o.order && (o.floor || 0) === floor && Math.hypot(o.x - px, o.y - py) < gap)));
   if (!busy(x, y)) return [x, y];
-  for (let r = NPC.reserve; r <= NPC.reserve * 4; r += NPC.reserve * 0.7)
+  for (let r = gap; r <= gap * 4; r += gap * 0.7)
     for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + r, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (ok(px, py) && !busy(px, py)) return [px, py]; }
   return [x, y];
 }

@@ -65,6 +65,7 @@ function lobby() {
     const done = mode => { el.remove(); resolve(mode); };
     const home = err => {
       show(`<header><h2>Lancaster Firefight</h2></header><div class="body">${err ? `<p class="err">${esc(err)}</p>` : ''}
+        <label class="cpuOption"><input type="checkbox" id="computerHE" checked> Allow attacking computer HE missions</label>
         <button class="go" id="lbSolo">Defend against the computer</button>
         <button class="go" id="lbAttack">Attack the computer</button>
         <button id="lbPractice">Practise attacking (no opponent)</button>
@@ -73,7 +74,7 @@ function lobby() {
         <p>One of you starts a game and picks a side. The other joins with the 4-letter code and gets the other side.</p>
         <button id="lbHost">Start a game for two</button>
         <div class="row"><input id="lbCode" maxlength="4" placeholder="Code" autocapitalize="characters" autocomplete="off" spellcheck="false"><button id="lbJoin">Join a game</button></div></div>`);
-      $('lbSolo').onclick = () => done({ kind: 'solo', team: 'blue' });
+      $('lbSolo').onclick = () => done({ kind: 'solo', team: 'blue', aiArtillery:$('computerHE').checked });
       $('lbAttack').onclick = () => done({kind:'solo',team:'red',defendAI:true});
       $('lbPractice').onclick = () => done({ kind:'solo', team:'red' });
       el.querySelectorAll('[data-level]').forEach(b => b.onclick = () => { try { localStorage.setItem('lancaster-ai-level', b.dataset.level); } catch {} el.querySelectorAll('[data-level]').forEach(x => x.classList.toggle('on', x === b)); });
@@ -135,7 +136,7 @@ async function start() {
   } else {
     if (mode.kind === 'host') { wait('Waiting for the other player to load the map…'); await mode.readyP; }
     wait('Deploying…'); await new Promise(r => setTimeout(r, 20));
-    const opts = { seed:Date.now() | 0, muster:true, aiLevel:aiLevel(), defendAI:mode.defendAI, redArmy:mode.kind === 'host' || TEAM === 'red' ? {} : null, ai:mode.kind === 'solo' && TEAM === 'blue' };
+    const opts = { seed:Date.now() | 0, muster:true, aiLevel:aiLevel(), aiArtillery:mode.aiArtillery, defendAI:mode.defendAI, redArmy:mode.kind === 'host' || TEAM === 'red' ? {} : null, ai:mode.kind === 'solo' && TEAM === 'blue' };
     server = mode.kind === 'host' ? new HostServer(ctx, opts, mode.link, OTHER[TEAM]) : new LocalServer(ctx, opts);
   }
   if (mode.link) {   // two players: a line in the top bar says who is who and how the connection is
@@ -517,7 +518,7 @@ async function start() {
         if (!e.shiftKey) selGroups.clear();
         const [ax, ay] = R.screenToWorld(Math.min(box.x0, box.x1), Math.min(box.y0, box.y1)), [bx, by] = R.screenToWorld(Math.max(box.x0, box.x1), Math.max(box.y0, box.y1));
         for (const u of mine()) if (u.x >= ax && u.x <= bx && u.y >= ay && u.y <= by && squadOf(u)) selectKey(String(u.squad), true);
-      } else { const u = unitAt(wx, wy); if (M.placing() || !u?.heli && M.flagAt(e.offsetX, e.offsetY)) M.tap(wx, wy, e.offsetX, e.offsetY); else if (u && squadOf(u)) clickSoldier(u, e.shiftKey); else if (!e.shiftKey) { selGroups.clear(); if (!M.tap(wx, wy, e.offsetX, e.offsetY)) tapHouse(wx, wy); } }
+      } else { const u = unitAt(wx, wy); if (M.placing() || u?.kind!=='truck' && !u?.heli && M.flagAt(e.offsetX, e.offsetY)) M.tap(wx, wy, e.offsetX, e.offsetY); else if (u && squadOf(u)) clickSoldier(u, e.shiftKey); else if (!e.shiftKey) { selGroups.clear(); if (!M.tap(wx, wy, e.offsetX, e.offsetY)) tapHouse(wx, wy); } }
     } else if (drag.b === 2 && selGroups.size) {
       // press = where the formation goes, drag = which way it faces
       sendMove(drag.wx, drag.wy, drag.moved ? Math.atan2(wy - drag.wy, wx - drag.wx) : null);
@@ -615,7 +616,7 @@ async function start() {
       const [wx, wy] = R.screenToWorld(tg.sx, tg.sy);
       showCursor(wx, wy);
       const u = unitAt(wx, wy, 24), pin = pinAt(tg.sx, tg.sy);
-      if (M.placing() || !u?.heli && pin?.kind!=='heli' && M.flagAt(tg.sx, tg.sy)) M.tap(wx, wy, tg.sx, tg.sy);   // placing rally posts, or a rally post / base flag
+      if (M.placing() || u?.kind!=='truck' && pin?.kind!=='truck' && !u?.heli && pin?.kind!=='heli' && M.flagAt(tg.sx, tg.sy)) M.tap(wx, wy, tg.sx, tg.sy);   // placing rally posts, or a rally post / base flag
       else if (pin) { if (multi && selGroups.has(pin.key)) selGroups.delete(pin.key); else selectKey(pin.key, multi); }   // zoomed out, the pin wins over a soldier near it
       else if (u && squadOf(u)) clickSoldier(u, multi);   // Select mode: each tap adds (or takes away) one
       else if (multi) {}   // Select mode: tapping the map keeps the selection
@@ -697,8 +698,9 @@ async function start() {
   $('boardBtn').onclick = () => startFocus('board'); $('unloadBtn').onclick = () => { if (selTrucks().length) send({ type: 'unload', groups: selKeys() }); updatePanel(); };
   document.querySelectorAll('#artyCtl button[data-ammo]').forEach(b => b.onclick = () => { artyAmmo = b.dataset.ammo; updatePanel(); if (focusPlace === 'fire') startFocus('fire'); });
   // One selected truck at a time. A pickup can have its destination set while it is on the way.
-  let passengerSelection = null;
-  $('pickUpSoldiers').onclick = () => {
+  let passengerSelection = null, choosingTroops = false;
+  $('pickUpSoldiers').onclick = () => { choosingTroops=!choosingTroops; updatePanel(); };
+  $('collectTroops').onclick = () => {
     const group = $('passengerGroup').value;
     if (group && passengerSelection!=null) {
       M.fold(); endFocus();
@@ -716,18 +718,21 @@ async function start() {
     const show=passengerTruck(st,v,TEAM) && (!v.trip || v.trip.type==='passengers');
     const drop=show && canDropSoldiers(st,v,TEAM);
     if (focusPlace==='passengers' && (!drop || v.id!==passengerSelection)) endFocus();
+    if (!show || v.id!==passengerSelection || v.trip || v.order) choosingTroops=false;
     passengerSelection=show ? v.id : null;
     $('passengerCtl').hidden=!show;
     if (!show) return;
     const picking=!v.trip && !v.order && !(v.alt>0) && focusPlace!=='passengers';
-    $('passengerGroup').hidden=$('pickUpSoldiers').hidden=!picking;
+    $('pickUpSoldiers').hidden=!picking;
+    $('pickUpSoldiers').setAttribute('aria-expanded', String(picking && choosingTroops));
+    $('passengerGroup').hidden=$('collectTroops').hidden=!picking || !choosingTroops;
     if (picking) {
       const groups=pickupGroups(st,v,TEAM);
       options($('passengerGroup'),groups.map(g=>{
         const location = g.base ? 'idle at the army base' : 'Grid '+gridRef(map,g.x,g.y);
-        return [g.key,g.name+' · '+g.men.length+(g.tube?' + mortar':'')+' · '+location];
+        return [g.key,g.name+' · '+g.men.length+(g.tube?' + mortar (1 crate space)':'')+' · '+location];
       }),'No available group fits');
-      $('pickUpSoldiers').disabled=!groups.length;
+      $('collectTroops').disabled=!groups.length;
     }
     $('dropSoldiers').disabled=!drop;
     $('dropSoldiers').textContent=focusPlace==='passengers' ? 'Cancel drop-off' : v.trip?.drop && drop ? 'Change drop-off' : 'Drop off soldiers';
@@ -987,7 +992,7 @@ async function start() {
     if (st.log.length !== lastLog) { lastLog = st.log.length; $('log').innerHTML = st.log.slice(-5).map(l => `${Math.floor(l.t / 60)}:${String(Math.floor(l.t % 60)).padStart(2, '0')} ${l.msg}`).join('<br>'); }
     requestAnimationFrame(frame);
   }
-  send({ type: 'pause', paused: true }); // start paused, Firefight-style: plan first
+  if (!server.state.invasion?.prep) send({ type: 'pause', paused: true });
   requestAnimationFrame(frame);
 }
 // The instructions (desktop: top right; touch: under the attribution) fold down to one small button, remembered.

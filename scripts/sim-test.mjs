@@ -535,7 +535,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   assert(!tk.order, 'a tank route through a wood is refused');
   console.log('impossible routes refused (river for the squad, wood for the tank)');
 }
-// --- travel formations: two files along a street, one file where it is tight, the chosen formation only in the open ---
+// --- travel formations: chosen formation down a wide street, file where space is tight ---
 {
   const { groupOf, laneAt, formationSlots } = await import('../public/src/sim/game.js');
   const travel = (st, c2, key, x, y, formation, cx) => { applyCommand(st, cx, { team: 'blue', type: 'squadMove', groups: [key], x, y, facing: 0, formation });
@@ -544,7 +544,7 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
       if (i % 20 || !L.order || !L.order.lead || !L.order.lane || i < 20 * 8) continue; const m = L.order.lane.mode; out.modes[m] = (out.modes[m] || 0) + 1;
       const h = Math.atan2(L.path[0] ? L.path[0][1] - L.y : 0, L.path[0] ? L.path[0][0] - L.x : 1), lat = mem.map(u => (u.x - L.x) * -Math.sin(h) + (u.y - L.y) * Math.cos(h));
       out.spread.push(Math.max(...lat) - Math.min(...lat));
-      if (m === 'two') { out.n++; const left = mem.filter((u, k) => k && lat[k] < -1).length, right = mem.filter((u, k) => k && lat[k] > 1).length; if (left >= 2 && right >= 2) out.sides++;
+      if (m === 'open') { out.n++; const left = mem.filter((u, k) => k && lat[k] < -1).length, right = mem.filter((u, k) => k && lat[k] > 1).length; if (left >= 2 && right >= 2) out.sides++;
         for (const u of mem) { const t = cx.terrain.type[cx.terrain.at(u.x, u.y)]; if (t === T.BUILDING || t === T.FENCE) out.offRoad++; else out.onRoad++; } } }
     out.avgSpread = out.spread.reduce((a, b) => a + b, 0) / Math.max(1, out.spread.length); return out; };
   // open ground: an empty, flat map
@@ -558,8 +558,8 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
     const mem = groupOf(st, '1').unitIds.map(id => st.units.find(u => u.id === id)), h = Math.atan2(b[1] - a[1], b[0] - a[0]);
     const s0 = [a[0] + (b[0] - a[0]) * 0.15, a[1] + (b[1] - a[1]) * 0.15]; formationSlots('column', 9, s0[0], s0[1], h, 2).forEach((p, k) => { mem[k].x = p[0]; mem[k].y = p[1]; mem[k].building = null; mem[k].facing = h; });
     const r = travel(st, null, '1', a[0] + (b[0] - a[0]) * 0.75, a[1] + (b[1] - a[1]) * 0.75, 'arrow', ctx);
-    console.log('street, arrowhead ordered: formations %s, two files with men on both sides %d of %d samples, in buildings / fences %d of %d', JSON.stringify(r.modes), r.sides, r.n, r.offRoad, r.offRoad + r.onRoad);
-    assert((r.modes.two || 0) > (r.modes.open || 0) && r.sides >= r.n * 0.6 && r.offRoad === 0, 'down a street: two files along the sides, not an arrowhead'); }
+    console.log('street, arrowhead ordered: formations %s, men on both sides %d of %d samples, in buildings / fences %d of %d', JSON.stringify(r.modes), r.sides, r.n, r.offRoad, r.offRoad + r.onRoad);
+    assert(r.n>20 && r.sides >= r.n * 0.8 && r.offRoad === 0, 'an open road preserves the selected formation'); }
   assert.equal(laneAt(terrain, 0, 0, 0, 1).mode, 'file', 'on a bridge: single file');
   // over a bridge: single file, nobody left at the bridge end (they used to dither between two ramp cells)
   { const st = createGame(map, terrain, { seed: 6 }); st.paused = false; for (const u of st.units) if (u.team === 'red') { u.x = u.y = 1e6; u.building = null; }

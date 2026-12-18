@@ -1,3 +1,4 @@
+import { eligibleDefenders, rallyGround, suggestRally, withdrawalStatus } from './sim/withdrawal.js';
 import { postEditor } from './post-ui.js';
 import { idleTruck, atBase, blueprintLine, eraserHits, inUse, objectiveNeeds } from './sim/operations.js';
 import { DEFENDER_LIMIT, defenderCount, deploymentSize } from './sim/capacity.js';
@@ -36,7 +37,20 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   const setup = () => firstObjectiveSetup(state(),team,zone);
   const eraseRadius=()=>Math.max(1,Math.min(10,14/R.cam.zoom));
   const money=n=>'£'+n.toLocaleString('en-GB');
-  let spawn=null, wasSetup=false;
+  let spawn=null, wasSetup=false, rally=null;
+  const ctx={map,terrain};
+  const retreatText='Foot soldiers leave in small groups, six seconds apart. They walk slowly to the rally point and turn to face the objective. Vehicles and weapon crews stay.';
+  function showRally() {
+    const s=state(), w=s.plans[zone].withdrawal;
+    rally=w && withdrawalStatus(s,w).active ? {x:w.x,y:w.y} : suggestRally(s,ctx,zone);
+    if (!rally) return;
+    // Keep the objective and its proposed exit clear of the planner on tablets.
+    const o=current(), side=panel.offsetWidth+16;
+    const width=Math.max(100,innerWidth-side-80), height=Math.max(100,innerHeight-210);
+    R.cam.zoom=Math.max(.2,Math.min(R.cam.zoom,width/(Math.abs(rally.x-o.x)+60),height/(Math.abs(rally.y-o.y)+60)));
+    R.cam.x=(rally.x+o.x)/2-side/(2*R.cam.zoom);
+    R.cam.y=(rally.y+o.y)/2-48/R.cam.zoom;
+  }
   options($('openingItem'),CATALOGUE.map(c=>[c.id,c.name+' · '+money(c.cost*1e6)]));
   $('openingItem').onchange=()=>update();
   $('deployHere').onclick=()=>{
@@ -50,7 +64,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     tool = name; line = null;
     $('postEdit').hidden = true;
     for (const b of panel.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === tool);
-    hint(name === 'erase' ? 'Tap or drag over waiting blueprints to erase them.'
+    hint(name === 'rally' ? 'Tap clear ground outside the objectives. Tap Move rally point again to pan.'
+      : tab === 'retreat' ? retreatText
+      : name === 'erase' ? 'Tap or drag over waiting blueprints to erase them.'
       : name === 'traps' ? 'Tap once per tank trap. Deliver a tank trap crate and send engineers to build them.'
       : name === 'shelter' ? 'Tap once per indirect fire shelter. Each uses 30 m of sandbags and holds 10 soldiers during mortar or artillery fire.'
       : name === 'spawn' ? 'Tap open ground inside the zone to move the deployment marker.'
@@ -65,6 +81,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   const switchTab = id => {
     if (tab==='posts') posts.restore();
     tab = id;
+    if (id==='retreat') showRally();
     for (const b of panel.querySelectorAll('[data-tab]')) b.classList.toggle('active',b.dataset.tab === id);
     for (const section of panel.querySelectorAll('section')) section.hidden = section.id !== 'plan-' + id;
     selectTool(id === 'posts' ? 'post' : '');
@@ -82,7 +99,8 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     panel.hidden = false; document.body.classList.add('planning');
     $('planTitle').textContent = current().n + ' · ' + current().name;
     wasSetup=setup(); spawn=null;
-    switchTab(wasSetup?'deploy':'build');
+    const w=state().plans[zone].withdrawal;
+    switchTab(w && withdrawalStatus(state(),w).active ? 'retreat' : wasSetup?'deploy':'build');
   }
 
   // What this objective asks for: construction supplies, ammunition on site and soldiers for its posts.
@@ -134,14 +152,27 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     $('zoneCount').textContent='Defenders '+n+' / '+DEFENDER_LIMIT+(free<=0 ? ' · Full' : '')+
       (tab==='posts' ? ' · Positions '+z.posts.length+' / '+DEFENDER_LIMIT : '');
     $('zoneCount').classList.toggle('full',free<=0);
-    needsCard(s);
+    $('zoneNeeds').hidden=tab==='retreat';
+    if (tab!=='retreat') needsCard(s);
     panel.querySelector('[data-tab="deploy"]').hidden=!initial;
     if (wasSetup && !initial) {
       wasSetup=false; spawn=null;
       return switchTab(tab==='deploy'?'build':tab);
     }
     const summary = [];
-    if (tab==='deploy') {
+    if (tab==='retreat') {
+      const w=z.withdrawal, status=w && withdrawalStatus(s,w), active=!!status?.active;
+      const n=eligibleDefenders(s,zone).length;
+      $('chooseRally').hidden=$('startRetreat').hidden=active;
+      $('haltRetreat').hidden=!active;
+      $('startRetreat').disabled=!rally || !n || !!tool;
+      const count=n===1 ? '1 soldier available' : n+' soldiers available';
+      $('retreatStatus').textContent=active
+        ? status.waiting+' waiting · '+status.moving+' moving · '+status.arrived+' rallied'
+        : count+(rally ? ' · '+Math.round(Math.hypot(rally.x-current().x,rally.y-current().y))+' m from centre' : ' · Choose a rally point');
+      if (w?.blocked) summary.push([w.blocked+' could not find a route. Choose a different point for them.']);
+      if (!active && w?.units.length) summary.push([status.arrived+' of '+w.units.length+' at the rally point']);
+    } else if (tab==='deploy') {
       const c=CATALOGUE.find(item=>item.id===$('openingItem').value);
       const count=musterBought(s,c.id,team), remaining=fundsLeft(s,team);
       const tooMany=deploymentSize(c)>free;
@@ -214,6 +245,8 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       }
     }
   }
+  $('startRetreat').onclick=()=>{ if (rally && !tool) command({action:'retreat',...rally}); };
+  $('haltRetreat').onclick=()=>command({action:'haltRetreat'});
   $('closePlan').onclick = close;
   $('planOut').onclick = () => R.cam.zoom = Math.max(0.2,R.cam.zoom / 1.45);
   $('planIn').onclick = () => R.cam.zoom = Math.min(16,R.cam.zoom * 1.45);
@@ -291,7 +324,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   canvas.addEventListener('pointermove', e => {
     if (routeDrag && e.isPrimary) { [routeDrag.x,routeDrag.y]=world(e); return; }
     if (!line || !e.isPrimary) return;
-    if (tool==='traps' || tool==='shelter') return;
+    if (tool==='traps' || tool==='shelter' || tool==='rally') return;
     if (tool==='erase') return eraseTo(world(e));
     const p = world(e), prev = line[line.length-1];
     if (tool === 'post' || tool === 'spawn') line[1] = p;
@@ -313,6 +346,10 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     }
     const end = world(e), pts = [...line,end]; line = null;
     const [x,y] = pts[0];
+    if (tool==='rally') {
+      if (!rallyGround(state(),ctx,x,y)) return hint('Choose open ground or a road outside the objectives and restricted zones.');
+      rally={x,y}; selectTool(''); update(); return;
+    }
     if (tool==='traps' || tool==='shelter') {
       if (Math.hypot(end[0]-x,end[1]-y)*R.cam.zoom>12) return hint(tool==='traps' ? 'Tap once per tank trap.' : 'Tap once per shelter.');
       if (!inZone(current(),x,y) || !lineOk(terrain,[[x,y],[x,y]])) return hint('Tap clear ground inside the objective.');
@@ -334,5 +371,6 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   return { open, close, update, routesShown, drawing:()=>!!tool || !!routeDrag, active:()=>zone>=0, routeDrag:()=>routeDrag,
     view:()=>zone<0 ? (routeDrag ? {zone:-1,routeDrag} : null) : {routeDrag,zone, tab, tool, line, room:tab==='posts'?posts.view():null,
       radius:eraseRadius(), erase:tool==='erase' && line ? eraserHits(state().plans[zone],line,eraseRadius()) : null,
+      rally:tab==='retreat' ? rally : null,
       spawn:tab==='deploy' ? spawn || current().drop : null} };
 }

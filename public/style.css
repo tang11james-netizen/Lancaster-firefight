@@ -267,3 +267,10 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #lobby .lvl button.on { background: #44607a; color: #fff; }
 .dbgBtn { font: inherit; padding: 4px 10px; margin-bottom: 6px; border: 1px solid #8a8470; border-radius: 5px; background: #fff; cursor: pointer; }
 .dbgBtn.on { background: #44607a; color: #fff; }
+#lobby .cpuOption { display:flex; align-items:center; gap:8px; padding:8px 0; cursor:pointer; font-size:14px; }
+#computerHE { width:20px; height:20px; margin:0; }
+
+#planner #retreatTab { margin-left:auto; font-weight:600; font-size:13px; color:#853914; }
+#planner #retreatTab.active, #planner #startRetreat:enabled { color:#fff; background:#91401e; border-color:#91401e; }
+#retreatStatus { padding:10px; margin:0 0 8px; background:#f3e7d5; border-radius:5px; font-weight:600; font-size:14px; }
+#plan-retreat button { width:100%; margin:3px 0; min-height:42px; font-weight:600; }
