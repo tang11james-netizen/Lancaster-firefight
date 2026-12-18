@@ -6,6 +6,7 @@ import { createGame, DEFAULT_ARMY, step, applyCommand, buildingAt } from '../pub
 import { buildTerrain, findPath } from '../public/src/sim/terrain.js';
 import { setupInvasion, CANDIDATES, inNoEntry } from '../public/src/sim/invasion.js';
 import { inZone } from '../public/src/sim/zones.js';
+import { defenderCount, OBJECTIVE_LIMIT } from '../public/src/sim/capacity.js';
 const map = JSON.parse(readFileSync(new URL('../public/data/lancaster.json',import.meta.url)));
 const t = buildTerrain(map), total = CANDIDATES.reduce((n,a)=>n+a.length,0);
 const sites = new Map();
@@ -57,8 +58,10 @@ for (const o of firstSites) {
   assert(s.units.filter(u=>u.kind==='truck').every(u=>!u.loads.length));
   for (let i=DEFAULT_ARMY.l118;i<8;i++)
     applyCommand(s,ctx,{type:'buy',team:'blue',at:'objective-1',item:'l118'});
-  assert.equal(s.units.filter(u=>u.wpn==='l118' && u.kind==='gun').length,8,'Crowded deployment at '+o.name);
-  assert(Math.abs(s.musters.blue.money-(44-(8-DEFAULT_ARMY.l118)*1.5))<1e-9,'Rejected deployments are free');
+  // Dec 18: no more than 50 defenders in the objective, so the gun crews stop fitting before 8 guns
+  const guns=s.units.filter(u=>u.wpn==='l118' && u.kind==='gun').length;
+  assert(guns>DEFAULT_ARMY.l118 && guns<8 && defenderCount(s,o)<=OBJECTIVE_LIMIT,'Crowded deployment at '+o.name);
+  assert(Math.abs(s.musters.blue.money-(44-(guns-DEFAULT_ARMY.l118)*1.5))<1e-9,'Rejected deployments are free');
   assert(s.units.every(u=>inZone(o,u.x,u.y)),o.name);
 }
 console.log(firstSites.length,'opening defender deployments OK');

@@ -166,9 +166,10 @@ Before the first **Go**, tap **Deploy at Objective 1** or open the first objecti
 Choose any unit and use **Choose spot** to move the marker within the zone. Tap **Deploy** to spend its
 usual price from the £70M budget. Units arrive with their standard loads. Trucks arrive empty. Objective 1 starts with two 500-unit Supplies crates. Order extra ammunition from the **Supply warehouse** using **Logistics**.
 
-Each defended objective has **75 places** for living soldiers on foot, including guards, reserves,
-medics, engineers and dismounted crew. Vehicles and passengers aboard them do not use places.
-The objective panel shows the count. You can mark up to 75 positions on the **Posts** tab.
+Each defended objective has **50 places** for living soldiers on foot, including guards, reserves,
+medics, engineers and dismounted crew, and all the objectives still held have **75 places** between them
+(Dec 18). Vehicles and passengers aboard them do not use places.
+The objective panel shows both counts. You can mark up to 50 positions on the **Posts** tab.
 A squad needs enough free places to deploy or unload together. Extra soldiers on foot wait at
 the boundary and resume moving when space opens up.
 
@@ -707,6 +708,24 @@ public/src/render.js       canvas renderer (reads state only)
 public/src/main.js         input, HUD, fog of war, game loop
 ```
 
+
+### Vehicle traffic and trucks near tanks (Dec 18)
+
+`sim/traffic.js`. Vehicles never end up on top of each other: a moving vehicle brakes for one in its lane, steers
+round one that has stopped (off the road if it has to), finds another way if it can't, and a friendly vehicle parked
+in the road drives out of the way. A move to a spot another vehicle is using goes to the nearest free spot instead.
+A logistics truck that sees an enemy tank (700 m) does not drive towards it, on a supply mission or not: it takes a
+route that keeps clear of the tank, or pulls back 250 m and waits 30 s before trying again. A sighting is
+remembered for 90 s. Numbers are my picks.
+
+### Defending the whole objective (Dec 18)
+
+`sim/objdefence.js`. A squad given **Whole objective** fills the buildings first, spread over every building and
+floor. Every few seconds it looks at the objective: a man in a quiet building moves to one with more enemy round it
+and few defenders; once attackers are inside the objective, up to two men go out to a wall, fence or sandbags that
+flanks them (only if such a spot has a view of them and is off the line of the buildings); a man at a wall lobs a
+grenade over at an enemy report 8 to 30 m away; and when a floor's men are under half their ammunition with no
+packs left, a man carries up to four packs from a floor that has spare. Squads given a floor or a building stay put.
 
 ### Bridges
 

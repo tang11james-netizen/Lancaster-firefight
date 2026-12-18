@@ -2,7 +2,7 @@ import { HASCO, offset, supported, wallRun } from './fortifications.js';
 import { setAccess } from './access.js';
 import { withdraw } from './withdrawal.js';
 // The host owns plans, personnel assignments and truck reservations. The UI sends intent only.
-import { DEFENDER_LIMIT, defenderCount, fitsDrop } from './capacity.js';
+import { OBJECTIVE_LIMIT, objectiveRoom, fitsDrop } from './capacity.js';
 import { changeKit, releaseStation, staffPositions, rescueStep } from './garrison.js';
 import { T, findPath, vehPassable } from './terrain.js';
 import { inZone } from './zones.js';
@@ -118,7 +118,7 @@ export function planCommand(s, ctx, cmd, stopWork) {
     return;
   }
   if (cmd.action === 'post') {
-    if (z.posts.length>=DEFENDER_LIMIT) return say(s,cmd.team,'This objective already has 75 positions');
+    if (z.posts.length>=OBJECTIVE_LIMIT) return say(s,cmd.team,`This objective already has ${OBJECTIVE_LIMIT} positions`);
     const { x, y, floor } = cmd;
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isInteger(floor) || !inZone(o,x,y)) return;
     const i = ctx.terrain.at(x,y), building = buildingAt(ctx.terrain,x,y);
@@ -477,7 +477,7 @@ export function dispatch(s, ctx, cmd) {
     const q = atBase(s,cmd.team).find(g => g.id === cmd.squad);
     if (!q) return say(s,cmd.team,'Choose a squad waiting at the army base');
     const men = q.unitIds.map(id => unit(s,id)).filter(u => u.alive);
-    if (men.length+defenderCount(s,o)>DEFENDER_LIMIT) return say(s,cmd.team,'Not enough space at that objective');
+    if (men.length>objectiveRoom(s,o)) return say(s,cmd.team,'Not enough space at that objective');
     if (men.length > seatCap(v)) return say(s,cmd.team,'Not enough seats for this squad');
     trip.men = men.map(u=>u.id); trip.label = q.name;
     from = s.sides[cmd.team].base;
@@ -567,7 +567,7 @@ export function tripStep(s,ctx,v,dt) {
   if ((r.time -= dt) > 0) return;
   if (r.men) {
     const group = s.squads.find(q => q.id === v.squad);
-    if (o && ridersOf(s,v).length+defenderCount(s,o)>DEFENDER_LIMIT)
+    if (o && ridersOf(s,v).length>objectiveRoom(s,o))
       return fail('Objective full · Soldiers remain aboard');
     unloadTruck(s,ctx,[[String(group.id),group]]);
     if (ridersOf(s,v).length) return cancelTrip(s,v);

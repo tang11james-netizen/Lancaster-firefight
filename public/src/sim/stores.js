@@ -11,7 +11,7 @@ export function defenceZone(s,p) {
 }
 const onSite=(s,u,index)=>u.alive && u.hammer && !u.mounted && !u.kind && defenceZone(s,u)===index;
 
-function middle(t,o,b) {
+export function middle(t,o,b) {
   const cells=buildingCells(t,o,b);
   if (!cells.length) return null;
   const x=cells.reduce((a,p)=>a+p.x,0)/cells.length, y=cells.reduce((a,p)=>a+p.y,0)/cells.length;

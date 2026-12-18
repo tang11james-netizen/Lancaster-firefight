@@ -3,7 +3,7 @@ import { accessPoint } from './sim/access.js';
 import { eligibleDefenders, rallyGround, suggestRally, withdrawalStatus } from './sim/withdrawal.js';
 import { postEditor } from './post-ui.js';
 import { idleTruck, atBase, plansFor, blueprintLine, eraserHits, inUse, objectiveNeeds } from './sim/operations.js';
-import { DEFENDER_LIMIT, defenderCount, deploymentSize } from './sim/capacity.js';
+import { DEFENDER_LIMIT, OBJECTIVE_LIMIT, defenderCount, heldDefenders, objectiveRoom, deploymentSize } from './sim/capacity.js';
 import { firstObjectiveSetup, setupGround } from './sim/setup.js';
 import { lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft, TRUCK } from './sim/game.js';
 import { inZone } from './sim/zones.js';
@@ -235,9 +235,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     if (zone < s.inv.cur || s.winner) return close();
     const initial=!attack && setup();
     for(const b of panel.querySelectorAll('[data-tab]')) if(b.dataset.tab!=='build') b.hidden=attack;
-    const n=attack ? 0 : defenderCount(s,current()), free=DEFENDER_LIMIT-n;
-    $('zoneCount').textContent='Defenders '+n+' / '+DEFENDER_LIMIT+(free<=0 ? ' · Full' : '')+
-      (tab==='posts' ? ' · Positions '+z.posts.length+' / '+DEFENDER_LIMIT : '');
+    const n=attack ? 0 : defenderCount(s,current()), free=attack ? 1 : objectiveRoom(s,current());
+    $('zoneCount').textContent='Defenders '+n+' / '+OBJECTIVE_LIMIT+' · All objectives '+(attack ? 0 : heldDefenders(s))+' / '+DEFENDER_LIMIT+(free<=0 ? ' · Full' : '')+
+      (tab==='posts' ? ' · Positions '+z.posts.length+' / '+OBJECTIVE_LIMIT : '');
     if(attack) $('zoneCount').textContent=zone>s.inv.cur ?
       'Build here now · Capture Objective '+(s.inv.cur+1)+' first' : 'Current capture objective';
     $('zoneCount').classList.toggle('full',!attack && free<=0);
