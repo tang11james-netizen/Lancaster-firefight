@@ -2,6 +2,8 @@
 // to the host, which validates the rally, squads, paths and transports together.
 import { FORMATIONS, musterPoints, seatCap } from './sim/game.js';
 import { availableVehicle } from './sim/rescue.js';
+import { inPrep } from './sim/invasion.js';
+import { resolveLeg, traceRoute } from './assault-routes.js';
 import { gridRef } from './grid.js';
 
 const clock=t=>Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
@@ -26,7 +28,7 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
   let refreshAt=0;
   function aim(p) {if(p) {R.cam.x=p.x;R.cam.y=p.y;R.cam.zoom=Math.max(1.1,R.cam.zoom);}}
   function target(mode) {
-    tool=mode;hint='';pad.hidden=!tool;draft=[];
+    drag=null;tool=mode;hint='';pad.hidden=!tool;draft=[];
   }
   function close() {target();box.hidden=true;el('ordersBtn').classList.remove('active');}
   function show(t) {
@@ -53,7 +55,7 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
     const s=st();
     const inventory=tab==='engineer' ? people(squad(teamId)).map(u=>[u.c4,u.mines,u.at?.n].join(',')).join('/') : '';
     const idle=tab==='engineer' ? '' : vehicles().map(v=>v.id+':'+(v.kind==='tank'?1:seatCap(v))).join();
-    return [sites().length,inventory,idle,mine().filter(u=>u.casualty).map(u=>u.id+u.casualty.phase).join(),
+    return [inPrep(s),s.musters?.[team]?.posts.length,sites().length,inventory,idle,mine().filter(u=>u.casualty).map(u=>u.id+u.casualty.phase).join(),
       (s.assaults||[]).filter(p=>p.team===team).flatMap(p=>p.legs.map(l=>l.phase+l.done)).join(),
       s.squads.length,mine().filter(u=>u.evacTrip).map(v=>v.evacTrip.phase).join()].join('/');
   }
@@ -65,7 +67,7 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
     const idle=vehicles().filter(v=>v.kind==='tank' || seatCap(v)>=2);
     if(!idle.some(v=>v.id===vehicle)) vehicle=idle[0]?.id;
     const trip=mine().find(v=>v.alive && v.evacTrip?.site===site && v.evacTrip);
-    return '<h3>Casualty collection</h3><p>Move a medic team within 150 m. Two medics lift the casualty while the third covers them. They use the nearest reachable site.</p>'+
+    return '<h3>Casualty collection</h3><p>Available medics pick the nearest casualty within 500 m. Two medics lift the casualty while the third covers them. They use the nearest reachable site.</p>'+
       (tool?'<p class="actionNote">Tap open ground near a road or landing area.</p>'+button('cancel','Cancel placement'):button('site','+ Place extraction site'))+
       (places.length?'<label>Extraction site<select id="siteId">'+options(choices,site)+'</select></label><div class="ordersRow">'+button('centre','Show on map')+button('remove','Remove',!!trip || casualties.some(u=>u.casualty.site===site))+'</div>'+
       '<h3>'+waiting.length+' waiting for pickup</h3>'+
@@ -90,24 +92,66 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
       '<p>One C4 charge or two direct RPG hits open a section after preparation.</p>'+
       (eng?'<h3>Build in the field</h3><div class="ordersGrid">'+Object.entries(tools).slice(0,6).map(([k,v])=>button(k,v)).join('')+'</div><p>Work within 150 m of a £500 Supplies crate. Tank traps need a trap crate. Engineers use their own mines first.</p>':''));
   }
+  // Local drafts are keyed by stable flag IDs. Each can be revisited
+  // without changing any other rally's squad or transport assignments.
+  const drafts=new Map();
+  let page;
+  function selectRally(id,centre=false) {
+    if(page) page.which=which;
+    rally=id;
+    if(!drafts.has(id)) drafts.set(id,{legs:[],which:0});
+    page=drafts.get(id);legs=page.legs;which=page.which;
+    if(centre) aim(musterPoints(st(),team).find(f=>f.id===id));
+    target();
+  }
+  const planRows=d=>d.legs.map(l=>resolveLeg(l,d.destination));
+  const complete=d=>d.legs.length>0 && planRows(d).every(l=>l.foot.length && (!l.vehicle || l.road.length));
   function assaultView() {
     const flags=musterPoints(st(),team);
-    if(!flags.some(f=>f.id===rally)) rally=flags[0]?.id;
-    const available=squads().filter(q=>!q.assault && !legs.some(l=>l.squad===q.id));
+    for(const id of drafts.keys()) if(!flags.some(f=>f.id===id)) drafts.delete(id);
+    if(!page || !drafts.has(rally)) selectRally(flags[0]?.id);
+    const all=[...drafts.values()].flatMap(d=>d.legs);
     const j=job(), men=people(squad(j?.squad));
-    const cars=vehicles().filter(v=>v.kind==='truck' && seatCap(v)>=men.length && !legs.some(l=>l!==j && l.vehicle===v.id));
-    const path=(k,label)=>'<div class="ordersRow">'+button(k,label+' · '+j[k].length)+(tool===k?button('undo','Undo',!j[k].length)+button('cancel','Done'):'')+'</div>';
-    const active=st().assaults?.filter(p=>p.team===team)||[];
-    return '<h3>Plan an assault</h3><label>Rally point<select id="rallyId">'+options(flags.map(f=>[f.id,f.name+' · '+loc(f)]),rally)+'</select></label>'+
-      '<div class="ordersRow"><select id="newSquad" aria-label="Available squads">'+(options(available.map(q=>[q.id,q.name]))||'<option>No available squads</option>')+'</select>'+button('add','Add squad',!available.length)+'</div>'+
-      (!j?'<p>Add squads, then mark a route for each. Orders wait for preparation to end.</p>':
-        '<div class="legList">'+legs.map((l,i)=>'<button data-do="leg-'+i+'" class="'+(i===which?'active':'')+'">'+html(squad(l.squad)?.name)+' · '+l.foot.length+' pts</button>').join('')+'</div>'+
-        '<label>Transport<select id="legVehicle">'+options([['','On foot'],...cars.map(v=>[v.id,v.name+' · '+seatCap(v)+' seats'])],j.vehicle||'')+'</select></label>'+
-        (j.vehicle?path('road','Vehicle route'):'')+
-        '<label>Infantry formation<select id="legFormation">'+options(Object.entries(FORMATIONS),j.formation)+'</select></label>'+path('foot','Infantry path')+
-        '<p class="actionNote">'+(tool?'Tap up to nine points. The final point is the '+(tool==='road'?'drop-off.':'destination.'):'Orange marks the convoy route. Blue marks the foot path. Drag the map to pan.')+'</p>'+
-        '<div class="ordersRow">'+button('deleteLeg','Remove squad')+button('launch','Launch assault',!legs.every(l=>l.foot.length && (!l.vehicle || l.road.length)))+'</div>')+
-      active.map(p=>'<h3>'+html(p.rally.name)+'</h3>'+p.legs.filter(l=>!l.done).map(l=>'<p>'+html(squad(l.squad)?.name)+' · '+l.phase+'</p>').join('')+button('halt-'+p.id,'Cancel assault')).join('');
+    const local=q=>(q?.spawnPoint||'base')===rally;
+    const free=squads().filter(q=>!q.assault && !all.some(l=>l.squad===q.id) &&
+      people(q).every(u=>!u.mounted && !u.board && !u.evac && !u.pickup && !u.broken && !u.shelter && !u.work));
+    const available=free.sort((a,b)=>Number(local(b))-Number(local(a)));
+    const cars=vehicles().filter(v=>v.kind==='truck' && seatCap(v)>=men.length && !all.some(l=>l!==j && l.vehicle===v.id))
+      .sort((a,b)=>Number(local(squad(b.squad)))-Number(local(squad(a.squad))) || Number(!!b.apc)-Number(!!a.apc));
+    const active=(st().assaults||[]).filter(p=>p.team===team);
+    const selected=active.filter(p=>p.rally.id===rally);
+    const route=(key,label,point)=>button(key,(tool===key?'✓ Done':label)+(point && tool!==key?' ✓':''));
+    const count=[...drafts.values()].filter(complete).length;
+    const car=j?.vehicle && cars.find(v=>v.id===j.vehicle);
+    const hasTransport=legs.some(l=>l.vehicle);
+    const current=flags.find(f=>f.id===rally);
+    const text={
+      convoy:'Tap a destination for every vehicle at this rally. Troops get out here unless you mark a different drop-off.',
+      park:'Tap where this vehicle should finish. A separate drop-off takes priority for passengers.',
+      road:'Draw or tap the vehicle route. The last point is the troop drop-off.',
+      foot:'Draw or tap the infantry path from the drop-off or rally. The last point is the destination.'
+    };
+    const description=tool && text[tool] ? '<p class="actionNote">'+text[tool]+'</p>'+
+      '<div class="ordersRow">'+(['road','foot'].includes(tool)?button('undo','Undo',!j[tool].length):'')+
+      button('reset','Clear')+button('cancel','Done')+'</div>' : '';
+    const draftCounts=f=>drafts.get(f.id)?.legs.length||0;
+    const flagTitle=f=>f.name+(draftCounts(f)?' · '+draftCounts(f)+' planned':
+      active.some(p=>p.rally.id===f.id)?' · launched':'')+' · '+loc(f);
+    const source=q=>local(q)?'':' · from '+(flags.find(f=>f.id===q?.spawnPoint)?.name||'elsewhere');
+    return '<div class="ordersRow rallyChooser"><select id="rallyId" aria-label="Rally point">'+options(flags.map(f=>[f.id,flagTitle(f)]),rally)+'</select>'+button('centreFlag','Locate')+'</div>'+
+      '<div class="ordersRow"><select id="newSquad" aria-label="Available squads">'+(options(available.map(q=>[q.id,q.name+source(q)]),page.pending)||'<option>No free squads</option>')+'</select>'+button('add','Add squad',!available.length)+'</div>'+
+      (!j?'<p>Choose a squad for '+html(current?.name||'this rally')+'. Local units appear first. Each rally keeps its own draft.</p>':
+      '<div class="legList">'+legs.map((l,i)=>'<button data-do="leg-'+i+'" class="'+(i===which?'active':'')+'">'+html(squad(l.squad)?.name)+' '+(complete({legs:[l],destination:page.destination})?'✓':'')+'</button>').join('')+'</div>'+
+      '<label>Transport<select id="legVehicle">'+options([['','On foot'],...cars.map(v=>[v.id,v.name+' · '+seatCap(v)+' seats'+source(squad(v.squad))]),...(j.vehicle&&!car?[[j.vehicle,'Vehicle unavailable']]:[])],j.vehicle||'')+'</select></label>'+
+      (hasTransport?'<div class="ordersRow destinations">'+route('convoy','Convoy destination',page.destination)+(j.vehicle?route('park','Vehicle only',j.park):'')+'</div>':'')+
+      (j.vehicle?'<div class="ordersRow">'+route('road','Route & drop-off',j.road.length)+'</div>':'')+
+      '<label>Infantry formation<select id="legFormation">'+options(Object.entries(FORMATIONS),j.formation)+'</select></label>'+
+      '<div class="ordersRow">'+route('foot','Draw infantry path',j.foot.length)+'</div>'+
+      (description||'<p>'+(j.vehicle&&!car?'Choose an idle vehicle or select On foot.':j.vehicle&&!j.road.length&&!page.destination&&!j.park?'Set a shared destination or mark a drop-off for this vehicle.':!j.foot.length?'Draw a line or tap points for the infantry.':'Orange shows the vehicle route. Blue shows the infantry path.')+'</p>')+
+      '<div class="ordersRow">'+button('deleteLeg','Remove squad')+button('launch','Launch '+html(current?.name),!complete(page) || (j.vehicle&&!car))+'</div>')+
+      (count>1?button('launchAll','Launch all ready rallies ('+count+')'):'')+
+      (inPrep(st())?'<p class="prepNote">Launch queues movement for the end of preparation.</p>':'')+
+      selected.map(p=>'<h3>'+html(p.rally.name)+'</h3>'+p.legs.filter(l=>!l.done).map(l=>'<p>'+html(squad(l.squad)?.name)+' · '+FORMATIONS[l.formation]+' · '+l.phase+'</p>').join('')+button('halt-'+p.id,'Cancel assault')).join('');
   }
   function submit(cmd) {
     msgAt=st().log.length;
@@ -116,23 +160,24 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
   }
   box.onchange=e=>{
     const v=e.target.value;
-    if(e.target.id==='newSquad') return;
+    if(e.target.id==='newSquad') {page.pending=+v;return;}
     if(e.target.id==='siteId') {site=+v;aim(current());}
     if(e.target.id==='engSquad') teamId=+v;
     if(e.target.id==='evacVehicle') vehicle=+v;
-    if(e.target.id==='rallyId') {rally=musterPoints(st(),team).find(f=>String(f.id)===v)?.id;aim(musterPoints(st(),team).find(f=>f.id===rally));}
+    if(e.target.id==='rallyId') selectRally(v,true);
     if(e.target.id==='legFormation') job().formation=v;
-    if(e.target.id==='legVehicle') {job().vehicle=+v||null;job().road=[];}
+    if(e.target.id==='legVehicle') {job().vehicle=+v||null;if(!job().vehicle) {job().road=[];job().park=null;}}
     target();render();
   };
   el('ordersBtn').onclick=()=>box.hidden?show(tab):close();
-  el('mAssault').onclick=()=>{rally=M.point()?.id;show('assault');};
+  el('mAssault').onclick=()=>{selectRally(M.point()?.id);show('assault');};
   box.onclick=e=>{
     const b=e.target.closest('button');if(!b) return;
     if(b.dataset.tab) return show(b.dataset.tab);
     const [k,num]=b.dataset.do.split('-');
     if(k==='close') return close();
     if(k==='minus' || k==='plus') {R.cam.zoom=Math.max(.1,Math.min(12,R.cam.zoom*(k==='plus'?1.5:1/1.5)));return;}
+    if(k==='centreFlag') return aim(musterPoints(st(),team).find(f=>f.id===rally));
     if(k==='centre') return aim(current());
     if(k==='locate') return aim(people(squad(teamId))[0]);
     if(k==='find') return aim(mine().find(u=>u.id===+num));
@@ -143,12 +188,17 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
       const q=squad(el('newSquad').value);
       if(!q) return;
       legs.push({squad:q.id,formation:q.formation||'arrow',vehicle:null,foot:[],road:[]});
-      which=legs.length-1;target();
+      which=legs.length-1;page.pending=null;target();
     } else if(k==='leg') {which=+num;target();}
     else if(k==='deleteLeg') {legs.splice(which,1);which=Math.max(0,which-1);target();}
-    else if(k==='launch') {
-      submit({type:'assault',rally,legs});
+    else if(k==='launch' || k==='launchAll') {
+      for(const [id,d] of drafts) if((id===rally || k==='launchAll') && complete(d))
+        submit({type:'assault',rally:id,legs:planRows(d)});
       return;
+    } else if(k==='reset') {
+      if(tool==='convoy') page.destination=null;
+      else if(tool==='park') job().park=null;
+      else job()[tool]=[];
     } else if(k==='undo') job()[tool].pop();
     else if(k==='cancel' || k===tool) target();
     else target(k);
@@ -156,6 +206,10 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
   };
   function tap(x,y) {
     if(tool==='site') {awaitingSite=sites().length+1;return submit({type:'extraction',x,y});}
+    if(tool==='convoy' || tool==='park') {
+      if(tool==='convoy') page.destination=[x,y];else job().park=[x,y];
+      target();render();return;
+    }
     if(tool==='foot' || tool==='road') {
       const path=job()[tool];
       if(path.length<9) path.push([x,y]);else hint='Nine points maximum. Undo a point to change it.';
@@ -177,13 +231,31 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
   // Placement hides the pad on pointerup. Suppress the follow-up mouse
   // event on touchscreens so the same tap cannot also open a flag below.
   pad.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
-  pad.onpointerdown=e=>{e.preventDefault();pad.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,R.cam.x,R.cam.y];};
-  pad.onpointermove=e=>{
-    if(!drag) return;
-    const dx=e.clientX-drag[0],dy=e.clientY-drag[1];
-    if(Math.hypot(dx,dy)>6) {drag.pan=true;R.cam.x=drag[2]-dx/R.cam.zoom;R.cam.y=drag[3]-dy/R.cam.zoom;}
+  pad.onpointerdown=e=>{
+    e.preventDefault();if(drag) return;
+    pad.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,cx:R.cam.x,cy:R.cam.y};
+    if(tool==='road' || tool==='foot') drag.points=[R.screenToWorld(e.clientX,e.clientY)];
   };
-  pad.onpointerup=e=>{if(drag && !drag.pan) tap(...R.screenToWorld(e.clientX,e.clientY));drag=null;};
+  pad.onpointermove=e=>{
+    if(!drag || e.pointerId!==drag.id) return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(!drag.pan && Math.hypot(dx,dy)<=6) return;
+    drag.pan=true;
+    if(drag.points) {
+      const p=R.screenToWorld(e.clientX,e.clientY),a=drag.points.at(-1);
+      if(Math.hypot(p[0]-a[0],p[1]-a[1])*R.cam.zoom>4) drag.points.push(p);
+    } else {R.cam.x=drag.cx-dx/R.cam.zoom;R.cam.y=drag.cy-dy/R.cam.zoom;}
+  };
+  pad.onpointerup=e=>{
+    if(!drag || e.pointerId!==drag.id) return;
+    const p=R.screenToWorld(e.clientX,e.clientY),stroke=drag;drag=null;
+    if(!stroke.pan) tap(...p);
+    else if(stroke.points && (tool==='road'||tool==='foot')) {
+      const pts=traceRoute([...stroke.points,p],5/R.cam.zoom);
+      job()[tool]=pts;target();render();
+    }
+  };
   pad.onpointercancel=()=>{drag=null;};
   pad.onwheel=e=>{e.preventDefault();R.cam.zoom=Math.max(.1,Math.min(12,R.cam.zoom*Math.exp(-e.deltaY*.0015)));};
   function draw(s) {
@@ -195,21 +267,46 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
       const w=c.measureText(text).width+12;
       c.fillStyle=colour;c.fillRect(x-w/2,y-27,w,20);c.fillStyle='white';c.fillText(text,x,y-17);
     };
-    const path=(start,pts,colour)=>{
+    const path=(start,pts,colour,number=true)=>{
       if(!pts.length) return;
       c.lineWidth=3;c.strokeStyle=colour;c.beginPath();c.moveTo(...R.worldToScreen(...start));
       for(const p of pts)c.lineTo(...R.worldToScreen(...p));
       c.stroke();
-      pts.forEach((p,i)=>marker({x:p[0],y:p[1]},String(i+1),colour));
+      if(number) pts.forEach((p,i)=>{
+        const last=pts[i-1]||start;
+        if(Math.hypot(p[0]-last[0],p[1]-last[1])*z>28 || i===pts.length-1)
+          marker({x:p[0],y:p[1]},String(i+1),colour);
+      });
     };
     if(!box.hidden && tab==='assault') {
       const r=musterPoints(s,team).find(p=>p.id===rally);
       if(r) {
-        marker(r,'Rally','#263c43');
+        marker(r,r.name,'#263c43');
+        // Keep submitted routes visible while switching flags or inspecting a queued plan.
+        for(const plan of s.assaults||[]) if(plan.team===team) {
+          c.globalAlpha=plan.rally.id===rally ? .85 : .35;
+          const start=[plan.rally.x,plan.rally.y];
+          for(const l of plan.legs) if(!l.done) {
+            const drop=l.road.at(-1);
+            path(start,l.road,'#b65a09',false);
+            if(drop && l.park) {c.setLineDash([6,4]);path(drop,[l.park],'#92602b',false);c.setLineDash([]);}
+            if(drop && plan.rally.id===rally) marker({x:drop[0],y:drop[1]},'Drop','#9c4709');
+            path(drop||start,l.foot,'#1852ad',false);
+          }
+        }
         for(const l of legs) {
           c.globalAlpha=l===job()?1:.4;
           const origin=[r.x,r.y];
-          path(origin,l.road,'#b65a09');path(l.road.at(-1)||origin,l.foot,'#1852ad');
+          const preview=l===job() && drag?.points && drag.pan ? {...l,[tool]:traceRoute(drag.points,4/z)} : l;
+          const {road,foot,park}=resolveLeg(preview,page.destination);
+          const drop=road.at(-1);
+          path(origin,road,'#b65a09',false);
+          if(drop) marker({x:drop[0],y:drop[1]},'Drop','#9c4709');
+          if(park) {
+            c.setLineDash([6,4]);path(drop,[park],'#92602b',false);c.setLineDash([]);
+            marker({x:park[0],y:park[1]},'Park','#744a27');
+          }
+          path(drop||origin,foot,'#1852ad');
         }
         c.globalAlpha=1;
       }
@@ -250,7 +347,11 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
     c.restore();
     if(!box.hidden && !el('muster').classList.contains('folded')) close();
     if(!box.hidden) {
-      if(legs.length && legs.every(l=>squad(l.squad)?.assault)) {legs=[];which=0;target();last='';}
+      for(const d of drafts.values()) if(d.legs.length && d.legs.every(l=>squad(l.squad)?.assault)) {
+        d.legs.length=0;d.which=0;d.destination=null;
+        if(d===page) {which=0;target();}
+        last='';
+      }
       if(awaitingSite && sites().length>=awaitingSite) {site=sites().at(-1).id;awaitingSite=0;}
       const now=performance.now();
       if(now<refreshAt) return;

@@ -1,3 +1,5 @@
+import { prepView } from './prep-view.js';
+import { inPrep } from './sim/invasion.js';
 import { HASCO, wallRun } from './sim/fortifications.js';
 import { accessPoint } from './sim/access.js';
 import { eligibleDefenders, rallyGround, suggestRally, withdrawalStatus } from './sim/withdrawal.js';
@@ -5,7 +7,7 @@ import { postEditor } from './post-ui.js';
 import { idleTruck, atBase, plansFor, blueprintLine, eraserHits, inUse, objectiveNeeds } from './sim/operations.js';
 import { DEFENDER_LIMIT, OBJECTIVE_LIMIT, defenderCount, heldDefenders, objectiveRoom, deploymentSize } from './sim/capacity.js';
 import { firstObjectiveSetup, setupGround } from './sim/setup.js';
-import { lineOk, loadText, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft, TRUCK } from './sim/game.js';
+import { lineOk, loadText, makeLoad, ART, CATALOGUE, MAX_EACH, musterBought, fundsLeft, TRUCK } from './sim/game.js';
 import { inZone } from './sim/zones.js';
 import { areaSquad, areaLabel } from './sim/areas.js';
 import { crateTypes, cargoKey, missionPlan, crateRoom, missionCraft, freeSeats } from './sim/missions.js';
@@ -27,7 +29,7 @@ export function supplyOptions() {
   const loads = [['/infantry','Infantry supplies'], ['/cram','C-RAM ammunition']];
   for (const [a,label] of Object.entries(store)) loads.push(['/'+a,label]);
   for (const [cal,spec] of Object.entries(ART)) if (cal !== 'cram') {
-    for (const ammo of ['he','smoke']) loads.push([cal+'/'+ammo,spec.cal + ' ' + ammo.toUpperCase()]);
+    for (const ammo of ['he','smoke']) loads.push([cal+'/'+ammo,spec.cal + ' ' + ammo.toUpperCase() + ' · '+makeLoad(ammo,cal).n]);
   }
   return loads;
 }
@@ -35,6 +37,26 @@ export function supplyOptions() {
 export function planner({server,team,map,terrain,R,send,canvas}) {
   const panel = $('planner'), state = () => server.state;
   const attack=team==='red', ownPlans=()=>plansFor(state(),team);
+  const coverage=prepView(terrain,map,team,$('sightCaption'));
+  let sight=null;
+  function setSight(value) {
+    sight=value;
+    for(const b of $('prepSight').querySelectorAll('button')) {
+      b.classList.toggle('active',b.dataset.sight===value);
+      b.setAttribute('aria-pressed',String(b.dataset.sight===value));
+    }
+    $('sightCaption').textContent='';
+  }
+  for(const b of $('prepSight').querySelectorAll('button')) b.onclick=()=>{
+    setSight(sight===b.dataset.sight?null:b.dataset.sight);
+    if(!sight) return;
+    const o=current(),xs=o.poly.map(p=>p[0]),ys=o.poly.map(p=>p[1]);
+    const width=innerWidth-panel.offsetWidth;
+    R.cam.zoom=Math.max(.25,Math.min(width/(Math.max(...xs)-Math.min(...xs)+510),
+      (innerHeight-$('topbar').offsetHeight)/(Math.max(...ys)-Math.min(...ys)+510)));
+    R.cam.x=(Math.min(...xs)+Math.max(...xs))/2-panel.offsetWidth/2/R.cam.zoom;
+    R.cam.y=(Math.min(...ys)+Math.max(...ys))/2-$('topbar').offsetHeight/2/R.cam.zoom;
+  };
   const rotating=()=>tool==='shelter' || tool==='hasco';
   let angle=0, flip=false;
   function rotate(deg) {
@@ -98,7 +120,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       : name === 'post' ? 'Tap a building to select its floor.'
       : name === 'mines' ? 'Tap for a single mine or drag a line inside the zone.'
       : name ? 'Drag a line inside the zone. Engineers build straight from a matching crate once it is inside the objective.'
-      : tab === 'build' ? (attack ? 'Mark defences here. Send combat engineers and supplies inside the zone to build.' : 'Deliver supplies inside the zone. Posted troops can help during preparation. Only combat engineers build after that.')
+      : tab === 'build' ? 'Deliver supplies inside the zone. Posted troops can help during preparation. Only combat engineers build after that.'
       : tab === 'posts' ? 'Arriving infantry fill posts. Reserves wait indoors and relieve casualties.'
       : 'Choose transport and a load. Vehicles stay here after delivery.');
   };
@@ -114,12 +136,14 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   };
   function close() {
     posts.restore();
+    setSight(null);coverage(state(),-1,null);
     zone = -1; tool = ''; line = null; panel.hidden = true;
     document.body.classList.remove('planning');
   }
   function open(index) {
-    if (!ownPlans()?.[index] || index < state().inv.cur) { close(); return; }
+    if (attack || !ownPlans()?.[index] || index < state().inv.cur) { close(); return; }
     if (index!==zone) {
+      setSight(null);
       mix={};
       for (const el of panel.querySelectorAll('#missionTrucks input,#missionTroops input')) el.checked=false;
     }
@@ -161,7 +185,6 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     const posts=Object.entries(N.posts).map(([k,v])=>v+' '+(slots[k]||k));
     const stock=Math.floor(N.site.supplies||0);
     const stockLine='<div><b>Supplies</b> · '+stock+' here · '+Math.ceil(N.need.supplies)+' needed for plans</div>';
-    if(attack) { el.innerHTML=stockLine; return; }
     el.innerHTML=stockLine+`<div><b>Other materials</b> · ${req.length ? req.join(' · ') : 'none'}</div>`+
       `<div><b>Ammunition</b> · ${N.rounds.toLocaleString('en-GB')} rounds carried by ${N.men} soldiers${am.length ? ' · crates: '+esc(am.join(', ')) : ' · no crates'}</div>`+
       `<div><b>Troops requested</b> · ${N.postCount ? N.postCount+' for posts ('+posts.join(', ')+'), '+N.filled+' filled' : 'no posts'}${N.areas ? ' · '+N.areas+' squad area'+(N.areas>1?'s':'')+' ('+N.areaMen+' men)' : ''}</div>`;
@@ -234,14 +257,12 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     if (zone < 0) return;
     const s = state(), z = ownPlans()[zone];
     if (zone < s.inv.cur || s.winner) return close();
-    const initial=!attack && setup();
-    for(const b of panel.querySelectorAll('[data-tab]')) if(b.dataset.tab!=='build') b.hidden=attack;
-    const n=attack ? 0 : defenderCount(s,current()), free=attack ? 1 : objectiveRoom(s,current());
-    $('zoneCount').textContent='Defenders '+n+' / '+OBJECTIVE_LIMIT+' · All objectives '+(attack ? 0 : heldDefenders(s))+' / '+DEFENDER_LIMIT+(free<=0 ? ' · Full' : '')+
+    $('prepSight').hidden=attack || !inPrep(s);
+    if(sight && $('prepSight').hidden) setSight(null);
+    const initial=setup(), n=defenderCount(s,current()), free=objectiveRoom(s,current());
+    $('zoneCount').textContent='Defenders '+n+' / '+OBJECTIVE_LIMIT+' · All objectives '+heldDefenders(s)+' / '+DEFENDER_LIMIT+(free<=0 ? ' · Full' : '')+
       (tab==='posts' ? ' · Positions '+z.posts.length+' / '+OBJECTIVE_LIMIT : '');
-    if(attack) $('zoneCount').textContent=zone>s.inv.cur ?
-      'Build here now · Capture Objective '+(s.inv.cur+1)+' first' : 'Current capture objective';
-    $('zoneCount').classList.toggle('full',!attack && free<=0);
+    $('zoneCount').classList.toggle('full',free<=0);
     $('zoneNeeds').hidden=tab==='retreat';
     if (tab!=='retreat') needsCard(s);
     panel.querySelector('[data-tab="deploy"]').hidden=!initial;
@@ -498,7 +519,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     }
   });
   return { open, close, update, routesShown, drawing:()=>!!tool || !!routeDrag, active:()=>zone>=0, routeDrag:()=>routeDrag,
-    view:()=>zone<0 ? (routeDrag ? {zone:-1,routeDrag} : null) : {routeDrag,zone, tab, tool, line,angle,walls:tool==='hasco' && line ? wallRun(current(),line,flip) : null, room:tab==='posts'?posts.view():null,
+    view:()=>zone<0 ? (routeDrag ? {zone:-1,routeDrag} : null) : {routeDrag,zone, tab, tool, line,angle,coverage:coverage(state(),zone,sight),walls:tool==='hasco' && line ? wallRun(current(),line,flip) : null, room:tab==='posts'?posts.view():null,
       radius:eraseRadius(), erase:tool==='erase' && line ? eraserHits(ownPlans()[zone],line,eraseRadius()) : null,
       rally:tab==='retreat' && rally ? {...rally,radius:ownPlans()[zone].withdrawal?.radius || 0} : null,
       spawn:tab==='deploy' ? spawn || current().drop : null} };

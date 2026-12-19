@@ -584,7 +584,7 @@ function mortarStep(s, ctx, A, q, o, squads) {
       q.ai = { zone: -1, t: s.time }; applyCommand(s, ctx, { team: A.team, type: 'squadMove', groups: [String(q.id)], x: r1(o.x + Math.cos(a) * L), y: r1(o.y + Math.sin(a) * L), mode: 'normal' }); }
     return;
   }
-  if (s.time - A.arty.refill > M.refill) { A.arty.refill = s.time; tube.shells = Math.min(spec.standby, (tube.shells || 0) + 8); tube.smokeShells = Math.min(M.smokeStart, (tube.smokeShells || 0) + 6); }   // the ammunition bearers bring more from the base
+  if (s.time - A.arty.refill > M.refill) { A.arty.refill = s.time; tube.shells = Math.min(spec.standby, (tube.shells || 0) + 8); if (tube.smokeShells<M.smokeStart) tube.smokeShells = Math.min(M.smokeStart, (tube.smokeShells || 0) + 6); }   // the ammunition bearers bring more from the base
   if (tube.mission || tube.deploy !== 'ready') return;
   const men = s.units.filter(u => u.alive && u.team === A.team && !u.kind && !u.mounted && u.squad !== q.id);
   const assault = squads.filter(g => g.ai && g.ai.zone === s.inv.cur && !g.kind && g.type !== 'hmg_team').map(g => ({ g, c: centre(alive(s, g)) })).filter(x => x.c && Number.isFinite(x.c[0]));

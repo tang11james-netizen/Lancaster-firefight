@@ -36,7 +36,8 @@ import { CRAM, SHELL_PRICE, SHELTER, holdsFixedPost, breach, damageBuilding, fie
 export const TICK = 1 / 20;          // fixed simulation step (s)
 const SPEED = 1.7;                   // walking speed on open ground (m/s)
 const STAIRS_TIME = 3;               // seconds per storey
-const BASE_RANGE = 180, RANGE_PER_FLOOR = 6;
+const BASE_RANGE = 180;
+export const RANGE_PER_FLOOR = 6;
 // Weapon stats (rough, modelled on small-arms classes in Firefight's weapon files).
 // interval: seconds between shots (an LMG "shot" is a short burst); acc: base hit chance at point blank;
 // dmg: hp per hit; sup: suppression dealt (hit or near miss); rounds per magazine-load carried.
@@ -327,15 +328,20 @@ const MEDICS = [{ role: 'Senior Medic', rank: 'Sgt' }, { role: 'Combat Medic', r
 const TEAMS_AB = (b = 'Bravo') => [{ key: 'A', name: 'Alpha' }, { key: 'B', name: b }];
 // Infantry-type sections: roster, fire teams, and what the squad is called.
 export const SQUAD_TYPES = {
-  rifle: { roster: ROSTER, teams: TEAMS_AB(), name: n => `${ordinal(n)} Squad` },
+  rifle: { roster: ROSTER, teams: TEAMS_AB(), name: n => `${ordinal(n)} Rifle Squad` },
   rifle_rpg: { roster: RPG_TEAM, teams: TEAMS_AB(), name: n => `${ordinal(n)} RPG-7 Team` },
-  rifle_wpn: { roster: WEAPONS_SQUAD, teams: [{ key: 'A', name: 'Alpha Javelin' }, { key: 'B', name: 'Bravo MG' }], name: n => `${ordinal(n)} Squad` },
-  engineer: { roster: ENGINEERS.map(r => ({ ...r, extra: { eng: true } })), teams: TEAMS_AB(), name: n => `${ordinal(n)} Engineer Squad` },
-  hmg_team: { roster: HMG_TEAM, teams: [], name: n => `HMG Team ${n}`, formation: 'line' },
+  rifle_wpn: { roster: WEAPONS_SQUAD, teams: [{ key: 'A', name: 'Alpha Javelin' }, { key: 'B', name: 'Bravo MG' }], name: n => `${ordinal(n)} Weapons Squad` },
+  engineer: { roster: ENGINEERS.map(r => ({ ...r, extra: { eng: true } })), teams: TEAMS_AB(), name: n => `${ordinal(n)} Combat Engineer Squad` },
+  hmg_team: { roster: HMG_TEAM, teams: [], name: n => `Heavy Machine Gun Team ${n}`, formation: 'line' },
   sniper_team: { roster: SNIPER_TEAM, teams: [], name: n => `Sniper Team ${n}`, formation: 'line' },
   medic: { roster: MEDICS.map(r => ({ ...r, weapon: 'carbine', extra: { medic: true, tag: '+' } })), teams: [], name: n => `Medic Team ${n}`, formation: 'line' },
-  m252: { roster: MORTAR_CREW.map(r => ({ ...r, weapon: 'carbine', extra: { tag: 'M' } })), teams: [], name: n => `Mortar ${n} (81 mm)`, kind: 'mortar', wpn: 'm252' },
+  m252: { roster: MORTAR_CREW.map(r => ({ ...r, weapon: 'carbine', extra: { tag: 'M' } })), teams: [], name: n => `M252 Mortar Team ${n}`, kind: 'mortar', wpn: 'm252' },
 };
+function startingSmoke(key) {
+  if(key==='cram') return {smokeShells:0};
+  const smokeShells=ART[key].standby;
+  return {smokeShells,smokeReserve:makeLoad('smoke',key).n-smokeShells};
+}
 function ordinal(n) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
 // --- Buying the defending force ---
 // The defender starts with nothing and spends a budget ($ million) on sections. Costs are game picks.
@@ -352,7 +358,7 @@ export const CATALOGUE = [
   { id: 'chinook', section: 'Logistics section', name: 'CH-47 Chinook helicopter', cost: 50, men: 4, desc: 'Two pilots and two side-mounted heavy machine guns for suppressive fire. Flies at up to 300 km/h and lands on clear open ground. 33 seats and 6 internal crates. Two external slings carry L118 guns or crates. Gun crews use cabin seats.' },
   { id: 'hmg_team', section: 'Support teams', name: 'HMG team', cost: 0.5, men: 2, desc: 'M2 .50 cal gunner and assistant. Holds its position under shellfire.' },
   { id: 'sniper_team', section: 'Support teams', name: 'Sniper team', cost: 0.5, men: 2, desc: 'Sniper with an M2010 rifle and a spotter who sees as far as he does. Holds its position under shellfire.' },
-  { id: 'medic', section: 'Medical section', name: 'Medic team', cost: 1.5, men: 3, desc: 'Three medics with four smokes each. Two carry a casualty and one provides cover.' },
+  { id: 'medic', section: 'Medical section', name: 'Medic team', cost: 0.5, men: 3, desc: 'Three medics with four smokes each. Collect casualties within 500 m and carry them to extraction.' },
   { id:'apc', section:'Armour', attackerOnly:true, name:'Armoured personnel carrier', cost:5, men:2,
     desc:'Carries 9 soldiers behind armour. Select Suppress area to direct its M2 heavy machine gun. Vulnerable to anti-tank fire.' },
   { id: 'tank', section: 'Armour', name: 'M1A2 Abrams tank', cost: 20, men: 4, desc: 'Crew of 4. Rifles can\'t hurt it; 120 mm gun and coaxial machine gun.' },
@@ -606,14 +612,14 @@ function forces(state, map, terrain) {
     let spotK = 0; const numbered = counters[team], first = state.squads.length;
     for (const type of ['rifle', 'rifle_rpg', 'rifle_wpn', 'engineer', 'hmg_team', 'sniper_team', 'medic', 'm252']) for (let k = 0; k < (buy[type] || 0); k++) {
       const ST = SQUAD_TYPES[type], [ox, oy] = rot(...spots[spotK++ % spots.length]), [cx, cy] = nearestOpen(terrain, ...inMap(bx0 + ox, by0 + oy)), form = ST.formation || 'arrow';
-      const nameKey = type.startsWith('rifle') ? 'rifle' : type === 'm252' ? 'mortar' : type; numbered[nameKey] = (numbered[nameKey] || 0) + 1;
+      const nameKey = type === 'm252' ? 'mortar' : type; numbered[nameKey] = (numbered[nameKey] || 0) + 1;
       const slots = formationSlots(form, ST.roster.length, cx, cy, face), ids = ST.roster.map((ro, j) => { const [x, y] = nearestOpen(terrain, ...slots[j]); return man(team, x, y, ro, { squad: sid, facing: face }).id; });
       const mem = ids.map(byId), c = [mem.reduce((a, u) => a + u.x, 0) / mem.length, mem.reduce((a, u) => a + u.y, 0) / mem.length];
       const sq = { id: sid, team, type, name: ST.name(numbered[nameKey]), unitIds: ids, formation: form, facing: face, spacing: SPACING, x: c[0], y: c[1],
         teams: ST.teams.map(t => ({ key: t.key, name: t.name, unitIds: ids.filter(id => byId(id).fireteam === t.key), formation: form, facing: face, spacing: SPACING })) };
       if (ST.kind === 'mortar') {   // the mortar itself: carried by the gunner, set up wherever the section stops
         const A = ART[ST.wpn], g = mem.find(u => u.role === 'Gunner') || mem[0];
-        const tube = add(team, g.x, g.y, { kind: 'gun', wpn: ST.wpn, carried: true, name: sq.name, role: A.name, fireteam: null, weapon: 'carbine', ammo: 0, smoke: 0, shells: A.standby, smokeShells: 0,
+        const tube = add(team, g.x, g.y, { kind: 'gun', wpn: ST.wpn, carried: true, name: sq.name, role: A.name, fireteam: null, weapon: 'carbine', ammo: 0, smoke: 0, shells: A.standby, ...startingSmoke(ST.wpn),
           deploy: 'carried', deployT: 0, turret: face, facing: face, speed: 0, building: null, morale: 100, squad: sid, mission: null });
         for (const u of mem) u.vehicle = tube.id;
         sq.kind = 'mortar'; sq.wpn = ST.wpn; sq.tube = tube.id;
@@ -667,11 +673,11 @@ function forces(state, map, terrain) {
     // Start at the deployment point with crew and supplies, independent of transport.
     const GUN_OFFS = [[-70, 15], [-95, 15], [-70, 45], [-120, 15], [-70, -20], [-95, 45], [-150, 15]];
     const towed = [];
-    for (const [type, wpn, crewList, label] of [['l118', 'l118', GUN_CREW, 'Gun'], ['cram', 'cram', GUN_CREW.slice(0, 2), 'C-RAM']]) for (let k = 0; k < (buy[type] || 0); k++) {
+    for (const [type, wpn, crewList, label] of [['l118', 'l118', GUN_CREW, 'L118 Light Gun'], ['cram', 'cram', GUN_CREW.slice(0, 2), 'C-RAM']]) for (let k = 0; k < (buy[type] || 0); k++) {
       const spot = roadSpot(c0[0], c0[1], GUN_OFFS, 14); if (!spot) break;
       numbered[type] = (numbered[type] || 0) + 1;
       const A = ART[wpn], name = `${label} ${numbered[type]}`, gid = sid++;
-      const g = add(team, spot[0], spot[1], { kind: 'gun', wpn, name, role: A.name, fireteam: null, weapon: 'carbine', ammo: 0, smoke: 0, shells: A.standby, smokeShells: 0, deploy: 'unpacking', deployT: 0, cargo: wpn === 'cram' ? 0 : A.pallet,
+      const g = add(team, spot[0], spot[1], { kind: 'gun', wpn, name, role: A.name, fireteam: null, weapon: 'carbine', ammo: 0, smoke: 0, shells: A.standby, ...startingSmoke(wpn), deploy: 'unpacking', deployT: 0, cargo: wpn === 'cram' ? 0 : A.pallet,
         turret: face, facing: face, speed: 0, building: null, morale: 100, squad: gid, mission: null });
       const ids = [g.id], crewMan = extra => { const c = add(team, g.x, g.y, { kind: 'crew', fireteam: null, tag: 'G', weapon: 'carbine', ammo: WEAPONS.carbine.rounds, smoke: 0, building: null, squad: gid, vehicle: g.id, mounted: true, ...extra }); ids.push(c.id); };
       for (const r of crewList) crewMan({ name: `${r.rank} ${NAMES[state.nextId % NAMES.length]}`, role: r.role });
@@ -815,8 +821,8 @@ function applyMuster(state, ctx, cmd) {
     if (state.invasion && attacking(state, m.team) && !attackerZone(sp[0], sp[1])) { say('Rally posts go on a road in the blue zone'); return; }
     if (inNoPlayer(state, ctx, sp[0], sp[1])) { say('Not in the no-player zone'); return; }
     if (musterPoints(state, m.team).some(q => Math.hypot(q.x - sp[0], q.y - sp[1]) < RALLY.apart)) { say('Too close to another rally post'); return; }
-    let n = 1; while (m.posts.some(q => q.n === n)) n++;
-    m.posts.push({ id: 'post-' + m.next++, n, name: `Rally post ${n}`, x: sp[0], y: sp[1] }); m.posts.sort((a, b) => a.n - b.n);
+    let n = 1; while (m.posts.some(q => q.zone == null && q.n === n)) n++;
+    m.posts.push({ id: 'post-' + m.next++, n, name: `RP${n}`, x: sp[0], y: sp[1] }); m.posts.sort((a, b) => a.n - b.n);
     say(`Rally post ${n} placed`); return;
   }
   if (cmd.type === 'removePost') { const q = m.posts.find(p => p.id === cmd.id && p.zone == null); if (q) { m.posts = m.posts.filter(p => p !== q); say(`${q.name} removed`); } return; }
@@ -880,6 +886,16 @@ function applyMuster(state, ctx, cmd) {
   }
   for (const q of fresh) {
     if (q.kind !== 'truck' || c.id === 'truck' || c.id === 'chinook' || q.apc) q.item = c.id;
+    // A rally label belongs to the original deployment. Moving a squad or
+    // sending it through another rally does not change its name.
+    if (attacking(state,m.team) && pt.id) {
+      q.spawnPoint=pt.id;
+      if (pt.zone==null && !pt.base && pt.n) {
+        q.name+=' RP'+pt.n;
+        const v=state.units.find(u=>u.squad===q.id && isVehicle(u));
+        if (v) v.name=q.name;
+      }
+    }
     if (pt.base && !q.kind) for (const u of state.units) if (u.squad === q.id) u.atBase = true;
   }
   m.spent += c.cost; m.money -= c.cost; m.bought[c.id] = (m.bought[c.id] || 0) + 1; const army = m.team === 'blue' ? state.army : state.redArmy;
@@ -1196,7 +1212,9 @@ export function applyCommand(state, ctx, cmd, assaultId=null) {
       const one = mix ? mix[0] : pick(cmd); if (!one) continue;
       const { ammo, cal } = one;
       if (driveTo(state, ctx, v, base.x, base.y)) {
-        v.run = { phase: 'toBase', pickup:base, x: v.x, y: v.y, refill: true, ammo, cal, ...(mix ? { mix } : {}) };
+        const deliver=fixed?.wpn==='l118' && fixed.alive && fixed.team===v.team;
+        v.run = { phase: 'toBase', pickup:base, x: deliver?fixed.x:v.x, y: deliver?fixed.y:v.y,
+          autoDrop:deliver, refill: true, ammo, cal, ...(mix ? { mix } : {}) };
       } else state.log.push({ team: cmd.team, t: state.time, msg: `${v.name}: cannot reach base` });
     }
     return;
@@ -1399,7 +1417,8 @@ export function unloadTruck(state, ctx, groups) {
     const out = state.squads.filter(q => q.unitIds.some(id => rs.some(p => p.id === id)));
     for (const q of out) { q.x = q.y = null; for (const t of q.teams || []) t.x = t.y = null; }
     state.log.push({ team: v.team, t: state.time, msg: `${v.name}: ${rs.length} men out` });
-    spreadOut(state, ctx, v, out, rs);
+    // A rally plan supplies the dismount formation and path itself.
+    if (!v.assault) spreadOut(state, ctx, v, out, rs);
   }
 }
 
@@ -2859,7 +2878,7 @@ export function makeLoad(ammo, cal) {
   if (ammo === 'infantry') return { ammo, n: 512 };
   if (ammo === 'cram') return { ammo, cal: 'cram', n: ART.cram.pallet };
   if (isEngLoad(ammo)) return { ammo, n: ENG[ammo].crate };
-  if ((ammo === 'he' || ammo === 'smoke') && cal !== 'cram' && Object.prototype.hasOwnProperty.call(ART, cal)) return { ammo, n: ART[cal].pallet, cal };
+  if ((ammo === 'he' || ammo === 'smoke') && cal !== 'cram' && Object.prototype.hasOwnProperty.call(ART, cal)) return { ammo, n: ART[cal].pallet / (ammo==='smoke' ? 2 : 1), cal };
   return null;
 }
 export function driveVia(state, ctx, v, x, y, via) { const g = state.squads.find(q => q.id === v.squad); return !!g && orderTank(state, ctx, String(v.squad), g, v, x, y, undefined, via) && (v.path.length > 0 || Math.hypot(v.x - x, v.y - y) < 8); }
@@ -3068,19 +3087,22 @@ function truckStep(state, ctx, u, dt) {
     if (exchange) u.loads.pop();
     r.index = u.loads.length;
     for (const l of got) u.loads.push(l);
+    if (r.autoDrop && fixed?.alive && fixed.team===u.team) { r.x=fixed.x; r.y=fixed.y; }
     r.phase = 'toDrop';
     const named = {}; for (const l of got) named[loadText(l)] = (named[loadText(l)] || 0) + 1;
     state.log.push({ team: u.team, t: state.time, msg: `${u.name}: loaded ${Object.entries(named).map(([t, n]) => n + ' × ' + t).join(', ') || 'nothing (no free space)'}, heading back` });
     if (!driveTo(state, ctx, u, r.x, r.y)) { u.run = null; state.log.push({ team: u.team, t: state.time, msg: `${u.name}: can't get back to the drop point` }); }
   } else if (r.phase === 'toDrop') {
-    if (arrived(u, r.x, r.y, 8)) {
-      if (r.refill) { u.run = null; return; }
+    if (arrived(u, r.x, r.y, r.autoDrop ? 25 : 8)) {
+      if (r.refill && !r.autoDrop) { u.run = null; return; }
       r.phase = 'unloading'; r.t = TRUCK.unload;
     }
     else if (!driveTo(state, ctx, u, r.x, r.y)) { u.run = null; state.log.push({ team: u.team, t: state.time, msg: `${u.name}: can't get to the drop point` }); }
   } else if (r.phase === 'unloading') {
     r.t -= dt; if (r.t > 0) return;
-    dropCrate(state, u, r.index, ctx.terrain);
+    if (r.autoDrop) {
+      while (u.loads.length) dropCrate(state,u,0,ctx.terrain);
+    } else dropCrate(state, u, r.index, ctx.terrain);
     u.run = null;
   }
 }
@@ -3127,6 +3149,11 @@ function lostVehicle(state, o) {
 // within SUPPLY.crateRange, one man (the ammunition team chief if he can) walks to the crate, takes up to SUPPLY.carry
 // shells and carries them back. A man hit while carrying drops them.
 function crewSupply(state, ctx, u, crew, dt) {
+  if (u.smokeReserve>0 && u.smokeShells<artOf(u).standby) {
+    const topUp=Math.min(u.smokeReserve,artOf(u).standby-u.smokeShells);
+    u.smokeReserve-=topUp;
+    u.smokeShells+=topUp;
+  }
   const [gx, gy] = gunSpot(u), stock = a => a === 'smoke' ? u.smokeShells || 0 : u.shells || 0, A = artOf(u), cal = u.wpn || 'l118';   // up to A.standby of each kind ready at the gun
   for (const c of crew) if (c.fetch && (!c.alive || c.broken || c.mounted)) c.fetch = null;
   let f = crew.find(c => c.fetch);

@@ -411,7 +411,7 @@ for (const what of ['wire','sandbags']) {
   s.crates=[{...G.makeLoad('supplies'),id:s.nextId++,team:'blue',x:138,y:-16}];
   const build={team:'red',zone:1,action:'build',what:'sandbags',line:[[130,-25],[142,-25]]};
   send(s,'plan',build);
-  assert.equal(s.attackPlans[1].jobs.length,1);
+  assert.equal(s.attackPlans[1].jobs.length,0,'attacker cannot queue objective defences');
   assert(!s.plans[1].jobs.length);
   run(s,10);
   assert(!s.sandbags.length,'defender supplies stay private');
@@ -420,6 +420,10 @@ for (const what of ['wire','sandbags']) {
   assert(!s.sandbags.length && s.crates[1].n===500,'ordinary attackers cannot build after prep');
   send(s,'buy',{team:'red',item:'engineer',at:'base'});
   for (const u of s.units.filter(u=>u.team==='red' && u.eng)) Object.assign(u,{x:130,y:-20,atBase:false});
+  run(s,5);
+  assert.equal(s.sandbags.length,0);
+  const eng=s.units.find(u=>u.team==='red' && u.eng);
+  send(s,'lay',{team:'red',what:build.what,line:build.line,groups:[String(eng.squad)]});
   run(s,90);
   assert.equal(s.inv.cur,0,'no early capture');
   assert.equal(s.inv.hold,0);
@@ -430,7 +434,7 @@ for (const what of ['wire','sandbags']) {
   assert(!supported(s,a,{x:165,y:-26}),'no bonus past the end of the wall');
   assert(G.canSee(terrain,a,b,s),'can still shoot over sandbags');
 }
-console.log('Typed cargo, supplies pooling, shelter doors, wall sight lines, firing steps and attack plans OK');
+console.log('Typed cargo, supplies pooling, shelter doors, wall sight lines, firing steps and defender-only objective plans OK');
 // Dragged runs are charged as complete sections; reversing the drag
 // preserves the enemy face. Flip swaps the wired edge and firing step.
 {

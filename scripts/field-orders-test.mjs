@@ -4,6 +4,8 @@ import { osmToGameMap } from '../public/src/sim/osm.js';
 import { buildTerrain, syncBarriers, lineOfSight } from '../public/src/sim/terrain.js';
 import { shotCasualty, shelteredShot } from '../public/src/sim/rescue.js';
 import { guestView } from '../public/src/net/online.js';
+import { traceRoute,resolveLeg } from '../public/src/assault-routes.js';
+import { observers,visibleCell } from '../public/src/prep-view.js';
 import * as G from '../public/src/sim/game.js';
 const map=osmToGameMap(makeFixture(),FIXTURE_BBOX);
 map.buildings=[{type:'house',levels:3,poly:[[0,12],[28,12],[28,32],[0,32],[0,12]]}];
@@ -188,4 +190,100 @@ for(const vehicle of ['truck','chinook','tank']) {
   run(s,160,()=>p.casualty?.phase==='waiting');
   assert.equal(p.casualty?.phase,'waiting');
   console.log('Upstairs casualty, lost carrier and recovery after interruption OK');
+}
+
+{
+  const s=game(360),v=buy(s,'rifle')[0],zone={poly:[[-90,-80],[-20,-80],[-20,50],[-90,50]]};
+  place(v,-50,20);v.facing=0;
+  const units=observers(s,'blue',zone);
+  assert.deepEqual(units,[v]);
+  assert.deepEqual(observers(s,'red',zone),[]);
+  const test=(x,y,all=false)=>visibleCell(terrain,s,units,{x,y,building:null,floor:0},all);
+  assert(test(-10,20));
+  assert(!test(65,20),'a house blocks the preview');
+  assert(!test(-75,20) && test(-75,20,true),'current facing vs turning around');
+  s.time=360;
+  assert(!observers(s,'blue',zone).length);
+  console.log('Defender preparation view, facing, obstruction and expiry OK');
+}
+{
+  const s=game(), before=G.fundsLeft(s,'blue'),med=buy(s,'medic');
+  assert.equal(before-G.fundsLeft(s,'blue'),500000);
+  const [far,near,excluded]=buy(s,'rifle');
+  med.forEach((u,i)=>place(u,-240+i,-80));
+  place(far,210,-80);place(near,10,-80);place(excluded,300,-80);
+  for(const u of [far,near,excluded]) down(s,u);
+  run(s,1);
+  assert(near.casualty.pair && !far.casualty.pair && !excluded.casualty.pair);
+  assert(med.every(u=>u.evac===near.id),'nearer casualty takes precedence over spawn order');
+  console.log('Medic cost and nearest casualty over 150 m away OK');
+}
+{
+  const s=game(),med=buy(s,'medic'),patient=buy(s,'rifle')[0];
+  med.forEach((m,i)=>place(m,-310-i,-20));place(patient,210,-20);down(s,patient);
+  run(s,3);assert(!patient.casualty.pair,'over 500 m away');
+  place(patient,180,-20);
+  run(s,3);assert(patient.casualty.pair,'just within 500 m');
+}
+{
+  const s=game(),gun=buy(s,'l118').find(u=>u.wpn==='l118'),truck=s.units.find(v=>v.fixedGun===gun.id);
+  const mortar=buy(s,'m252').find(u=>u.wpn==='m252');
+  for(const [g,n] of [[gun,24],[mortar,72]]) {
+    assert.equal(G.makeLoad('smoke',g.wpn).n,n);
+    assert.equal(G.makeLoad('he',g.wpn).n,2*n);
+    assert.equal(g.smokeShells+g.smokeReserve,n);
+  }
+  place(gun,-90,0);place(truck,-75,0);
+  Object.assign(s.sides.blue.warehouse,{x:95,y:0});
+  const initial=truck.loads.length;
+  send(s,'resupply',{groups:[String(truck.squad)],loads:[{ammo:'smoke'}]});
+  assert(truck.run?.autoDrop);
+  run(s,210,()=>!truck.run);
+  assert(!truck.run && !truck.loads.length,JSON.stringify([s.log.slice(-4),truck.x,truck.y,truck.run]));
+  const dropped=s.crates.filter(k=>k.ammo==='smoke');
+  assert.equal(dropped.length,1);
+  assert.equal(dropped[0].n,24);
+  assert(Math.hypot(dropped[0].x-gun.x,dropped[0].y-gun.y)<G.SUPPLY.crateRange);
+  assert.equal(s.log.filter(l=>l.msg.includes('dropped')).length,initial+1);
+  console.log('Smoke stock, unchanged HE stock and automatic unloading OK');
+}
+{
+  const sample=Array.from({length:51},(_,i)=>[i*4,i<25?i*3:150-i*3]);
+  assert.deepEqual(traceRoute(sample,1),[sample[0],sample[25],sample[50]]);
+  const s=game(360,{rifle:1,apc:1});
+  const v=s.units.find(u=>u.apc),q=s.squads.find(q=>q.team==='red' && !q.kind);
+  const men=s.units.filter(u=>u.squad===q.id);
+  for(const [i,u] of men.entries()) place(u,-105+i%5,-7);
+  place(v,-95,0);
+  const leg={vehicle:v.id,squad:q.id,formation:'line',road:[],foot:[[50,-25],[90,-25]]};
+  assert.deepEqual(resolveLeg(leg,[40,0]).road,[[40,0]]);
+  const custom=resolveLeg({...leg,road:[[40,0]],park:[145,0]},[100,0]);
+  assert.deepEqual(custom.park,[145,0]);
+  send(s,'assault',{team:'red',rally:'base',legs:[{...custom,park:[NaN,10]}]});
+  assert(!s.assaults?.length && !v.assault);
+  send(s,'assault',{team:'red',rally:'base',legs:[custom]});
+  assert(v.assault);
+  s.time=360;run(s,90,()=>men.every(u=>u.ride===v.id));
+  assert(men.every(u=>u.ride===v.id),'full rifle squad in APC');
+  run(s,100,()=>!v.assault);
+  assert(!v.assault && men.every(u=>!u.mounted));
+  assert.equal(q.formation,'line');
+  assert(v.order && v.order.x>100,'vehicle continues beyond passenger drop');
+  assert(!s.log.some(l=>l.msg.startsWith('Cancel the assault')),'no conflicting automatic dismount order');
+  console.log('Drawn route, shared destination, APC boarding, dismount and separate parking OK');
+}
+{
+  const s=game(360,{});
+  s.invasion.rally=[[[-400,-300],[350,-300],[350,300],[-400,300]]];
+  send(s,'rallyPost',{team:'red',x:60,y:0});
+  const post=s.musters.red.posts[0];
+  assert(post,JSON.stringify(s.log.slice(-1)));
+  for(const item of ['rifle','rifle_wpn','engineer','apc']) send(s,'buy',{item,team:'red',at:post.id});
+  const named=s.squads.filter(q=>q.team==='red');
+  assert.equal(named.length,4,JSON.stringify(s.log.slice(-5)));
+  assert(named.every(q=>q.spawnPoint===post.id && q.name.endsWith(' RP1')));
+  const [blue]=buy(s,'rifle_wpn');
+  assert.match(s.squads.find(q=>q.id===blue.squad).name,/Weapons Squad$/);
+  assert.equal(s.units.find(u=>u.apc).name,named.find(q=>q.apc).name);
+  console.log('Unit names and rally of origin OK');
 }

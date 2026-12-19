@@ -437,6 +437,12 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(-r, -r); ctx.lineTo(-r / 2, 0); ctx.lineTo(-r, r);
       ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
     }
+    const overlay=view.planning?.coverage;
+    if(overlay) {
+      const {layer,left,top,step}=overlay;
+      ctx.save();ctx.globalAlpha=.44;ctx.imageSmoothingEnabled=false;
+      ctx.drawImage(layer,left,top,layer.width*step,layer.height*step);ctx.restore();
+    }
     drawInvasion(state, team); drawBases(state, team); drawCrates(state,team,room); drawBridgeSel(view.bridge); drawRally(view.rally);
     drawJobs(view.jobs || [], view.drawLine);
     drawPlans(state,view.planning,team,view.logistics);
@@ -1320,7 +1326,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x, q.y - 24 * k); ctx.stroke();
       ctx.fillStyle = '#2a5cb8'; ctx.beginPath(); ctx.moveTo(q.x, q.y - 24 * k); ctx.lineTo(q.x + 16 * k, q.y - 24 * k); ctx.lineTo(q.x + 16 * k, q.y - 12 * k); ctx.lineTo(q.x, q.y - 12 * k); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.font = `bold ${10 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(q.n), q.x + 8 * k, q.y - 18 * k);
-      ctx.font = `bold ${11 * k}px system-ui`; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)'; const label = `RALLY POST ${q.n}`;
+      ctx.font = `bold ${11 * k}px system-ui`; ctx.textBaseline = 'top'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(255,255,255,.85)'; const label = q.name;
       ctx.strokeText(label, q.x, q.y + 6 * k); ctx.fillStyle = '#2a5cb8'; ctx.fillText(label, q.x, q.y + 6 * k);
     }
   }
