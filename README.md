@@ -29,11 +29,18 @@ npm run fetch-map    # writes public/data/lancaster.json
 
 ## Play on an iPad or phone (same wifi)
 
+Choose **Phone** or **Standard** under **Layout** before starting or joining a game.
+Small screens default to Phone. Your browser remembers a manual choice. The compact bar
+keeps pause, time, funds, Deploy, Orders and Objectives in one row. Tap **☰** for speed,
+sound, selection controls, the event log and other options for your side. Tap the map
+outside that menu to dismiss it. Panels open below the map in portrait and to its
+left in landscape.
+
 Run `npm start` on the computer. It prints a line like `On iPad / phone (same wifi): http://192.168.1.23:8080`.
 Type that address into Safari on the iPad. On Windows, click **Allow** on **Private networks** when the
-firewall asks about Node.js. Touch controls: tap a soldier to select, tap the map to move or enter a
-building, one finger drags the map, two fingers pinch to zoom and pan, and the buttons handle floors,
-stop and pause.
+firewall asks about Node.js. Drag with one finger to pan, or pinch with two fingers to zoom.
+Tap a soldier to select, then touch and hold a destination and drag to turn the formation.
+Tap empty ground to clear the selection.
 
 ## Textures (Firefight artwork, local use only)
 

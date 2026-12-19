@@ -1,3 +1,4 @@
+import { focusPhone } from './phone.js';
 import { OBJECTIVE_LIMIT } from './sim/capacity.js';
 import { buildingAt } from './sim/game.js';
 import { inZone } from './sim/zones.js';
@@ -25,9 +26,11 @@ export function postEditor({state,map,terrain,R,command,current,zone,hint}) {
       if (!overview) overview={x:R.cam.x,y:R.cam.y,zoom:R.cam.zoom};
       const b=map.buildings[id], xs=b.poly.map(p=>p[0]), ys=b.poly.map(p=>p[1]);
       const x=Math.min(...xs), y=Math.min(...ys), w=Math.max(...xs)-x,h=Math.max(...ys)-y;
-      const panel=$('planner').getBoundingClientRect().right;
-      const zoom=Math.min(16,(innerWidth-panel)*0.74/Math.max(1,w),innerHeight*0.51/Math.max(1,h));
-      Object.assign(R.cam,{zoom,x:x+w/2-panel/(2*zoom),y:y+h/2-60/zoom});
+      if (!focusPhone(R.cam, $('planner'), x+w/2, y+h/2, w+5, h+5, 16)) {
+        const panel=$('planner').getBoundingClientRect().right;
+        const zoom=Math.min(16,(innerWidth-panel)*0.74/Math.max(1,w),innerHeight*0.51/Math.max(1,h));
+        Object.assign(R.cam,{zoom,x:x+w/2-panel/(2*zoom),y:y+h/2-60/zoom});
+      }
       $('postFloor').replaceChildren(...Array.from({length:b.levels||1},(_,i)=>new Option(floorName(i),i)));
       $('postFloor').value=String(f);
     }

@@ -1,3 +1,4 @@
+import { focusPhone } from './phone.js';
 import { prepView } from './prep-view.js';
 import { inPrep } from './sim/invasion.js';
 import { HASCO, wallRun } from './sim/fortifications.js';
@@ -51,6 +52,8 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     setSight(sight===b.dataset.sight?null:b.dataset.sight);
     if(!sight) return;
     const o=current(),xs=o.poly.map(p=>p[0]),ys=o.poly.map(p=>p[1]);
+    if (focusPhone(R.cam, panel, (Math.min(...xs)+Math.max(...xs))/2, (Math.min(...ys)+Math.max(...ys))/2,
+        Math.max(...xs)-Math.min(...xs)+510, Math.max(...ys)-Math.min(...ys)+510)) return;
     const width=innerWidth-panel.offsetWidth;
     R.cam.zoom=Math.max(.25,Math.min(width/(Math.max(...xs)-Math.min(...xs)+510),
       (innerHeight-$('topbar').offsetHeight)/(Math.max(...ys)-Math.min(...ys)+510)));
@@ -84,6 +87,8 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     if (!rally) return;
     // Keep the objective and its proposed exit clear of the planner on tablets.
     const o=current(), side=panel.offsetWidth+16;
+    if (focusPhone(R.cam, panel, (rally.x+o.x)/2, (rally.y+o.y)/2,
+        Math.abs(rally.x-o.x)+60, Math.abs(rally.y-o.y)+60, R.cam.zoom)) return;
     const width=Math.max(100,innerWidth-side-80), height=Math.max(100,innerHeight-210);
     R.cam.zoom=Math.max(.2,Math.min(R.cam.zoom,width/(Math.abs(rally.x-o.x)+60),height/(Math.abs(rally.y-o.y)+60)));
     R.cam.x=(rally.x+o.x)/2-side/(2*R.cam.zoom);
@@ -410,7 +415,14 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
   let routesOn=false;
   const routesShown=()=>routesOn || (zone>=0 && tab==='logistics');
   $('logiBtn').hidden = team!=='blue';
-  $('logiBtn').onclick=()=>{ routesOn=!routesOn; $('logiBtn').classList.toggle('on',routesOn); $('logiPanel').hidden=!routesOn; logiUpdate(); };
+  function showLogistics(open) {
+    routesOn=open;
+    $('logiBtn').classList.toggle('on',open);
+    $('logiPanel').hidden=!open;
+    logiUpdate();
+  }
+  $('logiBtn').onclick=()=>showLogistics(!routesOn);
+  $('closeLogi').onclick=()=>showLogistics(false);
   function logiUpdate() {
     if (!routesOn) return;
     const s=state(), list=(s.missions||[]).filter(m=>m.team===team), objs=s.invasion?.objectives||[];
@@ -428,6 +440,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       stop.textContent='Cancel'; stop.onclick=()=>send({type:'cancelMission',mission:m.id});
       const look=document.createElement('button'); look.textContent='Show';
       look.onclick=()=>{ const xs=m.line.map(p=>p[0]), ys=m.line.map(p=>p[1]); R.cam.x=(Math.min(...xs)+Math.max(...xs))/2; R.cam.y=(Math.min(...ys)+Math.max(...ys))/2;
+        if (focusPhone(R.cam, $('logiPanel'), R.cam.x, R.cam.y, Math.max(...xs)-Math.min(...xs)+100, Math.max(...ys)-Math.min(...ys)+100, 2)) return;
         R.cam.zoom=Math.max(0.1,Math.min(2,0.8*Math.min(canvas.clientWidth/(Math.max(...xs)-Math.min(...xs)+100),canvas.clientHeight/(Math.max(...ys)-Math.min(...ys)+100)))); };
       ctl.append(sel,look,stop); row.append(head,cargo,ctl); box.append(row);
     }
@@ -518,7 +531,7 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
       hint(tool === 'mines' ? 'Plan submitted. Tap or drag to add more.' : 'Plan submitted. Draw another line or tap the selected tool to pan.');
     }
   });
-  return { open, close, update, routesShown, drawing:()=>!!tool || !!routeDrag, active:()=>zone>=0, routeDrag:()=>routeDrag,
+  return { open, close, update, routesShown, showLogistics, drawing:()=>!!tool || !!routeDrag, active:()=>zone>=0, routeDrag:()=>routeDrag,
     view:()=>zone<0 ? (routeDrag ? {zone:-1,routeDrag} : null) : {routeDrag,zone, tab, tool, line,angle,coverage:coverage(state(),zone,sight),walls:tool==='hasco' && line ? wallRun(current(),line,flip) : null, room:tab==='posts'?posts.view():null,
       radius:eraseRadius(), erase:tool==='erase' && line ? eraserHits(ownPlans()[zone],line,eraseRadius()) : null,
       rally:tab==='retreat' && rally ? {...rally,radius:ownPlans()[zone].withdrawal?.radius || 0} : null,
