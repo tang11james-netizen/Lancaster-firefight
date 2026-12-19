@@ -86,6 +86,34 @@ interiors and passengers. During preparation the ordinary attacking map hides en
 fortifications. Viewing the feed does not mark targets for the squad. **Exit drone** returns
 to the previous map position. At six minutes the feed closes automatically.
 
+### Field orders
+
+- **Assault** is available to attackers. Tap a rally flag and choose **Plan assault**, or open **Orders → Assault**
+  and choose the rally from the list. Add each squad and select its formation. You can assign an idle truck,
+  APC or Chinook with enough seats to each squad. Tap **Vehicle route** to mark its waypoints and drop-off.
+  Tap **Infantry path** to mark the route from there to the destination. On foot, squads start from the rally.
+  Each route takes up to nine points. Select a squad's name to edit its route. **Launch assault** queues all
+  the squads together. While the preparation timer runs they wait, then assemble, board, travel and dismount.
+  The orange and blue lines show the planned waypoints. Ground vehicles use the road and terrain pathfinder.
+- **Extraction** is available to both sides. Under **Orders → Extraction**, place one or more collection points
+  on open ground accessible by road or helicopter. Move a medic team within 150 m of a downed soldier.
+  Each medic carries four smoke grenades. Two medics lift the casualty and the third covers them.
+  Smoke is used when there is a clear throw. The team heads for the nearest reachable collection point.
+  If none is available, the stretcher waits until you place one.
+- A bullet hit on an exposed soldier has a 40% chance of killing them immediately. A soldier in a building,
+  behind cover or crouched or prone is harder to hit. After a hit in that condition, the fatality chance is 60%.
+  Survivors are incapacitated and have **five minutes** before they bleed out. The timer stops once two medics
+  finish the lift. If they drop the stretcher, it resumes with the time remaining. Blast injuries still use
+  the existing damage and first aid rules.
+- Tap a green extraction pin and select an idle vehicle. **Collect and return to base** sends it to collect
+  waiting casualties. Trucks, APCs and Chinooks use two free seats per stretcher. A tank can evacuate one.
+  If the vehicle is immobilised, select the pickup pin where it stopped to dispatch a replacement.
+  At the army base the same soldiers rejoin their squads with full health, morale and ammunition.
+- **Engineers** lets you choose a squad and tap to place field defences. All sections and the builders must
+  be within 150 m of an appropriate crate. Each engineer also starts with two mines and one C4 charge.
+  For a breach, choose **Use C4** or **Fire RPG at wall** and tap a built HASCO section after preparation.
+  One charge or two RPG hits on the same section remove it and its wire, opening the path and sight line.
+
 **Map edges (Dec 16).** The map was trimmed by 1 km on the west, 0.5 km on the east and 0.5 km on the north (`CROP` in
 osm.js). Sainsbury's Morecambe (objective 1) and Lancaster Retail Park (objective 2) fell outside and were dropped. The
 attackers' base moved inland to Low Lane, Torrisholme, about 1 km from the Morecambe Bay shore, and the no-entry line dips
@@ -211,7 +239,8 @@ priority for the selected troops. Leaving the objective can cost you control of 
   what will be removed when you release. Sections already under construction and completed defences stay.
   Tap **Eraser** again to pan. Use **×** in the list to discard an entire waiting blueprint.
   If supplies run out, unfinished sections wait for the next delivery. Sandbags give nearby soldiers cover across the wall while allowing them to fire.
-- Each **Supplies** crate is free and holds 500 units. The two starting crates give Objective 1 a total of 1,000.
+- Each new **Supplies** crate costs **£500** and contains 500 units. The warehouse charges the team at loading.
+  Reusing cargo and moving it between sites costs nothing extra. Objective 1 starts with two crates already on site.
   Builders can draw on several partial crates in the same objective. To share those supplies,
   unload them inside the zone. Mines, tank traps and ammunition have their own crates.
 - **Barbed wire** and **Sandbags** cost 10 supplies per metre. Infantry on both sides
@@ -343,8 +372,8 @@ roads behind them.
   Moving the section cancels the mission. The mortar takes one crate space in a truck or Chinook.
 - An L118 pallet carries 48 rounds and an M252 pallet carries 144. The crews keep 10 or 24 rounds
   of each kind ready respectively. Mortar crews carry four bombs per trip.
-- **Medics** (marked "+") without a treatment point go to the nearest wounded man of yours within 40 m (when you haven't just ordered them to
-  move and they are not pinned down), and patch him up at 4 hp a second, to 80 hp. Two medics never treat the same man.
+- **Medics** use stretchers for incapacitated soldiers. They can also treat lesser injuries from blasts.
+  For those injuries, a free medic within 40 m can restore 4 hp per second up to 80 hp.
 - **Combat engineers** complete defence blueprints once the matching supplies arrive.
 
 You command a 9-man US Army rifle squad, Firefight-style, in two fire teams:
@@ -454,7 +483,7 @@ number inside a building).
     **AMMO** ring shows collection progress, and the yellow **RELOAD** ring shows a magazine or belt change.
     Zoom in or select a soldier to see the seconds remaining. The squad panel shows total and loaded rounds.
     Capturing the objective gives the attackers access to the remaining stores.
-  - Outside defended objectives, dropped infantry crates still refill soldiers within 100 m once each.
+  - Outside defended objectives, walk within 3 m of a dropped infantry crate to refill each soldier once.
     For distant supplies, select the squad and choose **Send runner**. Both sides can collect dropped ammunition.
   - **C-RAM** appears under **Air defence**. Its assigned truck moves it and collects its dedicated crates. Its shield and circle show the game unit and its area. It can miss, and each attempt uses a charge. The default maps have no aircraft spawns. Custom scenarios can include flyovers.
 - **Supply trucks** have one fixed driver and two free seats in the cab for passengers. Each crate takes six of the
@@ -466,7 +495,7 @@ number inside a building).
     starting point with them on board. Existing cargo stays on board.
   - **Go to** sends the truck to wait at a base or an objective (Deliver to map was removed on Dec 17).
 - **Combat engineers: barbed wire and anti-tank mines** (Dec 14). Engineer crates can go anywhere a truck can drive.
-  Select a combat engineer squad (or one of its teams) **within 30 m of a Supplies or mine crate** and **Place barbed wire**
+  Select a combat engineer squad (or one of its teams) **within 150 m of a Supplies or mine crate** and **Place barbed wire**
   / **Place mines** appear in the panel. Press (touch) where the line starts and draw it on the map (up to 500 m; red
   if it crosses a building or water), then let go. The men walk to the crate, each takes a 15 m coil of wire (or 2
   mines), walks to the next open piece of the line and lays it (wire about 0.4 m a second per man; a mine takes 20 s to

@@ -6,7 +6,7 @@
 import { truckPath } from './access.js';
 import { inZone } from './zones.js';
 import { roleTeam, inNoEntry, inNoPlayer } from './invasion.js';
-import { ENG, ART, TRUCK, makeLoad, loadText, rearSeats, rearTaken, seatsTaken, ridersOf, supplyBase, driveVia, dropCrate, driveDestination, nearestVehicleSpot, boardTruck, unloadTruck, freeCrates } from './game.js';
+import { issueStock, ENG, ART, TRUCK, makeLoad, loadText, rearSeats, rearTaken, seatsTaken, ridersOf, supplyBase, driveVia, dropCrate, driveDestination, nearestVehicleSpot, boardTruck, unloadTruck, freeCrates } from './game.js';
 import { HELI, aloft, landingSpot } from './air.js';
 import { objectiveRoom } from './capacity.js';
 import { idleTruck, objectiveNeeds, parkingSpot, atBase } from './operations.js';
@@ -20,7 +20,7 @@ const menOf = (s, q) => q.unitIds.map(id => unit(s, id)).filter(u => u && u.aliv
 export const freeSeats = (s, v) => v.heli ? HELI.seats - seatsTaken(s, v) : TRUCK.seats + TRUCK.front - v.loads.length * TRUCK.crateSeats - seatsTaken(s, v);
 // Dec 17 (Yusuf): a Chinook can be sent on a supply mission too. It flies straight from point to point (no route) and
 // lands on the clear ground nearest each stop.
-export const missionCraft = (s, v, team) => idleTruck(s, v, team) || (!!v?.heli && v.alive && v.team === team && !v.run && !v.trip && !v.convoy && !v.order && !aloft(v) && !seatsTaken(s, v));
+export const missionCraft = (s, v, team) => idleTruck(s, v, team) || (!!v?.heli && !v.evacTrip && !v.assault && v.alive && v.team === team && !v.run && !v.trip && !v.convoy && !v.order && !aloft(v) && !seatsTaken(s, v));
 // Send a truck (by road, through the route points) or a Chinook (straight there) to (x, y).
 function go(s, ctx, v, x, y, via) {
   if (!v.heli) return driveVia(s, ctx, v, x, y, via);
@@ -277,6 +277,7 @@ export function missionStep(s, ctx, v, dt) {
     if ((M.t -= dt) > 0) return;
     const room = crateRoom(s, v); M.loads = M.loads.slice(0, room);
     // The requested cargo must come off first, ahead of spare cargo.
+    if (!issueStock(s,v.team,M.loads)) return end('insufficient funds for Supplies');
     v.loads.splice(M.onboard,0,...M.loads.map(l=>({...l})));
     say(s, v.name + ' loaded ' + (M.loads.length ? M.loads.map(loadText).join(', ') : 'nothing'));
     M.phase = 'onRoute';

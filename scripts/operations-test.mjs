@@ -363,7 +363,8 @@ for (const item of ['truck','tank']) {
   run(s,2);
   assert(s.plans[0].jobs.every(j=>!j.squad));
   for(const u of eng) Object.assign(u,{x:-23,y:-10,building:null});
-  run(s,2); assert(s.plans[0].jobs.every(j=>!j.squad),'wait for crates');
+  run(s,2); assert(s.plans[0].jobs.slice(0,2).every(j=>!j.squad),'walls wait for supplies');
+  assert(s.plans[0].jobs.some(j=>j.what==='mines' && j.squad),'engineers can start with carried mines');
   for(const ammo of ['supplies','mines']) s.crates.push({id:s.nextId++,team:'blue',x:-19,y:-12,...G.makeLoad(ammo)});
   s.crates.find(k=>k.ammo==='supplies').n=20;
   run(s,50);

@@ -325,3 +325,32 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
  .droneKey i+i {margin-left:2px}
  #dronePanel output {min-width:34px}
 }
+
+/* Operational orders sit beneath the main bar, leaving the map interactive. */
+#ordersBox[hidden],#ordersPad[hidden],#ordersBox button[hidden],#extractionPins button[hidden] {display:none}
+#ordersBox {position:fixed;z-index:24;top:calc(var(--bar,52px) + 9px);left:10px;width:min(315px,calc(100vw - 20px));max-height:calc(100dvh - var(--bar,52px) - 28px);display:flex;flex-direction:column;background:#faf9f2;color:#26352f;font:14px/1.4 system-ui;border:1px solid #acae9f;border-radius:12px;box-shadow:0 4px 18px #1e271f40;overflow:hidden}
+#ordersBox header,#ordersBox nav,.ordersRow,.legList {display:flex;align-items:center;gap:6px}
+#ordersBox header {background:#244437;color:white;justify-content:space-between;padding:7px 12px;font-size:16px}
+#ordersBox nav {border-bottom:1px solid #c8cbbb;background:#edece2;padding:8px}
+#ordersBox button,#ordersBox select {font:600 13px system-ui;color:#24382e;background:white;border:1px solid #c3c6b6;border-radius:7px;padding:8px;min-height:38px;min-width:0;cursor:pointer}
+#ordersBox header button {color:white;background:none;border:0;font-size:23px;padding:0 5px;min-height:30px}
+#ordersBody {overflow:auto;padding:0 13px 12px;overscroll-behavior:contain}
+#ordersBody h3 {margin:12px 0 6px;font-size:15px}
+#ordersBody p {margin:6px 0 10px;line-height:1.45;color:#4d5a50;font-size:13px}
+#ordersBody label {display:block;margin:9px 0;color:#465146;font-size:13px}
+#ordersBody select {display:block;width:100%;margin-top:3px}
+#ordersBody>button {display:block;width:100%;margin-top:5px}
+#ordersBody .actionNote,#ordersBody .ordersNote:not(:empty) {background:#eee8cc;color:#58421c;border-radius:6px;padding:9px;margin:10px 0 0}
+#ordersBox .active,#ordersBtn.active,#ordersBody [data-do="launch"],#ordersBody [data-do="evac"],#ordersBody [data-do="site"] {background:#22543f;color:white;border-color:#23543f}
+#ordersBox button:disabled {opacity:.48;cursor:default}
+#ordersBox button:enabled:hover {border-color:#326f4f}
+#ordersBox nav button,.ordersRow>* {flex:1}
+.legList,.ordersRow {margin:8px 0}
+.legList {flex-wrap:wrap}
+#ordersBox .ordersRow select {flex:1.4}
+.ordersGrid {display:grid;grid-template-columns:1fr 1fr;gap:5px}
+#ordersPad {position:fixed;inset:0;z-index:23;touch-action:none;cursor:crosshair}
+#extractionPins button {position:fixed;transform:translate(-50%,-100%);color:white;background:#156552;border:2px solid white;box-shadow:0 2px 5px #0005;border-radius:9px 9px 9px 0;z-index:8;font:bold 12px system-ui;white-space:nowrap;padding:5px 8px}
+@media(max-width:650px) {
+  #ordersBox {top:auto;bottom:4px;max-height:45dvh;left:4px;width:calc(100vw - 8px)}
+}

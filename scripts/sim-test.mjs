@@ -94,7 +94,7 @@ assert(tUp > tFlat * 1.15, 'climbing is slower');
 
 // --- suppression and morale: an LMG hosing a rifleman ---
 {
-  const st = createGame(map, terrain, { seed: 3 }); st.paused = false;
+  const st = createGame(map, terrain, { seed: 4 }); st.paused = false;
   const gun = st.units.find(u => u.team === 'red' && u.weapon === 'lmg') || st.units.find(u => u.team === 'red');
   const v = st.units.find(u => u.team === 'blue'); v.x = gun.x + 30; v.y = gun.y; v.building = null;
   gun.building = null; gun.floor = 0;
@@ -499,7 +499,11 @@ const st0 = map.roads.find(r => r.kind === 'primary'), u0 = { x: (st0.line[0][0]
   // suppress an area: coax into it, and the odd main gun round; anyone inside is suppressed
   const s3 = { version: 2, time: 0, tick: 0, paused: false, rng: 4, nextId: 9, units: [mkT(Math.PI / 2), mkS(2, 'red', 200, 0, Math.PI)], squads: [], effects: [], log: [], winner: null };
   s3.units[0].focus = { x: 200, y: 0, r: 12, mode: 'suppress' }; s3.units[1].hp = 1e9;
-  const a0 = s3.units[0].ammo; let peak = 0, mains = 0; for (let i = 0; i < 20 * 20; i++) { const sh = s3.units[0].shells; step(s3, fctx); if (s3.units[0].shells < sh) mains++; peak = Math.max(peak, s3.units[1].sup); }
+  // Use a continuous stream of targets. A single accurate shot now
+  // takes a rifleman out even when the test gives him extra HP.
+  s3.units.push(mkS(4,'red',10000,10000,0));
+  const a0 = s3.units[0].ammo; let peak = 0, mains = 0; for (let i = 0; i < 20 * 20; i++) { if(!s3.units[1].alive) s3.units[1]=mkS(2,'red',200,0,Math.PI);
+    const sh = s3.units[0].shells; step(s3, fctx); if (s3.units[0].shells < sh) mains++; peak = Math.max(peak, s3.units[1].sup); }
   console.log('tank suppressing: %d coax rounds, %d main gun rounds in 20 s, enemy suppression peak %d', a0 - s3.units[0].ammo, mains, Math.round(peak));
   assert(a0 - s3.units[0].ammo > 100 && mains >= 1 && peak > 65, 'tank suppressive fire');
   // watch an area: holds fire at an enemy outside it

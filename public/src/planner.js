@@ -11,7 +11,7 @@ import { areaSquad, areaLabel } from './sim/areas.js';
 import { crateTypes, cargoKey, missionPlan, crateRoom, missionCraft, freeSeats } from './sim/missions.js';
 
 const $ = id => document.getElementById(id);
-const store = { supplies:'Supplies · 500 · Free', traps:'Tank traps', mines:'Mines' };
+const store = { supplies:'Supplies · 500 · £500', traps:'Tank traps', mines:'Mines' };
 const built = { ...store, wire:'Barbed wire',sandbags:'Sandbags',hasco:'HASCO wall',shelter:'Indirect fire shelter' };
 export function options(el, rows, empty) {
   const key = rows.length ? JSON.stringify(rows) : empty;
@@ -224,8 +224,9 @@ export function planner({server,team,map,terrain,R,send,canvas}) {
     $('autoCargo').disabled=!capacity; $('clearCargo').disabled=!count;
     $('crateCount').textContent=count+' / '+capacity;
     const cargo=describe(s,entries);
+    const price=entries.reduce((n,e)=>n+500*e.loads.filter(l=>l.ammo==='supplies').length,0);
     $('missionLoad').textContent=!chosen.length ? 'Choose transport to see capacity.'
-      : (cargo || 'Move a slider or select troops only.')+(left.length?' · No room for '+left.join(', '):'');
+      : (cargo || 'Move a slider or select troops only.')+(price?' · £'+price.toLocaleString('en-GB')+' for new Supplies':'')+(left.length?' · No room for '+left.join(', '):'');
 
   }
   function update() {

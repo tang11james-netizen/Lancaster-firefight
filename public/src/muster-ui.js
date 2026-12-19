@@ -42,7 +42,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
         <div id="mCollectStatus"></div>
       </details>
     </div>
-    <div id="mShop" hidden><div class="at"><b id="mAt"></b><button id="mRemove">Remove post</button><button id="mClose">Close</button></div>
+    <div id="mShop" hidden><div class="at"><b id="mAt"></b><button id="mAssault" hidden>Plan assault</button><button id="mRemove">Remove post</button><button id="mClose">Close</button></div>
       <div class="list">${sections.map(sec => `<h3>${esc(sec)}</h3>` + CATALOGUE.filter(c => c.section === sec && (!c.attackerOnly || attack)).map(c => `<div class="item" data-id="${c.id}">
         <span class="nm">${esc(c.name)}<span class="cost">${money(c.cost)}</span></span><button data-buy="${c.id}">Buy</button>
         <small>${c.men} ${c.men === 1 ? 'man' : 'men'}. ${esc(c.desc)} <em></em></small></div>`).join('')).join('')}</div></div></div>`;
@@ -120,6 +120,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
         : 'Deploy up to '+OBJECTIVE_LIMIT+' soldiers at Objective 1. Defences need engineers and supplies from the warehouse.';
     }
     $('mShop').hidden = !p;
+    $('mAssault').hidden=!attack;
     if (p) { $('mAt').textContent = p.name; $('mRemove').hidden = !!p.base || p.zone != null;
       for (const it of el.querySelectorAll('.item')) { const c = CATALOGUE.find(x => x.id === it.dataset.id), n = musterBought(st(), c.id), b = it.querySelector('button');
         b.disabled = n >= MAX_EACH || c.cost > left + 1e-9; it.querySelector('em').textContent = n ? `(${n} on the map${n >= MAX_EACH ? ', the most allowed at once' : ''})` : ''; } }
@@ -237,5 +238,5 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
   update();
   if (initial() && st().sides[team]?.base) focus(st().sides[team].base,Math.max(0.75,Math.min(1.15,innerWidth/1320)));
   const fold = () => { el.classList.add('folded'); $('mFold').textContent='▸'; };
-  return { tap, flagAt, view, update, fold, objective, cancelPlacement, placing: () => placing && on() };
+  return { tap, point, flagAt, view, update, fold, objective, cancelPlacement, placing: () => placing && on() };
 }

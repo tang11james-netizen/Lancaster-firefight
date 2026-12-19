@@ -8,7 +8,7 @@
     "start": "node server.mjs",
     "test:rooms": "node scripts/rooms-test.mjs",
     "fetch-map": "node scripts/fetch-map.mjs",
-    "test": "node scripts/visibility-test.mjs && node scripts/sim-test.mjs && node scripts/field-test.mjs && node scripts/operations-test.mjs && node scripts/attack-test.mjs && node scripts/ai-test.mjs && node scripts/march-test.mjs && node scripts/zone-test.mjs && node scripts/defence-test.mjs && node scripts/tactics-test.mjs && node scripts/npc-test.mjs && node scripts/combat-test.mjs && node scripts/roster-test.mjs && node scripts/small-test.mjs && node scripts/traffic-test.mjs",
+    "test": "node scripts/field-orders-test.mjs && node scripts/visibility-test.mjs && node scripts/sim-test.mjs && node scripts/field-test.mjs && node scripts/operations-test.mjs && node scripts/attack-test.mjs && node scripts/ai-test.mjs && node scripts/march-test.mjs && node scripts/zone-test.mjs && node scripts/defence-test.mjs && node scripts/tactics-test.mjs && node scripts/npc-test.mjs && node scripts/combat-test.mjs && node scripts/roster-test.mjs && node scripts/small-test.mjs && node scripts/traffic-test.mjs",
     "diagnose": "node scripts/diagnose-map.mjs",
     "fetch-dem": "node scripts/fetch-dem.mjs",
     "rebuild-map": "node scripts/fetch-map.mjs public/data/lancaster-raw.json",

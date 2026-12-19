@@ -64,8 +64,10 @@ export class Link {
 // the opposing side's messages, including when the guest reconnects.
 export function guestView(s,terrain,team) {
   const visible=visibleEnemies(s,terrain,team);
-  return {...preparationMap(s,team),log:teamLog(s,team),drone:droneFeed(s,terrain,team),
-    units:s.units.filter(u=>u.team===team || visible.has(u.id)),
+  return {...preparationMap(s,team),
+    extractions:s.extractions?.filter(p=>p.team===team),
+    assaults:s.assaults?.filter(p=>p.team===team),log:teamLog(s,team),drone:droneFeed(s,terrain,team),
+    units:s.units.filter(u=>u.team===team || visible.has(u.id) && !u.casualty),
     squads:s.squads.filter(q=>q.team===team),
     missions:s.missions?.filter(m=>m.team===team),
     attackPlans:team==='red' ? s.attackPlans : undefined,
