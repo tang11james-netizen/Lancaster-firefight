@@ -934,7 +934,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.restore();
   }
   function drawCrates(state,team,room) {
-    const list=state.crates || [], shown=new Set(), labels=[];
+    const list=state.crates || [], shown=new Set();   // Dec 18 (Yusuf): crates have no captions
     for (const c of list) { if (c.x < vb[0] || c.x > vb[2] || c.y < vb[1] || c.y > vb[3]) continue;
       if (c.cache!=null) {
         // Do not reveal how a defended building is staffed through its supplies.
@@ -944,20 +944,7 @@ export function makeRenderer(canvas, map, assets = {}) {
         const group=c.building ?? 'outside'+c.cache;
         if (shown.has(group)) continue;
         shown.add(group);
-        const stock=list.filter(k=>k.cache===c.cache && k.building===c.building && (!cut || k.floor===room.floor))
-          .sort((a,b)=>a.floor-b.floor);
         ctx.save(); ctx.translate(c.x,c.y); ctx.scale(.68,.68); crateShape(0,0,'infantry',0); ctx.restore();
-        if (cam.zoom>=3) {
-          const k=1/cam.zoom;
-          ctx.save(); ctx.font='bold '+11*k+'px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
-          stock.forEach((v,i)=>{
-            const y=c.y-1.4-(i*14+7)*k, text=(v.building==null?'Outside':v.floor?'F'+v.floor:'G')+' · '+v.n;
-            const w=ctx.measureText(text).width+10*k;
-            ctx.fillStyle='#214837'; ctx.fillRect(c.x-w/2,y-7*k,w,14*k);
-            ctx.fillStyle='#fff'; ctx.fillText(text,c.x,y);
-          });
-          ctx.restore();
-        }
         continue;
       }
       const local=c.ammo==='infantry' && defenceZone(state,c)>=0;
@@ -967,34 +954,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       }
       if (cam.zoom < 0.8) { ctx.fillStyle = c.ammo === 'smoke' ? '#7b8577' : c.ammo === 'supplies' ? '#a87735' : '#56602f'; ctx.fillRect(c.x - 2.5, c.y - 2.5, 5, 5); continue; }
       crateShape(c.x, c.y, c.ammo, c.a);
-      if (cam.zoom > 2.5) { const k = 1 / cam.zoom; ctx.font = `bold ${11 * k}px system-ui`;
-        const t = c.ammo === 'traps' ? c.n+' tank trap'+(c.n===1?'':'s') : c.ammo === 'supplies' ? Math.round(c.n)+' supplies' : c.ammo === 'infantry' ? (local ? (c.unpackAt>state.time ? 'Unpacking · '+Math.ceil(c.unpackAt-state.time)+' s':'Objective supplies') : 'Infantry · 100 m') : c.ammo === 'cram' ? c.n + ' C-RAM' : c.ammo === 'mines' ? `${c.n} AT mines` : `${c.n} ${c.ammo === 'he' ? 'HE' : 'smoke'}`;
-        labels.push({x:c.x,y:c.y,t,half:ctx.measureText(t).width/2+3*k});
-      }
     }
-    if (!labels.length) return;
-    // Leave the crate icons exposed. Stagger nearby captions above and
-    // below the drop, with a short pointer for any displaced caption.
-    const k=1/cam.zoom, placed=[];
-    ctx.save();
-    ctx.font='bold '+11*k+'px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
-    for (const {x,y,t,half} of labels) {
-      for (let row=0;row<16;row++) {
-        const sign=row%2 ? 1 : -1, cy=y+sign*(1.6+(7+15*(row>>1))*k);
-        if (cy<vb[1]+7*k || cy>vb[3]-7*k ||
-            placed.some(p=>Math.abs(p.x-x)<p.half+half && Math.abs(p.y-cy)<14*k) ||
-            labels.some(p=>Math.abs(p.x-x)<half+1.5 && Math.abs(p.y-cy)<1.5+7*k)) continue;
-        placed.push({x,y:cy,half,t});
-        if (row>=2) {
-          ctx.strokeStyle='rgba(52,44,27,.75)'; ctx.lineWidth=k; ctx.beginPath();
-          ctx.moveTo(x,y+sign*1.2); ctx.lineTo(x,cy); ctx.stroke();
-        }
-        break;
-      }
-    }
-    ctx.strokeStyle='rgba(255,255,255,.9)'; ctx.lineWidth=3*k; ctx.fillStyle='#3b3320';
-    for (const {x,y,t} of placed) { ctx.strokeText(t,x,y); ctx.fillText(t,x,y); }
-    ctx.restore();
   }
   // Barbed wire: a concertina, drawn as a dark line with loops along it (the part still being laid grows as the man walks).
   function drawWire(list) {

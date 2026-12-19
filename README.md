@@ -166,10 +166,10 @@ Before the first **Go**, tap **Deploy at Objective 1** or open the first objecti
 Choose any unit and use **Choose spot** to move the marker within the zone. Tap **Deploy** to spend its
 usual price from the £70M budget. Units arrive with their standard loads. Trucks arrive empty. Objective 1 starts with two 500-unit Supplies crates. Order extra ammunition from the **Supply warehouse** using **Logistics**.
 
-Each defended objective has **50 places** for living soldiers on foot, including guards, reserves,
+Each defended objective has **48 places** for living soldiers on foot, including guards, reserves,
 medics, engineers and dismounted crew, and all the objectives still held have **75 places** between them
 (Dec 18). Vehicles and passengers aboard them do not use places.
-The objective panel shows both counts. You can mark up to 50 positions on the **Posts** tab.
+The objective panel shows both counts. You can mark up to 48 positions on the **Posts** tab. Tap any building in the objective to put posts in it.
 A squad needs enough free places to deploy or unload together. Extra soldiers on foot wait at
 the boundary and resume moving when space opens up.
 

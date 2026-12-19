@@ -857,8 +857,7 @@ async function start() {
     const key = `${prep}|${I.cur}|${mm}:${ss}|${line}`; if (key === invKey && !el.hidden) return; invKey = key; el.hidden = false;
     $('invasionClock').textContent = (prep ? 'Prep ' : '') + `${mm}:${String(ss).padStart(2, '0')}`;
     $('invasionClock').classList.toggle('low', !prep && left < 300);
-    details.innerHTML = `<div>${line}</div>
-      <div class="objs">${V.objectives.map((q, k) => `<button data-obj="${k}" class="${k < I.cur ? 'taken' : k === I.cur ? 'now' : ''}" title="${esc(q.compound)}">${q.n} ${esc(q.name)}</button>`).join('')}</div>`;
+    details.innerHTML = `<div>${line}</div>`;   // Dec 18 (Yusuf): no row of objective buttons (tap an objective on the map)
     el.querySelectorAll('[data-obj]').forEach(b => b.onclick = e => { e.stopPropagation(); const q = V.objectives[+b.dataset.obj];
       endFocus(); plans.open(+b.dataset.obj);
       if (M.objective(+b.dataset.obj)) return;
@@ -1096,5 +1095,6 @@ function foldable(id, title) {
   let f = id === 'touchHelp'; try { const saved = localStorage.getItem(key); if (saved != null) f = saved === '1'; } catch {}
   set(f); btn.onclick = e => { e.stopPropagation(); set(!el.classList.contains('folded')); };
 }
-foldable('help', 'Instructions'); foldable('touchHelp', 'Instructions');
+// Dec 18 (Yusuf): no Instructions button; the help text stays in the page source and README only.
+for (const id of ['help', 'touchHelp']) $(id)?.remove();
 start();

@@ -36,7 +36,7 @@ export function postEditor({state,map,terrain,R,command,current,zone,hint}) {
   function choose(next) {
     mode=next; selected=null;
     if (next==='choose') { restore(); building=null; floor=0; }
-    hint(next==='choose' ? 'Tap a building to work on one floor, or choose Outdoors for open ground.'
+    hint(next==='choose' ? 'Tap a building to put posts in it, or choose Outdoors for open ground.'
       : next==='edit' ? 'Tap a soldier or a post to change equipment. Choose a position type to resume placing.'
       : next==='reserve' ? 'Tap inside the building for each reserve. They fill guard vacancies first on this floor.'
       : next==='medic' ? 'Tap a treatment point near the centre. A medic will bring wounded soldiers here on this floor.'
@@ -91,6 +91,8 @@ export function postEditor({state,map,terrain,R,command,current,zone,hint}) {
     }
     if (p) return edit(p,person(p.unit));
     if (u && matches(u) && ['guard','hmg','sniper'].includes(mode)) return edit(null,u);
+    // Dec 18 (Yusuf): tap any building in the objective to put posts in it (no Choose building step)
+    if (id!=null && id!==building && inZone(o,x,y)) return enter(id);
     if (!inZone(o,x,y) || id!==building || terrain.at(x,y)<0)
       return hint(building==null ? 'Choose open ground inside this objective.' : 'Tap inside the highlighted building and objective.');
     const dx=end[0]-x, dy=end[1]-y;
