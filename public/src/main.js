@@ -13,6 +13,7 @@ import { LANCASTER_BBOX, fetchOverpass, osmToGameMap, summariseMap } from './sim
 import { syncTraps, syncBarriers, buildTerrain, lineOfSight, findPath } from './sim/terrain.js';
 import { buildingAt, visibleEnemies, planFormation, formationSlots, squadCentre, groupOf, FORMATIONS, SPACING, MIN_SPACING, MAX_SPACING, WEAPONS, MOVE_MODES, FRONT_ARC, VIEW_RANGE, eyeHeight, TANK, lookDir, viewRange, driveDestination, nearestVehicleSpot, SMOKE, GL, glReach, smokeDensity, smokeOn, smokeCloud, GUN, gunSpot, throwClear, spotterFor, missionArea, SUPPLY, TRUCK, isVehicle, ART, artOf, gunOfGroup, AT, rearSeats, ridersOf, ENG, isEngLoad, loadText, cleanLine, lineOk, lineLength, engCrate, isEngineerGroup } from './sim/game.js';
 import { LocalServer } from './net/local.js';
+import { setupOrders } from './orders-ui.js';
 import { setupDrone } from './drone-ui.js';
 import { Link, HostServer, RemoteServer, complete, ROLE } from './net/online.js';
 import { makeRenderer, loadAssets } from './render.js';
@@ -300,6 +301,8 @@ async function start() {
   const squadOf = u => st_().squads.find(q => q.id === u.squad);
   const alive = id => st_().units.find(u => u.id === id)?.alive;
   const selKeys = () => [...selGroups].filter(k => groupOf(st_(), k));
+  const orders=setupOrders({server,team:TEAM,map,canvas,R,send,M,plans,selKeys,endFocus:()=>endFocus()});
+  $('mFold').addEventListener('click',orders.close);
   const syncSel = () => {
     for (const k of selGroups) if (groupOwner(st_(),k) !== TEAM) selGroups.delete(k);
     for (const k of [...failed.keys()]) if (!selGroups.has(k)) failed.delete(k); selected.clear(); for (const k of selKeys()) for (const id of groupOf(st_(), k).unitIds) selected.add(id); };
@@ -737,7 +740,7 @@ async function start() {
     else if (k === 'z') setMode('sneak'); else if (k === 'n') setMode('normal'); else if (k === 'h') setMode('hurry');
     else if (k === 'tab') { e.preventDefault(); cycleTeam(); syncSel(); updatePanel(); }
     else if (k === 'escape' && focusPlace) endFocus();
-    else if (k === 'escape') { M.cancelPlacement(); selGroups.clear(); preview = null; placeSpacing = null; place = null; edit = null; drag = null; syncSel(); updatePanel(); }
+    else if (k === 'escape') { orders.close(); M.cancelPlacement(); selGroups.clear(); preview = null; placeSpacing = null; place = null; edit = null; drag = null; syncSel(); updatePanel(); }
     else if (e.ctrlKey && k === 'a') { e.preventDefault(); selectAll(); }
     else keys.add(k);
   });
@@ -806,7 +809,7 @@ async function start() {
   const refillOpts = [['', '— empty —']];
   for (const [cal, spec] of Object.entries(ART)) { if (cal === 'cram') continue;
     for (const ammo of ['he', 'smoke']) refillOpts.push([cal + '/' + ammo, `${spec.cal} ${ammo === 'he' ? 'HE' : 'smoke'}`]); }
-  refillOpts.push(['/infantry', 'Infantry supplies'], ['/cram', 'C-RAM ammunition'], ['/traps', 'Tank traps'], ['/supplies', 'Supplies · 500 · Free'], ['/mines', 'Mines']);
+  refillOpts.push(['/infantry', 'Infantry supplies'], ['/cram', 'C-RAM ammunition'], ['/traps', 'Tank traps'], ['/supplies', 'Supplies · 500 · £500'], ['/mines', 'Mines']);
   const refills = [...document.querySelectorAll('#refillSlots .refillType')];
   refills.forEach((sel, i) => { for (const [v, t] of refillOpts) sel.add(new Option(i ? t : t.replace('— empty —', '—'), v)); sel.value = i ? '' : 'l118/he'; });
   $('climbBtn').onclick=()=>send({type:'climb',groups:selKeys()});
@@ -860,7 +863,7 @@ async function start() {
     details.innerHTML = `<div>${line}</div>
       <div class="objs">${V.objectives.map((q, k) => `<button data-obj="${k}" class="${k < I.cur ? 'taken' : k === I.cur ? 'now' : ''}" title="${esc(q.compound)}">${q.n} ${esc(q.name)}</button>`).join('')}</div>`;   // tap one to open its plans (posts, defend areas, logistics)
     el.querySelectorAll('[data-obj]').forEach(b => b.onclick = e => { e.stopPropagation(); const q = V.objectives[+b.dataset.obj];
-      endFocus(); plans.open(+b.dataset.obj);
+      orders.close(); endFocus(); plans.open(+b.dataset.obj);
       if (M.objective(+b.dataset.obj)) return;
       let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity; for (const [x, y] of q.poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
       R.cam.zoom = Math.max(0.3, Math.min(2.5, (innerHeight * 0.45) / Math.max(40, y1 - y0), (innerWidth * 0.6) / Math.max(40, x1 - x0))); R.cam.x = (x0 + x1) / 2 - (plans.active() ? $('planner').offsetWidth/2 : 0) / R.cam.zoom;
@@ -877,7 +880,7 @@ async function start() {
     $('runnerBtn').disabled = local || !crate || !!runner;
     $('supplyHint').textContent = runner ? (runner.runner.carry ? 'Returning to squad' : 'Collecting supplies')
       : local ? 'Objective stores · 6 s to refill when stationary'
-      : crate ? 'Auto-refill within 100 m' : 'No infantry crate on map';
+      : crate ? 'Move within 3 m or send a runner' : 'No infantry crate on map';
     const actions = new Map();
     for (const u of foot) {
       if (u.building == null || u.breach || u.runner || u.shelter || u.broken) continue;
@@ -966,9 +969,11 @@ async function start() {
       if (tr.length) $('supplyState').textContent = tr.map(v => `${v.name}: ${cargoText(v)}${v.run ? ' · ' + runText(v) : ''}`).join(' · '); }
     { const eg = selEngineers(); $('engCtl').hidden = !eg.length;
       if (eg.length) { const wc = eg.map(([, g]) => engCrate(st, g, 'wire')).find(Boolean), mc = eg.map(([, g]) => engCrate(st, g, 'mines')).find(Boolean), job = eg.map(([, g]) => g.job).find(Boolean);
-        $('wireBtn').hidden = !wc; $('minesBtn').hidden = !mc;
+        const troops=mine().filter(u=>u.eng && eg.some(([,g])=>g.unitIds.includes(u.id)));
+        const stock=k=>troops.reduce((n,u)=>n+(u[k]||0),0);
+        $('wireBtn').hidden = !wc; $('minesBtn').hidden = !mc && !stock('mines');
         const jt = job ? (job.what==='hasco' ? 'Building a HASCO wall' : job.what==='shelter' ? 'Building an indirect fire shelter' : job.what === 'traps' ? 'Building tank traps' : job.what === 'sandbags' ? 'Building sandbag walls' : job.what === 'wire' ? `laying barbed wire: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} lengths done` : `laying mines: ${job.tasks.filter(t => t.s === 2).length} of ${job.tasks.length} in`) : '';
-        $('engState').textContent = [jt, wc || mc ? [wc && `${wc.n} supplies`, mc && `mine crate ${mc.n}`].filter(Boolean).join(', ') : `no supplies or mine crate within ${ENG.range} m (a truck can bring some: Resupply, Combat engineering)`].filter(Boolean).join(' · '); } }
+        $('engState').textContent = [jt,stock('mines')+' carried mines · '+stock('c4')+' C4', wc || mc ? [wc && `${wc.n} supplies`, mc && `mine crate ${mc.n}`].filter(Boolean).join(', ') : `no supplies or mine crate within ${ENG.range} m (a truck can bring some: Resupply, Combat engineering)`].filter(Boolean).join(' · '); } }
     document.querySelectorAll('#artyCtl button[data-ammo]').forEach(b => b.classList.toggle('on', b.dataset.ammo === artyAmmo));
     { const gu = selGun(); $('artyCtl').hidden = !gu;
       if (gu) { document.querySelectorAll('#artyCtl button[data-rounds]').forEach(b => b.classList.toggle('on', +b.dataset.rounds === artyRounds)); $('ceaseBtn').hidden = !gu.mission; $('fireBtn').disabled = fundsLeft(st, TEAM) < SHELL_PRICE[artyAmmo];
@@ -1020,7 +1025,11 @@ async function start() {
       const where = bd ? `in ${bd.name || bd.type.replace(/_/g, ' ')}, ${u.floor ? 'floor ' + u.floor : 'ground floor'}` : '';
       const doing = !u.alive ? 'dead' : u.door ? `${u.door > 0 ? 'right' : 'left'} door gun` : u.driver && st.units.find(v => v.id === u.vehicle)?.heli ? 'at the controls' : u.driver ? 'at the wheel' : u.cab ? 'in the cab' : u.ride ? `riding in ${(st.units.find(v => v.id === u.ride) || {}).name || 'a truck'}` : u.board ? 'going to the truck' : u.mounted ? 'riding in the truck' : u.broken ? 'BROKEN, fleeing' : u.stairsLeft > 0 ? 'on the stairs' : u.hiding ? 'down behind the wall' : u.ducked ? 'reloading in cover' : u.sup >= 65 ? 'pinned down' : u.path.length ? 'moving' : u.targetId ? 'firing' : u.atGun ? (u.tag === 'M' ? 'at the mortar' : 'working the gun') : 'holding';
       const pat = u.treat != null && st.units.find(v => v.id === u.treat);
-      const doing2 = u.alive && u.collect ? 'Collecting ammo · '+Math.ceil(u.collect.until-st.time)+' s'
+      const doing2 = u.casualty ? (u.casualty.phase==='down' ? 'Incapacitated · '+Math.max(0,Math.ceil(u.casualty.until-st.time))+' s' :
+        ({carry:'On stretcher',waiting:'Awaiting pickup',aboard:'Returning to base'})[u.casualty.phase])
+        : u.evac ? (u.carrying?'Carrying stretcher':u.focus?.medical?'Covering medics':'Collecting casualty')
+        : u.demolition ? 'Breaching HASCO wall'
+        : u.alive && u.collect ? 'Collecting ammo · '+Math.ceil(u.collect.until-st.time)+' s'
         : u.alive && u.reloadUntil>st.time ? 'RELOADING · '+Math.ceil(u.reloadUntil-st.time)+' s'
         : u.alive && u.order?.watching ? 'Watching objective'
         : u.alive && u.order?.withdrawal ? 'Withdrawing'
@@ -1074,6 +1083,7 @@ async function start() {
     R.draw(st, { planning:plans.view(), logistics:plans.routesShown(), tracks: tracks.segs, selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: cones(), focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view(),
       drawLine: drawLine && drawLine.length ? { pts: drawLine, what: focusPlace, bad: drawLine.length > 1 && !lineOk(terrain, drawLine), len: lineLength(drawLine) } : null,
       jobs: mySquads().flatMap(sq => [sq, ...(sq.teams || [])]).filter(g => g.job).map(g => g.job) });
+    orders.draw(st);
     playEffects(st);
     if ((panelT -= dt) <= 0) { updatePanel(); M.update(); plans.update(); updateInvasion(st); panelT = 0.2; }
     const m = Math.floor(st.time / 60), s = Math.floor(st.time % 60);

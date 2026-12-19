@@ -19,6 +19,13 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
   assert.equal(o.length, 4);
   assert.deepEqual(o.slice(1), [o[0] === 'Lancaster Castle and Priory' ? 'Moorlands Islamic Centre' : 'Masjid Noor', 'Royal Lancaster Infirmary', 'Jamea Al Kauthar'], o.join(' / '));
   names.add(o[0]); names.add(o[1]);
+  if(o[1]==='Masjid Noor') {
+    // Screenshot landmarks against local easting/northing in metres.
+    const at=(e,n)=>inZone(s.invasion.objectives[1],G.x0+e,G.y0-n);
+    assert(at(3670,5460),'Dallas Road compound included');
+    assert(!at(3530,5530),'the park west of the road stays outside');
+    assert(!at(3700,5370),'southern road is outside');
+  }
   for (const z of s.invasion.objectives) { assert(z.drop && inZone(z, z.drop.x, z.drop.y), z.name); assert(!inNoEntry(s, ctx, z.x, z.y) && !inNoPlayer(s, ctx, z.x, z.y), z.name); }
 }
 assert.deepEqual([...names].sort(), ['Central Lancaster High School', 'Lancaster Castle and Priory', 'Masjid Noor', 'Moorlands Islamic Centre']);

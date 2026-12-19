@@ -542,7 +542,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     const r = Math.max(0.9, 6 / cam.zoom);
     // Under cover: a unit on the ground under a bridge deck, or under trees, is drawn first and the deck or the
     // canopy is drawn again over it (see-through), so it is plain to see that it is underneath; then everyone else.
-    const shown = state.units.filter(u => !u.mounted &&
+    const shown = state.units.filter(u => !u.mounted && !u.casualty &&
       !(room?.building!=null && u.building===room.building && u.floor!==room.floor) && (u.team === team || visible.has(u.id) || (seenDead && seenDead.has(u.id))));
     const poses = new Map(), gestures = [];
     if (cam.zoom >= 3) for (const gun of shown) {

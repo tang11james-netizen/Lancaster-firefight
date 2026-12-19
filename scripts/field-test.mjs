@@ -104,6 +104,10 @@ for (const type of ['house', 'industrial', 'retail', 'commercial']) {
   const enemy = s.units.find(u => u.team === 'red');
   place(enemy, 60, -90); enemy.ammo = 0;
   send(s, 'dropCrate', {}, truck.squad);
+  assert.equal(men[0].ammo,0,'field crates require collection');
+  const box=s.crates.find(k=>k.ammo==='infantry');
+  place(men[0],box.x,box.y); place(enemy,box.x,box.y);
+  ticks(s,1);
   assert.equal(men[0].ammo, men[0].maxAmmo);
   assert.equal(men[1].ammo, 0);
   assert.equal(enemy.ammo, enemy.maxAmmo, 'captured infantry supplies');

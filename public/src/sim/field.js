@@ -4,7 +4,7 @@ import { offset } from './fortifications.js';
 import { defenceZone } from './stores.js';
 import { T, findPath } from './terrain.js';
 
-export const SUPPLY_RADIUS = 100;
+export const SUPPLY_RADIUS = 3;
 export const COVER_TIME = 60;
 export const HOLE_RADIUS = 3;
 export const CRAM = { radius: 350, chance: 0.6, capacity: 12 };
@@ -210,7 +210,7 @@ export function supplyNearby(s, k) {
   if (k.reserved || k.cache!=null || k.ammo !== 'infantry' || defenceZone(s,k)>=0) return;
   for (const u of s.units) {
     if (k.n <= 0) break;
-    if (onFoot(u) && !u.runner && defenceZone(s,u)<0 && needs(u) && distance(u, k) <= SUPPLY_RADIUS && unused(k, u)) {
+    if (onFoot(u) && !u.runner && u.building==(k.building??null) && (u.layer||0)===(k.layer||0) && defenceZone(s,u)<0 && needs(u) && distance(u, k) <= SUPPLY_RADIUS && unused(k, u)) {
       issue(k, u);
       refill(u);
     }

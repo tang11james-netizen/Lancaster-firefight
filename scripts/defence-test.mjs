@@ -450,7 +450,7 @@ console.log('Typed cargo, supplies pooling, shelter doors, wall sight lines, fir
   run(s,120);
   assert.equal(s.hasco.length,3);
   assert.equal(s.crates[0].n,50);
-  assert.equal(s.musters.blue.spent,1.5,'only the engineers cost money');
+  assert.equal(s.musters.blue.spent,1.5,'no second charge for stock already on the map');
   assert(G.fundsLeft(s,'blue')>=funds);
   build([[7,-40],[-14,-40]]);
   assert(s.plans[0].jobs.at(-1).tasks.every(t=>Math.cos(t.angle)>.99));
@@ -458,7 +458,7 @@ console.log('Typed cargo, supplies pooling, shelter doors, wall sight lines, fir
   assert(s.plans[0].jobs.at(-1).tasks.every(t=>Math.cos(t.angle)<-.99));
   const across=findPath(terrain,-5,-45,-5,-15,[],{team:'red'});
   assert(across?.some(p=>p[0]<-14 || p[0]>7),'enemy detours around the wired HASCO wall');
-  console.log('Wired HASCO runs, orientation, stock accounting and free building supplies OK');
+  console.log('Wired HASCO runs, orientation, stock accounting and prepaid stock OK');
 }
 {
   const s=start(), soldiers=s.units.filter(u=>u.team==='red' && !u.kind);
