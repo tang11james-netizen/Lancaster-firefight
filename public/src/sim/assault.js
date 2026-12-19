@@ -35,12 +35,13 @@ export function assaultCommand(s,ctx,c) {
       const v=byId(s,l.vehicle);
       if(!availableVehicle(s,v,team) || v.kind!=='truck' || seatCap(v)<troops.length || legs.some(e=>e.vehicle===v.id))
         return say(s,team,'Choose a separate idle transport with enough seats for '+q.name);
+      if(l.park!=null && !valid([l.park])) return say(s,team,'Choose a valid vehicle destination');
       if(!valid(l.road)) return say(s,team,'Mark a vehicle route ending at the drop-off');
     }
-    legs.push({squad:q.id,vehicle:l.vehicle,formation:l.formation,foot:l.foot,road:l.vehicle?l.road:[],phase:'Queued'});
+    legs.push({squad:q.id,vehicle:l.vehicle,formation:l.formation,foot:l.foot,road:l.vehicle?l.road:[],park:l.vehicle?l.park:null,phase:'Queued'});
   }
   const id=s.nextAssault=(s.nextAssault||0)+1;
-  const plan={id,team,rally:{x:rally.x,y:rally.y,name:rally.name},legs};
+  const plan={id,team,rally:{id:rally.id,x:rally.x,y:rally.y,name:rally.name},legs};
   for(const l of legs) {
     const q=s.squads.find(q=>q.id===l.squad);
     q.assault=id;
@@ -48,7 +49,7 @@ export function assaultCommand(s,ctx,c) {
     if(l.vehicle) byId(s,l.vehicle).assault=id;
   }
   (s.assaults||=[]).push(plan);
-  say(s,team,'Assault '+id+' at '+rally.name+' · '+legs.length+' squads'+(inPrep(s)?' · starts after preparation':''));
+  say(s,team,'Assault '+id+' at '+rally.name+' · '+legs.length+(legs.length===1?' squad':' squads')+(inPrep(s)?' · starts after preparation':''));
 }
 function release(s,l,halt=false) {
   if(l.done) return;
@@ -112,6 +113,8 @@ function advance(s,ctx,plan,l) {
   if(l.phase==='Advance') {
     const [x,y]=l.foot.at(-1);
     release(s,l);
+    if(v && l.park && !driveVia(s,ctx,v,l.park[0],l.park[1],[]))
+      say(s,q.team,v.name+' cannot reach its parking point');
     move(s,ctx,q,l,{x,y},l.foot.slice(0,-1));
     say(s,q.team,q.name+' advancing · '+FORMATIONS[l.formation]);
   }

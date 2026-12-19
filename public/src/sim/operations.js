@@ -95,11 +95,7 @@ function erasePlans(s,z,cmd) {
 }
 
 export function planCommand(s, ctx, cmd, stopWork) {
-  const attack=cmd.team===roleTeam(s,'attacker');
-  if (attack) {
-    if (!Number.isInteger(cmd.zone) || !s.attackPlans?.[cmd.zone] || cmd.zone<s.inv.cur ||
-        !['build','erase','remove'].includes(cmd.action)) return;
-  } else if (!valid(s,cmd)) return;
+  if (!valid(s,cmd)) return;
   if (cmd.action==='access') return setAccess(s,ctx,cmd);
   if (cmd.action==='retreat' || cmd.action==='haltRetreat') return withdraw(s,ctx,cmd,stopWork);
   const z = plansFor(s,cmd.team)[cmd.zone], o = s.invasion.objectives[cmd.zone];

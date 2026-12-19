@@ -354,3 +354,19 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 @media(max-width:650px) {
   #ordersBox {top:auto;bottom:4px;max-height:45dvh;left:4px;width:calc(100vw - 8px)}
 }
+#ordersBox {width:min(350px,calc(100vw - 20px))}
+#ordersBody .rallyChooser select {font-weight:700;color:#1d5147;background:#eff7f2}
+#ordersBody .ordersRow select {margin:0;flex:1 1 0}
+#ordersBody .ordersRow select+button {flex:0 0 auto}
+#ordersBody .legList {gap:5px}
+#ordersBody .legList button {min-height:34px;padding:6px 9px}
+#ordersBody .destinations button:first-child {flex:1.6}
+#ordersBody .destinations button,#ordersBody button[data-do="road"] {color:#8c4209;background:#fff6e9;border-color:#d1ae82}
+#ordersBody button[data-do="foot"] {color:#174e88;background:#edf6ff;border-color:#93b4d1}
+#ordersBody button[data-do="launchAll"] {background:#22543f;color:white}
+#ordersBody p.prepNote {font-size:12px;margin-bottom:0}
+#prepSight {margin-top:7px}
+#prepSight>div {display:flex}
+#prepSight button {flex:1;font-size:13px;font-weight:600}
+#prepSight button.active {background:#06686e}
+#sightCaption {display:block;color:#115d64;line-height:1.4;margin:4px 2px}

@@ -90,17 +90,26 @@ function interrupt(s,p) {
 }
 const usable=m=>m?.alive && !m.mounted && !m.broken && !m.board && !m.shelter && !m.work && !m.pickup;
 const near=(u,p)=>distance(u,p)<3 && u.building===(p.building??null) && u.floor===(p.floor||0) && (u.layer||0)===(p.layer||0);
-function assign(s,t,p,smoke) {
-  const c=p.casualty;
-  const teams=new Map();
-  for(const m of s.units) if(m.team===p.team && m.medic && usable(m) && !m.evac && !m.rescue &&
-    !m.assault && (!m.order || m.order.treat || m.order.post || m.order.reserve) && distance(m,p)<=150) {
+export const RESCUE_RADIUS=500;
+
+// Match the closest available pair to a casualty first, independent of
+// roster order. Failed paths leave the team free to try the next casualty.
+function dispatchMedics(s,t,smoke,patients) {
+  const teams=new Map(), offers=[];
+  for(const m of s.units) if(m.medic && usable(m) && !m.evac && !m.rescue &&
+      !m.assault && (!m.order || m.order.treat || m.order.post || m.order.reserve)) {
     if(!teams.has(m.squad)) teams.set(m.squad,[]);
     teams.get(m.squad).push(m);
   }
-  const choices=[...teams.values()].filter(q=>q.length>=2).map(q=>q.sort((a,b)=>distance(a,p)-distance(b,p)))
-    .sort((a,b)=>distance(a[1],p)-distance(b[1],p));
-  for(const q of choices) {
+  for(const p of patients) for(const members of teams.values()) {
+    if(members[0].team!==p.team) continue;
+    const q=members.filter(m=>distance(m,p)<=RESCUE_RADIUS).sort((a,b)=>distance(a,p)-distance(b,p));
+    if(q.length>=2) offers.push({p,q,d:distance(q[1],p)});
+  }
+  offers.sort((a,b)=>a.d-b.d || a.p.casualty.until-b.p.casualty.until);
+  for(const {p,q} of offers) {
+    const c=p.casualty;
+    if(c.pair || q.some(m=>m.evac)) continue;
     const pair=q.slice(0,2);
     if(!pair.every(m=>near(m,p)||walk(t,m,p))) {
       for(const m of pair) if(m.order?.medical) stop(m);
@@ -125,21 +134,17 @@ function assign(s,t,p,smoke) {
       if(throwClear(t,caster,x,y)) smoke(s,caster,x,y);
     }
     say(s,p.team,'Stretcher party moving to '+p.name);
-    return;
   }
-  c.retry=s.time+2;
+  for(const p of patients) if(!p.casualty.pair) p.casualty.retry=s.time+2;
 }
-function rescue(s,t,p,smoke) {
+function rescue(s,t,p) {
   const c=p.casualty;
   if(c.phase==='down' && s.time+1e-7>=c.until) {
     release(s,p);delete p.casualty;
     say(s,p.team,p.name+' bled out');return;
   }
   if(c.phase!=='down' && c.phase!=='carry') return;
-  if(!c.pair) {
-    if(!(s.tick%10) && !(c.retry>s.time)) assign(s,t,p,smoke);
-    return;
-  }
+  if(!c.pair) return;
   const [a,b]=c.pair.map(id=>unit(s,id));
   if(![a,b].every(m=>usable(m) && m.evac===p.id && (!m.order || m.order.medical))) return interrupt(s,p);
   if(c.phase==='down') {
@@ -241,8 +246,11 @@ function transport(s,ctx,v) {
 }
 export function medicalStep(s,ctx,smoke) {
   if(inPrep(s)) return;
+  const patients=[];
   for(const u of s.units) {
-    if(u.casualty) rescue(s,ctx.terrain,u,smoke);
+    if(u.casualty) rescue(s,ctx.terrain,u);
+    if(!(s.tick%10) && u.casualty?.phase==='down' && !u.casualty.pair && !(u.casualty.retry>s.time)) patients.push(u);
     if(u.evacTrip) transport(s,ctx,u);
   }
+  if(patients.length) dispatchMedics(s,ctx.terrain,smoke,patients);
 }

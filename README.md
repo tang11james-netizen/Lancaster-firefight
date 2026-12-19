@@ -88,15 +88,24 @@ to the previous map position. At six minutes the feed closes automatically.
 
 ### Field orders
 
-- **Assault** is available to attackers. Tap a rally flag and choose **Plan assault**, or open **Orders → Assault**
-  and choose the rally from the list. Add each squad and select its formation. You can assign an idle truck,
-  APC or Chinook with enough seats to each squad. Tap **Vehicle route** to mark its waypoints and drop-off.
-  Tap **Infantry path** to mark the route from there to the destination. On foot, squads start from the rally.
-  Each route takes up to nine points. Select a squad's name to edit its route. **Launch assault** queues all
-  the squads together. While the preparation timer runs they wait, then assemble, board, travel and dismount.
-  The orange and blue lines show the planned waypoints. Ground vehicles use the road and terrain pathfinder.
+- **Assault** is available to attackers. Tap a rally flag and choose **Plan assault**, or use **Orders → Assault**.
+  The rally selector keeps a draft for each flag during the match. RP1 to RP6 at the end of a unit's name
+  identify its original rally. Locally deployed squads and vehicles appear first.
+  1. Choose **Add squad** and assign an available APC, truck or Chinook with enough seats, or stay on foot.
+  2. Tap **Convoy destination** to share a destination between the vehicles at this rally. Choose
+     **Vehicle only** to override it for the selected vehicle. By default the passengers get out there.
+     To unload earlier, use **Route & drop-off**. The last point is where passengers get out.
+     The vehicle continues to its destination along the dashed line. Without a separate destination it stays there.
+  3. Choose the formation and **Draw infantry path**. Drag to draw or tap waypoints. The game keeps
+     up to nine points including the endpoint. Orange marks the vehicle route and blue the infantry path.
+  4. Add more squads or change rallies. Launch the current rally or choose **Launch all ready rallies**.
+     Movement starts after preparation. Each draft stays on this device until you launch it.
+- **Preparation views** are available in the defender's objective panel. **Potential view** estimates
+  the combined ground visible from sampled positions inside the perimeter, including upper windows
+  and planned posts. **Troop view** uses the positions and facing of troops on foot inside the zone.
+  Both use an 8 m preview grid. Neither reveals enemy units. Tap the active control to turn it off.
 - **Extraction** is available to both sides. Under **Orders → Extraction**, place one or more collection points
-  on open ground accessible by road or helicopter. Move a medic team within 150 m of a downed soldier.
+  on open ground accessible by road or helicopter. A free medic team tries the nearest reachable casualty within 500 m.
   Each medic carries four smoke grenades. Two medics lift the casualty and the third covers them.
   Smoke is used when there is a clear throw. The team heads for the nearest reachable collection point.
   If none is available, the stretcher waits until you place one.
@@ -260,8 +269,9 @@ priority for the selected troops. Leaving the objective can cost you control of 
   to rotate the line. The full run must fit on clear ground inside the zone.
 - Tap to place a shelter, drag from its centre for an angle, or use the 15° rotation buttons.
   Blue shapes show unbuilt plans.
-- Attackers can select **Defences** at a later objective, enter it and build with their own troops
-  and supplies after preparation. Capture progress only counts in the current objective.
+- Attackers tap an objective to centre the map or access an existing captured base.
+  Only defenders can create objective blueprints. Direct field orders still work under **Orders → Engineers**.
+  Capture progress only counts in the current objective.
   Attacking squads consider visible fortifications when choosing routes. Squads defending the
   whole objective can occupy finished walls without moving soldiers assigned to a specific floor.
 - **Posts** opens the building planner.
@@ -331,7 +341,7 @@ Both players can buy during the game. Prices are set in `CATALOGUE` in game.js.
 | Logistics | M1083 supply truck (driver, two cab seats) | £1M | 1 |
 | Support | HMG team (M2 .50 cal gunner + assistant; holds under shellfire) | £500k | 2 |
 | Support | Sniper team (M2010 sniper + spotter who sees as far; holds under shellfire) | £500k | 2 |
-| Medical | Medic team (3 medics) | £1.5M | 3 |
+| Medical | Medic team (3 medics) | £500k | 3 |
 | Armour | M1A2 Abrams tank | £20M | 4 |
 | Logistics | CH-47 Chinook (2 pilots and 2 door gunners) | £50M | 4 |
 
@@ -370,8 +380,9 @@ roads behind them.
 - The **M252 medium mortar** moves with its nine soldiers. When they stop outdoors, they take 12 seconds
   to set up. Use **Fire mission** (R) for targets from 80 m to 5.9 km. It fires every four seconds.
   Moving the section cancels the mission. The mortar takes one crate space in a truck or Chinook.
-- An L118 pallet carries 48 rounds and an M252 pallet carries 144. The crews keep 10 or 24 rounds
-  of each kind ready respectively. Mortar crews carry four bombs per trip.
+- Smoke crates hold 24 rounds for the L118 and 72 for the M252. Both teams start with one smoke
+  crate's worth of rounds, split between ready stock and reserve. HE crates still hold 48 and 144.
+  The assigned L118 truck returns to the gun and unloads its crates automatically on resupply.
 - **Medics** use stretchers for incapacitated soldiers. They can also treat lesser injuries from blasts.
   For those injuries, a free medic within 40 m can restore 4 hp per second up to 80 hp.
 - **Combat engineers** complete defence blueprints once the matching supplies arrive.
