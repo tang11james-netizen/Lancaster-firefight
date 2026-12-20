@@ -7,6 +7,7 @@
 <title>Lancaster Firefight (prototype)</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="phone.css">
 </head>
 <body>
 <canvas id="map"></canvas>
@@ -28,6 +29,7 @@
     <div><button id="droneOut" aria-label="Zoom out">−</button><output id="droneZoom">1×</output><button id="droneIn" aria-label="Zoom in">+</button></div>
   </footer>
 </dialog>
+<button id="phoneShade" hidden aria-label="Dismiss menu"></button>
 <div id="topbar">
   <b class="brand">Lancaster Firefight</b>
   <button id="pauseBtn">Pause (Space)</button>
@@ -46,6 +48,12 @@
   </div>
   <span id="status"></span>
   <div id="helpSlot"></div>
+  <button id="phoneMenuBtn" hidden aria-label="More controls" aria-expanded="false" aria-controls="phoneTray">
+    <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <path d="M4 6h16M4 12h16M4 18h16"/><path d="M5 5l14 14M5 19L19 5"/>
+    </svg>
+  </button>
+  <div id="phoneTray" hidden></div>
 </div>
 <div id="panel">
   <div id="missionBar" hidden>
@@ -225,12 +233,12 @@
   <div id="planList"></div>
   <footer>Map zoom <button id="planOut" aria-label="Zoom out">−</button><button id="planIn" aria-label="Zoom in">+</button></footer>
 </aside>
-<div id="logiPanel" hidden><strong>Supply missions</strong><div id="logiList"></div></div>
+<div id="logiPanel" hidden><button id="closeLogi" hidden aria-label="Close logistics">×</button><strong>Supply missions</strong><div id="logiList"></div></div>
 <div id="bridgeCard" hidden></div>
 <div id="net" hidden></div>
 <div id="log"></div>
 <div id="loading">Loading Lancaster map data…</div>
-<div id="attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL). Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Mapzen/AWS Terrain Tiles</a> (SRTM and other sources)</div>
+<div id="attribution"><span>Map data </span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a><span> (ODbL). Elevation</span> · <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Mapzen/AWS Terrain Tiles</a><span> (SRTM and other sources)</span></div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+import { layoutPicker, setupPhone, focusPhone } from './phone.js';
 import { teamLog } from './net/sync.js';
 import { defenceZone } from './sim/stores.js';
 import { OBJECTIVE_LIMIT, defenderCount } from './sim/capacity.js';
@@ -71,6 +72,9 @@ function lobby() {
     const done = mode => { el.remove(); resolve(mode); };
     const home = err => {
       show(`<header><h2>Lancaster Firefight</h2></header><div class="body">${err ? `<p class="err">${esc(err)}</p>` : ''}
+        <div class="row lvl" role="group" aria-label="Screen layout">Layout
+          <button data-layout="standard">Standard</button><button data-layout="phone">Phone</button>
+        </div>
         <div class="row lvl">Map: ${[['full', 'Full map'], ['small', 'Small map']].map(([v, l]) => `<button data-size="${v}" class="${mapSize() === v ? 'on' : ''}">${l}</button>`).join('')}</div>
         <p class="mapNote" id="mapNote"></p>
         <label class="cpuOption"><input type="checkbox" id="computerHE" checked> Allow attacking computer HE missions</label>
@@ -81,6 +85,7 @@ function lobby() {
         <h3>Online teams · up to 4 per side</h3>
         <button id="lbHost">Host a team game</button>
         <div class="row"><input id="lbCode" maxlength="4" placeholder="Code" autocapitalize="characters" autocomplete="off" spellcheck="false"><button id="lbJoin">Join a game</button></div></div>`);
+      layoutPicker(el);
       const small = () => mapSize() === 'small';
       $('lbSolo').onclick = () => done({ kind: 'solo', team: 'blue', aiArtillery:$('computerHE').checked, small: small() });
       $('lbAttack').onclick = () => done({kind:'solo',team:'red',defendAI:true, small: small()});
@@ -221,7 +226,7 @@ async function start() {
   R.resize(); addEventListener('resize', R.resize); if (!mode.link) window.game.renderer = R;
   const blue = server.state.units.filter(u => u.team === TEAM), myBase = server.state.sides && server.state.sides[TEAM] && server.state.sides[TEAM].base;
   if (blue.length) { R.cam.x = blue.reduce((s, u) => s + u.x, 0) / blue.length + 60; R.cam.y = blue.reduce((s, u) => s + u.y, 0) / blue.length + 20; R.cam.zoom = 2.2; }
-  else if (myBase) { const foe = Object.entries(server.state.sides || {}).find(([t]) => t !== TEAM), fb = foe && foe[1].base, d = fb ? Math.hypot(fb.x - myBase.x, fb.y - myBase.y) || 1 : 1;
+  else if (myBase && !focusPhone(R.cam, null, myBase.x, myBase.y, 520, 520, .55)) { const foe = Object.entries(server.state.sides || {}).find(([t]) => t !== TEAM), fb = foe && foe[1].base, d = fb ? Math.hypot(fb.x - myBase.x, fb.y - myBase.y) || 1 : 1;
     R.cam.x = myBase.x + (fb ? (fb.x - myBase.x) / d * 400 : 0); R.cam.y = myBase.y + (fb ? (fb.y - myBase.y) / d * 400 : -400); R.cam.zoom = 0.45; }   // the defender starts at the army base: show it and the roads towards the enemy
 
   const selected = new Set(); const seenDead = new Set();
@@ -841,11 +846,14 @@ async function start() {
 
   // Invasion card: time left, the objective being fought for, and a chip per objective (tap one to look at it).
   const toggle = $('toggleObjectives'), details = $('objectiveDetails');
+  function showObjectives(open) {
+    details.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.querySelector('span').textContent = open ? '−' : '+';
+  }
   toggle.onclick = e => {
     e.stopPropagation();
-    details.hidden = !details.hidden;
-    toggle.setAttribute('aria-expanded', String(!details.hidden));
-    toggle.querySelector('span').textContent = details.hidden ? '+' : '−';
+    showObjectives(details.hidden);
   };
   let invKey = '';
   function updateInvasion(st) {
@@ -867,6 +875,7 @@ async function start() {
       if (!att) {orders.close(); plans.open(+b.dataset.obj);}
       else if (M.objective(+b.dataset.obj)) {orders.close(); return;}
       let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity; for (const [x, y] of q.poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      if (focusPhone(R.cam, plans.active() ? $('planner') : null, (x0+x1)/2, (y0+y1)/2, x1-x0+70, y1-y0+85, 2.5)) return;
       R.cam.zoom = Math.max(0.3, Math.min(2.5, (innerHeight * 0.45) / Math.max(40, y1 - y0), (innerWidth * 0.6) / Math.max(40, x1 - x0))); R.cam.x = (x0 + x1) / 2 - (plans.active() ? $('planner').offsetWidth/2 : 0) / R.cam.zoom;
       R.cam.y = (y0 + y1) / 2 - 68 / R.cam.zoom; });   // fit it, a little below the middle so its name shows
   }
@@ -1051,6 +1060,8 @@ async function start() {
         + `<div class="ud">${short} ${u.ammo}${u.mag!=null ? " · "+u.mag+" loaded" : ""} · ${u.frags} frag · ${u.smoke} smoke · ${doing2}${where ? ' · ' + where : ''}${stress}</div>`;
     }).join('') : 'No squad selected. Click a soldier to select his section; click him again for just his fire team.';
     $('stopBtn').hidden = !sel.length;
+    $('panel').classList.toggle('empty', !sel.length && !all && !focusPlace);
+    $('selection').classList.toggle('empty', !sel.length);
   }
 
   let last = performance.now(), panelT = 0, lastLog = 0;
@@ -1089,12 +1100,18 @@ async function start() {
     if ((panelT -= dt) <= 0) { updatePanel(); M.update(); plans.update(); updateInvasion(st); panelT = 0.2; }
     const m = Math.floor(st.time / 60), s = Math.floor(st.time % 60);
     $('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
+    $('pauseBtn').classList.toggle('paused', !!st.paused);
+    if (st.winner && $('phoneTray').contains($('status'))) {
+      $('status').classList.add('result');
+      $('topbar').append($('status'));
+    }
     $('pauseBtn').textContent = (st.paused ? 'Resume' : 'Pause') + KEYS(' (Space)');
     document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', +x.dataset.speed === server.speed));
-    $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory' : 'Defeat') + (st.winReason ? `: ${st.winReason}` : st.winner === TEAM ? ': area cleared' : '') : st.paused ? (M.view().rally && !mine().length ? TEAM === 'red' ? 'PAUSED · Place your HQ and rally posts, then buy' : firstObjectiveSetup(st,TEAM,0) ? 'PAUSED · Deploy at Objective 1 or the army base' : 'PAUSED · Buy at the army base, then resume' : 'PAUSED: give orders, then press Space') : `Enemies spotted: ${liveVisible.size}`;
+    $('status').textContent = st.winner ? (st.winner === TEAM ? 'Victory' : 'Defeat') + (st.winReason ? `: ${st.winReason}` : st.winner === TEAM ? ': area cleared' : '') : st.paused ? (M.view().rally && !mine().length ? TEAM === 'red' ? 'PAUSED · Place your HQ and rally posts, then buy' : firstObjectiveSetup(st,TEAM,0) ? 'PAUSED · Deploy at Objective 1 or the army base' : 'PAUSED · Buy at the army base, then resume' : (TOUCH ? 'PAUSED · Tap the top left button to resume' : 'PAUSED: give orders, then press Space')) : `Enemies spotted: ${liveVisible.size}`;
     if (st.log.length !== lastLog) { lastLog = st.log.length; $('log').innerHTML = teamLog(st,TEAM).slice(-5).map(l => `${Math.floor(l.t / 60)}:${String(Math.floor(l.t % 60)).padStart(2, '0')} ${esc(l.msg)}`).join('<br>'); }
     requestAnimationFrame(frame);
   }
+  setupPhone(M, plans, orders, showObjectives);
   if (!server.state.invasion?.prep) send({ type: 'pause', paused: true });
   requestAnimationFrame(frame);
 }

@@ -1,3 +1,4 @@
+import { focusPhone } from './phone.js';
 // Local draft routes stay on this device. Only a complete assault order goes
 // to the host, which validates the rally, squads, paths and transports together.
 import { FORMATIONS, musterPoints, seatCap } from './sim/game.js';
@@ -26,7 +27,11 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
   const current=()=>sites().find(p=>p.id===site);
   const markers=new Map();
   let refreshAt=0;
-  function aim(p) {if(p) {R.cam.x=p.x;R.cam.y=p.y;R.cam.zoom=Math.max(1.1,R.cam.zoom);}}
+  function aim(p) {
+    if (!p) return;
+    const zoom = Math.max(1.1, R.cam.zoom);
+    if (!focusPhone(R.cam, box, p.x, p.y, 1, 1, zoom)) Object.assign(R.cam, {x:p.x, y:p.y, zoom});
+  }
   function target(mode) {
     drag=null;tool=mode;hint='';pad.hidden=!tool;draft=[];
   }

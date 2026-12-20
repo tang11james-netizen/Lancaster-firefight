@@ -1,3 +1,4 @@
+import { focusPhone } from './phone.js';
 // Both sides use the same on-map shop with different deployment locations.
 import { attacking, openingDeployment, roadPin, captured, baseAt, supplySites } from './sim/attack.js';
 import { inRally, inNoPlayer } from './sim/invasion.js';
@@ -46,12 +47,18 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
       <div class="list">${sections.map(sec => `<h3>${esc(sec)}</h3>` + CATALOGUE.filter(c => c.section === sec && (!c.attackerOnly || attack)).map(c => `<div class="item" data-id="${c.id}">
         <span class="nm">${esc(c.name)}<span class="cost">${money(c.cost)}</span></span><button data-buy="${c.id}">Buy</button>
         <small>${c.men} ${c.men === 1 ? 'man' : 'men'}. ${esc(c.desc)} <em></em></small></div>`).join('')).join('')}</div></div></div>`;
-  // Dec 18 (Yusuf): the defender's deploy panel starts hidden (Deploy ▸ in the top bar opens it)
-  if (!attack) { el.classList.add('folded'); $('mFold').textContent = '▸'; }
+  const phone = document.body.classList.contains('phone');
+  function setFolded(folded) {
+    el.classList.toggle('folded', folded);
+    $('mFold').setAttribute('aria-expanded', String(!folded));
+    $('mFold').textContent = phone ? 'Deploy' : folded ? '▸' : '▾';
+  }
+  setFolded(!attack || phone);
   const touch = () => matchMedia('(pointer: coarse)').matches;
   const point = () => at && musterPoints(st()).find(q => q.id === at);
-  const reveal = () => { el.classList.remove('folded'); $('mFold').textContent='▾'; showBridge(null); };
+  const reveal = () => { setFolded(false); showBridge(null); };
   const focus = (p,zoom) => {
+    if (focusPhone(R.cam, el.querySelector('.body'), p.x, p.y, 1, 1, zoom)) return;
     R.cam.zoom=zoom;
     R.cam.x=p.x-Math.min(innerWidth*0.19,el.offsetWidth/2)/zoom;
     R.cam.y=p.y-50/zoom;
@@ -59,6 +66,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
   function focusSite(o) {
     const xs=o.poly.map(p=>p[0]), ys=o.poly.map(p=>p[1]);
     const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+    if (focusPhone(R.cam, el.querySelector('.body'), (x0+x1)/2, (y0+y1)/2, x1-x0+230, y1-y0+230, 2.2)) return;
     focus({x:(x0+x1)/2,y:(y0+y1)/2},Math.max(0.28,Math.min(2.2,
       (innerWidth-el.offsetWidth-32)/(x1-x0+230),innerHeight*0.58/(y1-y0+230))));
   }
@@ -164,7 +172,9 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
       $('mSupply').open=false; update(); return;
     }
     if (team === 'blue' && st().invasion) {
-      at = 'base'; const p = point(); R.cam.x = p.x; R.cam.y = p.y; R.cam.zoom = 1; update(); return;
+      at = 'base'; const p = point(); update();
+      if (!focusPhone(R.cam, el.querySelector('.body'), p.x, p.y, 1, 1, 1)) Object.assign(R.cam, {x:p.x, y:p.y, zoom:1});
+      return;
     }
     placing = !placing; if (placing) at = null; update(); };
   $('mHQ').onclick = () => {
@@ -186,7 +196,7 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
   };
   $('mClose').onclick = () => { at = null; update(); };
   $('mRemove').onclick = () => { if (at && at !== 'base') send({ type: 'removePost', id: at }); at = null; setTimeout(update, 50); };
-  $('mFold').onclick = () => { el.classList.toggle('folded'); $('mFold').textContent = el.classList.contains('folded') ? '▸' : '▾'; };
+  $('mFold').onclick = () => setFolded(!el.classList.contains('folded'));
   el.addEventListener('click', e => { const b = e.target.closest('button[data-buy]'); if (!b || !at) return; buy(point(),b.dataset.buy); setTimeout(update, 50); });
 
   // --- the bridge card ---
@@ -237,6 +247,6 @@ export function setupMuster({ server, team, map, terrain, R, send, cancelFocus }
     pickups:attack ? supplySites(st(),team) : [] } : null, bridge: bridge ? bridge.lines : null });
   update();
   if (initial() && st().sides[team]?.base) focus(st().sides[team].base,Math.max(0.75,Math.min(1.15,innerWidth/1320)));
-  const fold = () => { el.classList.add('folded'); $('mFold').textContent='▸'; };
+  const fold = () => setFolded(true);
   return { tap, point, flagAt, view, update, fold, objective, cancelPlacement, placing: () => placing && on() };
 }
