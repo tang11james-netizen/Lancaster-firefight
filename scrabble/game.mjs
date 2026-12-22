@@ -1,7 +1,7 @@
 // One Scrabble room: lobby, turns, the three-minute clock and the scores. Knows nothing about sockets:
 // it calls onChange() whenever players need to be sent a fresh view.
 import crypto from 'crypto';
-import { SIZE, RACK, MAX_PLAYERS, TILES, evaluate } from './public/rules.js';
+import { SIZE, RACK, MAX_PLAYERS, TILES, evaluate, speedPercent } from './public/rules.js';
 
 export const TURN_MS = 3 * 60 * 1000;
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -13,7 +13,7 @@ export class Game {
     Object.assign(this, { code, isWord, onChange, turnMs, phase: 'lobby', players: [], hostId: null, nextId: 1, timer: null });
     this.clear();
   }
-  clear() { Object.assign(this, { board: Array(SIZE * SIZE).fill(null), bag: [], turn: 0, turnNo: 0, deadline: 0, scoreless: 0, log: [], last: [], winners: [] }); }
+  clear() { Object.assign(this, { board: Array(SIZE * SIZE).fill(null), bag: [], turn: 0, turnNo: 0, deadline: 0, scoreless: 0, log: [], last: [], scored: null, winners: [] }); }
 
   join(rawName) {
     if (this.phase !== 'lobby') return { error: 'That game has already started. Ask them for the code to their next one.' };
@@ -83,9 +83,11 @@ export class Game {
     if (bad.length) return { error: `${bad.join(' and ')} ${bad.length > 1 ? 'are' : 'is'} not in the dictionary. Try another word.` };
     for (const p of placed) this.board[p.i] = { l: p.l, blank: p.blank };
     player.rack = player.rack.filter(t => !tiles.includes(t));
-    player.score += r.score; this.draw(player);
+    const percent = speedPercent(this.deadline - Date.now(), this.turnMs), speed = Math.round(r.score * percent / 100);
+    player.score += r.score + speed; this.draw(player);
+    this.scored = { turnNo, id: player.id, cells: r.words[0].cells, points: r.score + speed };   // for the stars on everyone's page
     this.last = placed.map(p => p.i); this.scoreless = 0;
-    this.say(`${player.name} played ${r.words.map(w => w.word).join(', ')} for ${r.score}.${r.bonus ? ' All seven tiles, 50 bonus!' : ''}`);
+    this.say(`${player.name} played ${r.words.map(w => w.word).join(', ')} for ${r.score + speed}.${speed ? ` That includes ${speed} for speed.` : ''}${r.bonus ? ' All seven tiles, 50 bonus!' : ''}`);
     if (!player.rack.length) this.finish(player); else this.advance();
     return {};
   }
@@ -142,9 +144,9 @@ export class Game {
 
   // What one player is allowed to see: never the bag's contents or anyone else's tiles.
   view(player) {
-    const { code, phase, board, last, log, hostId, winners, turnNo } = this;
+    const { code, phase, board, last, scored, log, hostId, winners, turnNo } = this;
     return {
-      t: 'state', code, phase, board, last, winners, turnNo, hostId, log: log.slice(-30), me: player.id, bag: this.bag.length, turn: this.current?.id ?? null,
+      t: 'state', code, phase, board, last, scored, winners, turnNo, hostId, log: log.slice(-30), me: player.id, bag: this.bag.length, turn: this.current?.id ?? null,
       msLeft: phase === 'playing' ? Math.max(0, this.deadline - Date.now()) : 0, turnMs: this.turnMs, rack: player.rack,
       players: this.players.map(p => ({ id: p.id, name: p.name, score: p.score, tiles: p.rack.length, online: p.online, left: p.left })),
     };

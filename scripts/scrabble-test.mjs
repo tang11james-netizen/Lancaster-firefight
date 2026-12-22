@@ -2,7 +2,7 @@
 import assert from 'assert/strict';
 import http from 'http';
 import { WebSocket } from 'ws';
-import { evaluate, TILES, CENTRE, premium } from '../scrabble/public/rules.js';
+import { evaluate, speedPercent, TILES, CENTRE, premium } from '../scrabble/public/rules.js';
 import { Game } from '../scrabble/game.mjs';
 import { createScrabble, isWord } from '../scrabble/server.mjs';
 
@@ -13,6 +13,8 @@ const lay = (board, placed) => { for (const p of placed) board[p.i] = { l: p.l, 
 // The bag and the board
 assert.equal(Object.values(TILES).reduce((a, [n]) => a + n, 0), 60);
 for (let i = 0; i < 225; i++) { const r = Math.floor(i / 15), c = i % 15; assert.equal(premium(i), premium(c * 15 + r)); assert.equal(premium(i), premium(224 - i)); }
+
+assert.deepEqual([180, 90, 60, 5, 0, -5].map(s => speedPercent(s * 1000, 180000)), [15, 8, 5, 0, 0, 0]);
 
 // Placing and scoring
 const empty = () => Array(225).fill(null);
@@ -53,12 +55,13 @@ const newGame = (n, turnMs = 60000) => {
   for (const junk of [null, 'x', [null], [{ i: -1, l: 'A' }], tiles('CAT', 0)]) assert.deepEqual(g.check(junk), []);
   assert(g.board.every(x => !x));
   assert.deepEqual(g.play(p, g.turnNo, mv), {});
-  assert.equal(p.score, 10); assert.equal(p.rack.length, 7); assert.equal(g.current, q);
+  assert.equal(p.score, 12); assert.equal(g.scored.points, 12); assert.match(g.log.at(-1), /for 12\. That includes 2 for speed/); assert.equal(p.rack.length, 7); assert.equal(g.current, q);
   assert.match(g.pass(q, g.turnNo - 1).error, /not your turn/);
   const ids = q.rack.slice(0, 3).map(t => t.id), bag = g.bag.length;
   assert.deepEqual(g.swap(q, g.turnNo, ids), {}); assert.equal(g.bag.length, bag); assert(!q.rack.some(t => ids.includes(t.id)));
   const v = JSON.stringify(g.view(p)); assert(!v.includes(r.token)); assert.equal(g.view(p).bag, g.bag.length);
   g.leave(r); assert.equal(g.current, p); assert.equal(g.bag.length + p.rack.length + q.rack.length, 60 - 3 + 0 + 0);
+  g.deadline = Date.now() + 1000;   // nearly out of time: no speed bonus
   g.bag = []; p.rack = [{ id: 1, l: 'S' }]; q.rack = [{ id: 2, l: 'Q' }]; const before = p.score;
   assert.deepEqual(g.play(p, g.turnNo, [{ id: 1, i: CENTRE + 3 }]), {});
   assert.equal(g.phase, 'over'); assert.equal(p.score, before + 6 + 10); assert.equal(q.score, -10); assert.deepEqual(g.winners, [p.id]);

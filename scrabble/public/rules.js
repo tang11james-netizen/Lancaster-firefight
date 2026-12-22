@@ -1,5 +1,8 @@
 // Board layout, tile values and move scoring. Used by the server (to judge moves) and by the page (to preview a score).
 export const SIZE = 15, CENTRE = 112, RACK = 7, MAX_PLAYERS = 6, BONUS = 50;
+// Playing quickly adds up to this percentage to the turn's points, shrinking steadily to nothing as the clock runs down.
+export const SPEED_MAX = 15;
+export const speedPercent = (msLeft, turnMs) => Math.round(SPEED_MAX * Math.min(1, Math.max(0, msLeft / turnMs)));
 // letter: [how many in the bag, points]. 60 tiles in all; '?' is a blank.
 export const TILES = {
   A: [5, 1], B: [1, 3], C: [1, 3], D: [2, 2], E: [7, 1], F: [1, 4], G: [2, 2], H: [1, 4], I: [5, 1], J: [1, 8], K: [1, 5], L: [2, 1], M: [1, 3], N: [4, 1],

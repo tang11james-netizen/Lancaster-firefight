@@ -1,5 +1,5 @@
 // The Scrabble page: home, lobby and board. The server holds the real game; this draws it and sends moves.
-import { SIZE, CENTRE, RACK, MAX_PLAYERS, evaluate, premium, points } from './rules.js';
+import { SIZE, CENTRE, RACK, MAX_PLAYERS, evaluate, premium, points, speedPercent } from './rules.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -107,15 +107,47 @@ function drawLobby() {
 const myTurn = () => S?.phase === 'playing' && S.turn === S.me;
 function update(s) {
   const was = S, wasMine = myTurn(); S = s; deadline = Date.now() + s.msLeft;
-  if (s.phase === 'lobby') { laid.clear(); order = []; picked.clear(); seenResults = ''; $('results').close(); document.title = `Lobby ${s.code}`; drawLobby(); show('lobby'); return; }
+  if (s.phase === 'lobby') { laid.clear(); order = []; picked.clear(); seenResults = ''; flying = null; $('results').close(); document.title = `Lobby ${s.code}`; drawLobby(); show('lobby'); return; }
   const have = new Map(s.rack.map(t => [t.id, t]));
   order = order.filter(t => have.has(t.id)); for (const t of s.rack) if (!order.some(o => o.id === t.id)) order.push(t);
   for (const [i, t] of laid) if (s.board[i] || !have.has(t.id)) laid.delete(i);   // someone took that square, or it was just played
   for (const id of picked) if (!have.has(id)) picked.delete(id);
   if (was?.turnNo !== s.turnNo || was?.phase !== s.phase) { note = ''; if (!myTurn()) stopSwap(); if ($('ask').open) $('ask').close(); }
   if (myTurn() && (!wasMine || was.turnNo !== s.turnNo)) beep(660, 880);
+  const fresh = was?.phase === 'playing' && s.scored && s.scored.turnNo !== was.scored?.turnNo;
+  if (fresh) flying = { id: s.scored.id, from: was.players.find(p => p.id === s.scored.id)?.score ?? 0 };
   show('game'); draw();
-  if (s.phase === 'over' && seenResults !== s.code + s.turnNo) { seenResults = s.code + s.turnNo; showResults(); }
+  const landed = fresh ? flyStars(s.scored) : Promise.resolve();
+  if (s.phase === 'over' && seenResults !== s.code + s.turnNo) { seenResults = s.code + s.turnNo; landed.then(() => { if (S?.phase === 'over') showResults(); }); }
+}
+
+// --- Stars: the points fly from the word to the player's name, and their score goes up as they land ---
+let flying = null;   // { id, from }: whose score is still showing the old number
+const chip = id => $('players').querySelector(`[data-id="${id}"]`);
+async function flyStars({ id, cells, points: gained }) {
+  const mine = flying, calm = document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches, to = chip(id);
+  if (!calm && to) {
+    $('players').scrollLeft = to.offsetLeft - $('players').offsetLeft - 6;
+    const v = $('view').getBoundingClientRect(), t = to.getBoundingClientRect(), many = Math.min(24, Math.max(5, gained)), clamp = (p, lo, hi) => Math.min(hi, Math.max(lo, p));
+    const x1 = t.left + Math.min(t.width / 2, 60) - 12, y1 = t.top + t.height / 2 - 12;
+    await Promise.all(Array.from({ length: many }, (_, k) => {
+      const q = squares[cells[k % cells.length]].getBoundingClientRect(), star = el('div', 'star-fly', '★');
+      const x0 = clamp(q.left + q.width / 2, v.left, v.right) - 12, y0 = clamp(q.top + q.height / 2, v.top, v.bottom) - 12;
+      const xm = (x0 + x1) / 2 + (Math.random() - .5) * 160, ym = (y0 + y1) / 2 - 30 + (Math.random() - .5) * 80;
+      const at = (x, y, s, r) => `translate(${x}px, ${y}px) scale(${s}) rotate(${r}deg)`;
+      star.setAttribute('aria-hidden', 'true'); document.body.append(star);
+      return star.animate([
+        { transform: at(x0, y0, 0, 0), easing: 'ease-out' }, { transform: at(x0, y0 - 14, 1.3, 40), offset: .2, easing: 'ease-in' },
+        { transform: at(xm, ym, 1.1, 180), offset: .6 }, { transform: at(x1, y1, .5, 360) },
+      ], { duration: 950, delay: k * 25, fill: 'both' }).finished.catch(() => {}).then(() => star.remove());
+    }));
+  }
+  if (flying === mine) flying = null;
+  draw();
+  const now = S && chip(id); if (calm || !now) return;
+  const r = now.getBoundingClientRect(), g = el('div', 'gain', `+${gained}`); g.style.left = `${r.left + r.width / 2}px`; g.style.top = `${r.top + 4}px`; document.body.append(g);
+  now.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.07)' }, { transform: 'scale(1)' }], 300);
+  g.animate([{ opacity: 1, translate: '0 0' }, { opacity: 1, offset: .6 }, { opacity: 0, translate: '0 -26px' }], { duration: 1100, fill: 'forwards' }).finished.catch(() => {}).then(() => g.remove());
 }
 const stopSwap = () => { if (swapping) { swapping = false; picked.clear(); } };
 
@@ -153,7 +185,8 @@ function draw() {
   }));
   $('players').replaceChildren(...S.players.map(p => {
     const li = el('li', p.id === S.turn ? 'turn' : p.left ? 'gone' : '');
-    li.append(el('span', '', p.id === S.me ? `${p.name} (you)` : p.name), el('b', '', p.score), el('small', '', p.left ? 'left' : p.online ? `${p.tiles} tiles` : 'away'));
+    li.dataset.id = p.id;
+    li.append(el('span', '', p.id === S.me ? `${p.name} (you)` : p.name), el('b', '', flying?.id === p.id ? flying.from : p.score), el('small', '', p.left ? 'left' : p.online ? `${p.tiles} tiles` : 'away'));
     return li;
   }));
   $('bag').textContent = `${S.bag} ${S.bag === 1 ? 'tile' : 'tiles'} left in the bag`;
@@ -197,9 +230,10 @@ function markWords(r) {
   return r.words.filter((w, k) => !checked.good[k]).map(w => w.word);
 }
 function tick() {
-  if (S?.phase !== 'playing') { $('clock').textContent = ''; return; }
+  if (S?.phase !== 'playing') { $('clock').textContent = $('speed').textContent = ''; return; }
   const s = Math.max(0, Math.ceil((deadline - Date.now()) / 1000)), low = s <= 30;
   $('clock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('clock').classList.toggle('low', low);
+  const fast = speedPercent(deadline - Date.now(), S.turnMs); $('speed').textContent = fast ? `Speed bonus +${fast}%` : '';
   if (low && s > 0 && myTurn() && warned !== S.turnNo) { warned = S.turnNo; beep(440, 440); }
 }
 setInterval(tick, 250);
