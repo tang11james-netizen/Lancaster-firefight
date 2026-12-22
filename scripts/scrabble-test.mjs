@@ -49,6 +49,9 @@ const newGame = (n, turnMs = 60000) => {
   assert.match(g.play(p, g.turnNo, [mv[0], mv[0]]).error, /not on your rack/);
   assert.match(g.play(p, g.turnNo, [{ id: 101, i: CENTRE }, { id: 100, i: CENTRE + 1 }]).error, /AC is not in/);
   assert.equal(g.current, p); assert.equal(p.rack.length, 7);
+  assert.deepEqual(g.check(tiles('CAT', CENTRE)), [true]); assert.deepEqual(g.check(tiles('XQ', CENTRE)), [false]);
+  for (const junk of [null, 'x', [null], [{ i: -1, l: 'A' }], tiles('CAT', 0)]) assert.deepEqual(g.check(junk), []);
+  assert(g.board.every(x => !x));
   assert.deepEqual(g.play(p, g.turnNo, mv), {});
   assert.equal(p.score, 10); assert.equal(p.rack.length, 7); assert.equal(g.current, q);
   assert.match(g.pass(q, g.turnNo - 1).error, /not your turn/);

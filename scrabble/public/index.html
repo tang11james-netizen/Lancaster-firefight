@@ -42,9 +42,13 @@
     <p id="clock" role="timer">3:00</p>
   </div>
   <ol id="players"></ol>
-  <div id="board" role="group" aria-label="Board"></div>
+  <div id="view"><div id="board" role="group" aria-label="Board"></div></div>
   <div id="tray">
-    <p id="hint" role="status"></p>
+    <div id="under">
+      <button id="zoomOut" aria-label="Zoom out">−</button>
+      <p id="hint" role="status"></p>
+      <button id="zoomIn" aria-label="Zoom in">+</button>
+    </div>
     <div id="rack" role="group" aria-label="Your tiles"></div>
     <div id="actions">
       <button id="shuffle">Shuffle</button>

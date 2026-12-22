@@ -10,6 +10,7 @@ let seat = null;          // { code, token }: my place in a game, kept so a refr
 let order = [];           // my tiles, in the order I like them
 let laid = new Map();     // square -> { id, l, blank }: tiles I have put down but not played
 let picked = new Set();   // tile ids tapped on the rack (one to place, or several while swapping)
+let checked = { key: '', good: null };   // the server's answer on whether the words I have laid are real
 let swapping = false, note = '', deadline = 0, seenResults = '', warned = 0;
 
 // --- Connection ---
@@ -36,9 +37,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && se
 function receive(m) {
   if (m.t === 'seat') {
     seat = { code: m.code, token: m.token }; store(sessionStorage, 'scrabble-seat', seat); store(localStorage, 'scrabble-seat', seat);
-    $('offline').hidden = true; homeMessage('');
+    $('offline').hidden = true; homeMessage(''); checked = { key: '', good: null };
   } else if (m.t === 'state') update(m);
   else if (m.t === 'error') { note = m.msg; if (S?.phase === 'lobby') $('lobbyMsg').textContent = m.msg; else draw(); }
+  else if (m.t === 'checked') { if (m.key === checked.key) { checked.good = m.good; draw(); } }
   else if (m.t === 'refused') { homeMessage(m.msg); }
   else if (m.t === 'gone') goHome(m.msg);
 }
@@ -46,6 +48,7 @@ function goHome(msg = '') {
   seat = S = null; store(sessionStorage, 'scrabble-seat', null); store(localStorage, 'scrabble-seat', null);
   if (ws) { ws.onclose = null; ws.close(); ws = null; }
   clearTimeout(retry); order = []; laid.clear(); picked.clear(); swapping = false;
+  setZoom(1, 0, 0);
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
   $('offline').hidden = true; $('resume').hidden = true; document.title = 'Scrabble with friends';
   show('home'); homeMessage(msg);
@@ -142,7 +145,8 @@ function draw() {
     if (t) { const f = tileFace(t); if (mine) f.classList.add('mine'); else if (S.last.includes(i)) f.classList.add('last'); b.append(f); b.setAttribute('aria-label', `${place}: ${t.l}`); }
     else { b.textContent = i === CENTRE ? '★' : NAMES[premium(i)]?.[0] || ''; b.setAttribute('aria-label', `${place}${NAMES[premium(i)] ? ', ' + NAMES[premium(i)][1] : ''}`); }
   });
-  $('rack').replaceChildren(...onRack().map(t => {
+  const rackKey = onRack().map(t => `${t.id}${t.l}${picked.has(t.id) ? '*' : ''}`).join();   // rebuilt only when it changes, so a tap under way is not lost
+  if ($('rack').dataset.key !== rackKey) $('rack').dataset.key = rackKey, $('rack').replaceChildren(...onRack().map(t => {
     const f = tileFace(t, 'button'); f.type = 'button'; f.dataset.id = t.id;
     f.setAttribute('aria-label', t.l === '?' ? 'Blank tile' : t.l); f.setAttribute('aria-pressed', picked.has(t.id));
     if (picked.has(t.id)) f.classList.add('picked'); return f;
@@ -160,9 +164,11 @@ function draw() {
 
   // The hint line and the buttons
   let hint = note, bad = !!note; const r = laid.size && !swapping ? move() : null;
+  const wrong = markWords(r);
   if (!hint) {
     if (over) hint = '';
     else if (swapping) hint = 'Tap the tiles you want to swap. Swapping uses your turn.';
+    else if (wrong.length) { hint = `${wrong.join(' and ')} ${wrong.length > 1 ? 'are' : 'is'} not in the dictionary.`; bad = true; }
     else if (r) hint = r.error || r.words.map(w => `${w.word} ${w.score}`).join(' + ') + (r.bonus ? ` + ${r.bonus} bonus` : '');
     else hint = myTurn() ? 'Drag tiles onto the board, or tap a tile and then a square.' : S.log[S.log.length - 1] || '';
   }
@@ -170,8 +176,25 @@ function draw() {
   $('shuffle').textContent = swapping ? 'Cancel' : laid.size ? 'Take back' : 'Shuffle';
   $('swap').disabled = $('pass').disabled = !myTurn() || swapping;
   $('play').textContent = over ? 'Results' : swapping ? `Swap ${picked.size || ''}` : r && !r.error ? `Play for ${r.score}` : 'Play';
-  $('play').disabled = !over && (!myTurn() || (swapping ? !picked.size : !r || !!r.error));
+  $('play').disabled = !over && (!myTurn() || (swapping ? !picked.size : !r || !!r.error || wrong.length > 0));
   tick();
+}
+// Asks the server about the words just laid, outlines the real ones in green with their points, and returns the others.
+function markWords(r) {
+  for (const e of $('board').querySelectorAll('.word, .points')) e.remove();
+  if (!r?.words) { checked = { key: '', good: null }; return []; }
+  const tiles = [...laid].map(([i, t]) => ({ i, l: t.l, blank: t.blank })), key = `${S.turnNo}:${JSON.stringify(tiles)}`;
+  if (checked.key !== key) { checked = { key, good: null }; send({ t: 'check', key, tiles }); }
+  if (!checked.good) return [];
+  const box = (cls, r0, c0, rows, cols) => { const e = el('div', cls), u = 100 / SIZE; Object.assign(e.style, { top: `${r0 * u}%`, left: `${c0 * u}%`, height: `${rows * u}%`, width: `${cols * u}%` }); $('board').append(e); return e; };
+  r.words.forEach((w, k) => {
+    if (!checked.good[k]) return;
+    const n = w.cells.length, across = w.cells[1] === w.cells[0] + 1, row = Math.floor(w.cells[0] / SIZE), col = w.cells[0] % SIZE;
+    box('word', row, col, across ? 1 : n, across ? n : 1);
+    const start = across ? col : row, at = start + n < SIZE ? start + n : Math.max(0, start - 1);   // after the word, or before it at the edge
+    box('points', across ? row : at, across ? at : col, 1, 1).append(el('b', '', w.score + (k ? 0 : r.bonus)));
+  });
+  return r.words.filter((w, k) => !checked.good[k]).map(w => w.word);
 }
 function tick() {
   if (S?.phase !== 'playing') { $('clock').textContent = ''; return; }
@@ -218,13 +241,14 @@ function toRack(id, x) {   // back to the rack, at the spot it was dropped
 let drag = null, dragged = false;
 const inside = (box, x, y, pad = 0) => x >= box.left - pad && x <= box.right + pad && y >= box.top - pad && y <= box.bottom + pad;
 function squareAt(x, y) {
-  const b = $('board').getBoundingClientRect(); if (!inside(b, x, y, 6)) return -1;
+  if (!inside($('view').getBoundingClientRect(), x, y, 6)) return -1;
+  const b = $('board').getBoundingClientRect();
   const at = v => Math.min(SIZE - 1, Math.max(0, Math.floor(v * SIZE)));
   return at((y - b.top) / b.height) * SIZE + at((x - b.left) / b.width);
 }
 document.addEventListener('pointerdown', e => {
   dragged = false;
-  if (!S || S.phase !== 'playing' || swapping || drag || e.button) return;
+  if (!S || S.phase !== 'playing' || swapping || drag || e.button || fingers.size > 1) return;
   const f = e.target.closest('#rack .tile, .tile.mine'); if (!f) return;
   const id = f.dataset.id ? +f.dataset.id : laid.get(+f.parentElement.dataset.i)?.id; if (id == null) return;
   drag = { id, x: e.clientX, y: e.clientY, pointer: e.pointerId, on: false, lift: e.pointerType === 'mouse' ? 0 : 34 };
@@ -238,12 +262,16 @@ document.addEventListener('pointermove', e => {
     $('ghost').className = g.className; $('ghost').replaceChildren(...g.childNodes); $('ghost').hidden = false;
   }
   drag.tx = e.clientX; drag.ty = e.clientY - drag.lift;   // on touch the tile floats above the finger so you can see the square
-  $('ghost').style.transform = `translate(${drag.tx - 26}px, ${drag.ty - 26}px)`;
+  const half = $('board').getBoundingClientRect().height / SIZE / 2;   // the tile sits just above the yellow square, so neither hides the other
+  $('ghost').style.transform = `translate(${drag.tx - 26}px, ${drag.ty - 56 - half}px)`;
   document.querySelector('.lifted')?.classList.remove('lifted');
   (document.querySelector(`#rack [data-id="${drag.id}"]`) || squares[[...laid].find(([, t]) => t.id === drag.id)?.[0]]?.firstChild)?.classList?.add('lifted');
+  aim();
+});
+function aim() {
   const i = squareAt(drag.tx, drag.ty); document.querySelector('.aim')?.classList.remove('aim');
   if (i >= 0 && !S.board[i]) squares[i].classList.add('aim');
-});
+}
 function endDrag(e, drop) {
   if (!drag || e.pointerId !== drag.pointer) return;
   const d = drag; drag = null; if (!d.on) return;
@@ -268,6 +296,54 @@ $('board').addEventListener('click', e => {
   if (id != null && !S.board[i]) place(id, i);
   else if (laid.has(i)) { laid.delete(i); changed(); }
 });
+
+// --- Zoom: pinch, mouse wheel or the + and - buttons. One finger (or the mouse) moves a zoomed board. ---
+const MAX_ZOOM = 3, zoom = { by: 1, x: 0, y: 0 }, fingers = new Map();
+let pan = null;
+function setZoom(by, x, y) {
+  const w = $('view').clientWidth, keep = v => Math.min(0, Math.max(w * (1 - zoom.by), v));
+  zoom.by = Math.min(MAX_ZOOM, Math.max(1, by)); zoom.x = keep(x); zoom.y = keep(y);
+  $('board').style.transform = zoom.by > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.by})` : '';
+  $('view').classList.toggle('zoomed', zoom.by > 1); $('zoomOut').disabled = zoom.by <= 1; $('zoomIn').disabled = zoom.by >= MAX_ZOOM;
+}
+function zoomAt(by, px, py) {   // px, py: the spot in the view that stays still
+  by = Math.min(MAX_ZOOM, Math.max(1, by)); const k = by / zoom.by; setZoom(by, px - (px - zoom.x) * k, py - (py - zoom.y) * k);
+}
+function zoomButton(k) {   // towards the tiles I have laid, or the middle of what is showing
+  const w = $('view').clientWidth, cell = w / SIZE * zoom.by, on = [...laid.keys()]; let x = w / 2, y = w / 2;
+  if (on.length && k > 1) { x = zoom.x + cell * (on.reduce((a, i) => a + i % SIZE, 0) / on.length + .5); y = zoom.y + cell * (on.reduce((a, i) => a + Math.floor(i / SIZE), 0) / on.length + .5); }
+  zoomAt(zoom.by * k, x, y);
+}
+$('zoomIn').onclick = () => zoomButton(1.5); $('zoomOut').onclick = () => zoomButton(1 / 1.5);
+$('view').addEventListener('wheel', e => { e.preventDefault(); const v = $('view').getBoundingClientRect(); zoomAt(zoom.by * Math.exp(-e.deltaY * .002), e.clientX - v.left, e.clientY - v.top); }, { passive: false });
+const grip = () => { const v = $('view').getBoundingClientRect(), p = [...fingers.values()], [a, b = a] = p; return { x: (a.x + b.x) / 2 - v.left, y: (a.y + b.y) / 2 - v.top, gap: Math.hypot(a.x - b.x, a.y - b.y) }; };
+$('view').addEventListener('pointerdown', e => {
+  if (e.button || fingers.size > 1) return;
+  try { e.target.releasePointerCapture(e.pointerId); } catch {}
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 2 && drag) endDrag({ pointerId: drag.pointer }, false);   // a second finger means zoom, not move the tile
+  pan = { ...grip(), from: { ...zoom }, moving: fingers.size === 2 };
+});
+document.addEventListener('pointermove', e => {
+  if (!fingers.has(e.pointerId)) return;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (drag || !pan) return;
+  const g = grip();
+  if (!pan.moving) { if (zoom.by <= 1 || Math.hypot(g.x - pan.x, g.y - pan.y) < 7) return; pan.moving = true; }
+  dragged = true;
+  const by = Math.min(MAX_ZOOM, Math.max(1, pan.from.by * (fingers.size === 2 && pan.gap ? g.gap / pan.gap : 1))), k = by / pan.from.by;
+  setZoom(by, g.x - (pan.x - pan.from.x) * k, g.y - (pan.y - pan.from.y) * k);
+});
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, e => {
+  if (fingers.delete(e.pointerId)) pan = fingers.size ? { ...grip(), from: { ...zoom }, moving: true } : null;
+});
+setInterval(() => {   // holding a tile near the edge of a zoomed board moves the board along
+  if (!drag?.on || zoom.by <= 1) return;
+  const v = $('view').getBoundingClientRect(), near = 26; if (!inside(v, drag.tx, drag.ty)) return;
+  const push = (p, lo, hi) => (p < lo + near ? 7 : p > hi - near ? -7 : 0), dx = push(drag.tx, v.left, v.right), dy = push(drag.ty, v.top, v.bottom);
+  if (dx || dy) { setZoom(zoom.by, zoom.x + dx, zoom.y + dy); aim(); }
+}, 30);
+new ResizeObserver(() => setZoom(zoom.by, zoom.x, zoom.y)).observe($('view'));
 
 // --- Buttons ---
 function ask(text, yes, then) { $('askText').textContent = text; $('askYes').textContent = yes; $('askYes').onclick = () => { $('ask').close(); then(); }; $('ask').showModal(); }

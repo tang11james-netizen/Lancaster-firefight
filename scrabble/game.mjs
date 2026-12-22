@@ -62,6 +62,12 @@ export class Game {
     return tiles.every(Boolean) ? tiles : null;
   }
 
+  // Which of the words made by these tiles are real, in evaluate()'s order. For the page's green outlines; changes nothing.
+  check(tiles) {
+    const ok = Array.isArray(tiles) && tiles.length <= RACK && tiles.every(t => Number.isInteger(t?.i) && t.i >= 0 && t.i < SIZE * SIZE && /^[A-Z]$/.test(t.l));
+    const r = ok ? evaluate(this.board, tiles.map(t => ({ i: t.i, l: t.l, blank: !!t.blank }))) : {};
+    return (r.words || []).map(w => this.isWord(w.word));
+  }
   play(player, turnNo, moves) {
     const no = this.notNow(player, turnNo); if (no) return no;
     const tiles = this.takeTiles(player, Array.isArray(moves) ? moves.map(m => m?.id) : null);

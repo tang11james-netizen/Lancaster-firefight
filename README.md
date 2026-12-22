@@ -835,6 +835,7 @@ A separate game on the same site, at `/scrabble`. One person makes a game and se
 - 60 tiles, shared out in roughly the usual proportions (`scrabble/public/rules.js`), 7 on each rack.
 - 3 minutes a turn, timed by the server. Running out of time passes the turn and nothing on the board is played.
 - Words not in the dictionary are refused and you can try again until your time is up.
+- Real words you lay are outlined in green with their points beside them. Pinch, scroll or use + and - to zoom the board.
 - The game ends when someone uses their last tile with the bag empty, or after two rounds with no score.
 - Games live in the server's memory, so a restart or a new deploy ends any game in progress.
 

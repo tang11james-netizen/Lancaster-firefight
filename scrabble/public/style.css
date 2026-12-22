@@ -35,7 +35,7 @@ input::placeholder { color: #77786c; }
 
 /* Game: phone and upright iPad first */
 #game {
-  --board: min(100vw - 12px, 100dvh - 292px); --rt: min(56px, (100vw - 48px) / 7);
+  --board: min(100vw - 12px, 100dvh - 314px); --rt: min(56px, (100vw - 48px) / 7);
   min-height: 100dvh; display: grid; justify-content: center; align-content: start; gap: 8px;
   grid-template: "status" "players" "board" "tray" "side" / minmax(0, calc(100vw - 12px));
   padding: max(6px, env(safe-area-inset-top)) 6px max(10px, env(safe-area-inset-bottom));
@@ -52,12 +52,14 @@ input::placeholder { color: #77786c; }
 #players span { white-space: nowrap; font-size: .9rem; }
 #players small { display: none; }
 
-#board { --cell: calc(var(--board) / 15); grid-area: board; justify-self: center; width: var(--board); height: var(--board); display: grid; grid-template-columns: repeat(15, 1fr); grid-template-rows: repeat(15, 1fr); gap: 1px; background: var(--grid); border: 1px solid var(--grid); border-radius: 4px; user-select: none; -webkit-user-select: none; }
+#view { --cell: calc(var(--board) / 15); grid-area: board; justify-self: center; width: var(--board); height: var(--board); overflow: hidden; border-radius: 4px; touch-action: pan-y; }
+#view.zoomed { touch-action: none; cursor: grab; }
+#board { position: relative; transform-origin: 0 0; width: 100%; height: 100%; display: grid; grid-template-columns: repeat(15, 1fr); grid-template-rows: repeat(15, 1fr); gap: 1px; background: var(--grid); border: 1px solid var(--grid); border-radius: 4px; user-select: none; -webkit-user-select: none; }
 .sq { position: relative; min-height: 0; min-width: 0; padding: 0; border: 0; border-radius: 0; background: var(--square); color: var(--ink); font-size: calc(var(--cell) * .3); font-weight: 700; line-height: 1; display: grid; place-items: center; }
 .sq:focus-visible { outline-offset: -3px; outline-color: #000; z-index: 2; }
 .sq.T { background: var(--T); color: #fff; } .sq.D { background: var(--D); } .sq.t { background: var(--t); color: #fff; } .sq.d { background: var(--d); }
 .sq.star { font-size: calc(var(--cell) * .75); }
-.sq.aim { box-shadow: inset 0 0 0 3px var(--ink); }
+.sq.aim { background: #ffd400; color: var(--ink); box-shadow: 0 0 0 2px var(--ink); z-index: 2; }
 
 .tile { display: grid; place-items: center; background: var(--tile); color: var(--ink); border-radius: calc(var(--cell) * .12); box-shadow: inset 0 calc(var(--cell) * -.08) 0 var(--edge); font-size: calc(var(--cell) * .62); font-weight: 700; line-height: 1; padding-right: calc(var(--cell) * .1); }
 .tile.blank { padding-right: 0; }
@@ -67,13 +69,20 @@ input::placeholder { color: #77786c; }
 .sq > .tile.last { background: #ffd876; }
 .sq > .tile.mine { outline: 2px solid var(--go); outline-offset: -1px; z-index: 1; touch-action: none; }
 
+/* Words that are in the dictionary: a green outline, with the points in the square after the word */
+.word { position: absolute; z-index: 3; pointer-events: none; border: max(2px, calc(var(--cell) * .08)) solid #12913f; border-radius: calc(var(--cell) * .14); }
+.points { position: absolute; z-index: 4; pointer-events: none; display: grid; place-items: center; }
+.points b { min-width: 86%; padding: 0 .25em; border-radius: 99px; background: #0d7a34; color: #fff; font-size: max(11px, calc(var(--cell) * .42)); line-height: 1.55; text-align: center; }
+
 #tray { grid-area: tray; display: grid; align-content: start; gap: 8px; justify-items: center; }
+#under { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px; width: min(100%, 560px); }
+#under button { padding: 0; font-size: 1.4rem; line-height: 1; }
 #hint { min-height: 1.4em; text-align: center; font-size: .95rem; color: var(--soft); }
 #hint.bad { color: #ffc9b8; }
 #rack { --cell: var(--rt); display: flex; justify-content: center; gap: 4px; min-width: calc(var(--rt) * 7 + 24px); min-height: var(--rt); touch-action: none; user-select: none; -webkit-user-select: none; }
 #rack .tile { position: relative; width: var(--rt); height: var(--rt); min-height: 0; padding: 0 calc(var(--cell) * .1) 0 0; border: 0; touch-action: none; }
 #rack .tile.picked { transform: translateY(-7px); outline: 3px solid var(--go); }
-#rack .tile.lifted, .sq > .tile.lifted { opacity: .25; }
+#rack .tile.lifted, .sq > .tile.lifted { opacity: 0; }
 #actions { display: flex; gap: 6px; width: min(100%, 460px); }
 #actions button { flex: 1 1 auto; padding: 8px 10px; }
 #play { flex-grow: 2 !important; min-width: 118px; }
@@ -86,7 +95,7 @@ input::placeholder { color: #77786c; }
 /* Computer and sideways iPad: scores and moves beside the board */
 @media (min-width: 800px) and (orientation: landscape) {
   #game {
-    --board: min(100dvh - 172px, 100vw - 330px); --rt: 50px; column-gap: 22px; height: 100dvh; padding: 12px;
+    --board: min(100dvh - 194px, 100vw - 330px); --rt: 50px; column-gap: 22px; height: 100dvh; padding: 12px;
     grid-template: "board status" auto "board players" auto "board side" minmax(0, 1fr) "tray side" auto / var(--board) 280px;
   }
   #status { display: block; } #clock { font-size: 3rem; }

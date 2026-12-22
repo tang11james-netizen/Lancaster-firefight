@@ -81,6 +81,7 @@ export function createScrabble({ turnMs, maxRooms = MAX_ROOMS } = {}) {
       const g = room.game; let r = null;
       if (m.t === 'start') r = g.start(player);
       else if (m.t === 'play') r = g.play(player, m.turnNo, m.tiles);
+      else if (m.t === 'check') { send(ws, { t: 'checked', key: m.key, good: g.check(m.tiles) }); return; }
       else if (m.t === 'swap') r = g.swap(player, m.turnNo, m.ids);
       else if (m.t === 'pass') r = g.pass(player, m.turnNo);
       else if (m.t === 'again') r = g.again(player);
