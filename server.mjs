@@ -8,7 +8,6 @@ import { fileURLToPath } from 'url';
 import os from 'os';
 import zlib from 'zlib';
 import { WebSocketServer } from 'ws';
-import { createScrabble } from './scrabble/server.mjs';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 const port = Number(process.env.PORT ?? 8080);
@@ -24,13 +23,11 @@ input,button{font:inherit;padding:12px;border-radius:6px;border:1px solid #777}b
 <body><form method="post" action="/login"><b>Lancaster Firefight</b><label>Password<br><input type="password" name="pw" autofocus style="width:100%;box-sizing:border-box"></label>${bad ? '<p>Wrong password, try again.</p>' : ''}<button>Play</button></form></body></html>`;
 
 const ZIP = new Set(['.json', '.js', '.html', '.css', '.svg']), gz = new Map();
-const scrabble = createScrabble();
 const pathOf = req => { try { return decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return null; } };   // null: a malformed address
 const server = http.createServer(async (req, res) => {
   let urlPath = pathOf(req);
   if (urlPath === null) { res.writeHead(400).end('Bad address'); return; }
   if (urlPath === '/healthz') { res.writeHead(200).end('ok'); return; }
-  if (scrabble.http(req, res, urlPath)) return;   // before the password: friends only need the game code
   if (PASSWORD && urlPath === '/login' && req.method === 'POST') {
     let body = ''; req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
     req.on('end', () => {
@@ -65,7 +62,6 @@ const tell = (ws, m) => { if (ws && ws.readyState === 1) ws.send(typeof m === 's
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4 << 20, perMessageDeflate: { threshold: 512 } });
 server.on('upgrade', (req, socket, head) => {
   const path = pathOf(req);
-  if (scrabble.upgrade(req, socket, head, path)) return;
   if (path !== '/play' || !allowed(req)) { socket.destroy(); return; }
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
 });
