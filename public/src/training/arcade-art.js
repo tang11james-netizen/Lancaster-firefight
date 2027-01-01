@@ -11,35 +11,69 @@ function picture(file) {
 const basin = picture('basin.jpg'), rover = picture('rover.png');
 export const artReady = Promise.allSettled([basin.decode(), rover.decode()]);
 
-// A fixed decorative print on the glass, independent of the game simulation.
-export function drawGlass(g, x, y, radius) {
+export const ZOOM = 2.7;
+
+// Redraw from the original sprite so the magnified tank stays sharp.
+export function drawGlass(g, x, y, radius, scene, type) {
   g.save();
-  g.translate(x,y);
-  g.scale(radius / 250, radius / 250);
-  const lens = g.createRadialGradient(0,0,110,0,0,250);
-  for (const [n,color] of [[0,'#92b5ce30'],[.76,'#6592b642'],[.92,'#1926358a'],[.97,'#101114ee'],[1,'#050608']]) lens.addColorStop(n,color);
-  g.fillStyle = lens;
-  g.beginPath(); g.arc(0,0,250,0,Math.PI*2); g.fill();
-  g.lineWidth=13; g.strokeStyle='#171717'; g.stroke();
-  g.lineWidth=2; g.strokeStyle='#494848'; g.stroke();
-  g.strokeStyle='#171e22'; g.lineWidth=1.35;
-  const line=(a,b,c,d)=>{g.moveTo(a,b);g.lineTo(c,d);};
+  g.translate(x, y);
   g.beginPath();
-  for(let k=-5;k<=5;k++) line(k*25,-46,k*25,9);
-  for(let k=0;k<4;k++) line(-125,k*18-46,125,k*18-46);
-  line(-11,-89,11,-89); line(0,-100,0,-78);
-  line(0,8,0,137);
-  for(const v of [64,116]){
-    line(-125,v,125,v);
-    for(let k=-5;k<=5;k++) line(k*25,v,k*25,v-(k%2?6:3));
+  g.arc(0, 0, radius, 0, Math.PI * 2);
+  g.clip();
+  g.save();
+  g.scale(ZOOM, ZOOM);
+  g.translate(-x, -y);
+  scene(false);
+  g.restore();
+  g.scale(radius / 250, radius / 250);
+  const lens = g.createRadialGradient(0, 0, 82, 0, 0, 250);
+  for (const [n, color] of [[0,'#73979527'], [.7,'#42595755'], [.9,'#152323ae'], [.98,'#070c0dfc'], [1,'#020405']])
+    lens.addColorStop(n, color);
+  g.fillStyle = lens;
+  g.fillRect(-250, -250, 500, 500);
+  // Decorative broken lattice with a clear window in the middle.
+  g.beginPath();
+  const line = (a,b,c,d) => { g.moveTo(a,b); g.lineTo(c,d); };
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      const u = side * (68 + i*22);
+      line(u, -44, u, 44);
+      line(side*58, i*18-36, side*166, i*18-36);
+    }
+    for (const v of [82, 119]) {
+      line(side*18, v, side*132, v);
+      for (let i = 1; i < 6; i++) line(side*i*22, v, side*i*22, v-6);
+    }
   }
-  g.moveTo(26,32);g.quadraticCurveTo(49,51,112,50);
+  g.strokeStyle = '#101d20c9';
+  g.lineWidth = 1.6;
   g.stroke();
-  g.strokeStyle='#b33923';g.lineWidth=2;g.strokeRect(-136,-54,11,67);
-  g.fillStyle='#181918';g.font='bold 10px system-ui';g.textAlign='center';
-  for (let i=-5;i<=5;i++) if(i) g.fillText(Math.abs(i),25*i,21);
-  for (let i=0;i<4;i++) g.fillText('ABCD'[i],-130,16*i-41);
-  g.fillStyle='#d74c27';g.beginPath();g.arc(0,0,3,0,7);g.fill();
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#0e181ce6';
+  g.beginPath(); g.roundRect(-51,-193,102,39,14); g.fill();
+  g.fillStyle = '#f4f9ee'; g.font = 'bold 24px system-ui';
+  g.fillText(ZOOM + '×', 0, -173);
+  g.fillStyle = '#0e181ce6';
+  g.beginPath(); g.roundRect(-108,146,216,45,16); g.fill();
+  g.font = 'bold 22px system-ui';
+  g.fillStyle = type.color;
+  g.fillText(type.symbol + '  ' + type.name.toUpperCase(), 0, 168);
+  g.strokeStyle = type.color; g.lineWidth = 5;
+  g.shadowColor = '#000'; g.shadowBlur = 3;
+  g.beginPath();
+  for (const side of [-1, 1]) {
+    const u = side * 174;
+    g.moveTo(u-side*13,-48); g.lineTo(u,-48); g.lineTo(u,48); g.lineTo(u-side*13,48);
+  }
+  g.stroke();
+  g.font = 'bold 27px system-ui';
+  g.fillText(type.symbol, 0, 0);
+  g.restore();
+  g.save();
+  g.beginPath(); g.arc(x,y,radius,0,Math.PI*2);
+  g.lineWidth = 9; g.strokeStyle = '#0b1011'; g.stroke();
+  g.lineWidth = 1; g.strokeStyle = '#485052'; g.stroke();
   g.restore();
 }
 

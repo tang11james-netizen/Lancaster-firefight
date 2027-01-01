@@ -88,3 +88,7 @@
 #training.arcade .tGuide ul { margin:0 0 14px; padding:0; list-style:none; } #training.arcade .tGuide li { margin-bottom:4px; }
 @media (max-width:600px) { #training .aScore { font-size:14px; padding:6px 10px; } }
 @media (max-height:500px) and (orientation:landscape) { #training.arcade .tTop, #training.arcade .tTop .tTools { flex-wrap:nowrap; gap:6px; } #training.arcade .tTop button { padding:6px 9px; font-size:14px; white-space:nowrap; } #training.arcade .tTop .tTools small { display:none; } }
+#training.arcade .tSymbol { margin-right:4px; text-shadow:0 1px 2px #000, 0 0 2px #111; }
+@media (max-width:380px), (max-height:500px) and (max-width:610px) {
+  #training.arcade .tTop button[data-rocket] { padding-inline:5px; font-size:13px; }
+}

@@ -3,14 +3,14 @@
 export const TANK = { long: 4, tall: 1.5 }, EYE = 2.4, NEAR = 20, FAR = 80, TANKS = 10, TRIES = 3;   // sizes and eye height in hops, distances in hops
 const PACE = 2.4;   // how fast a tank drives, hops per second
 // Ring n fits round a tank exactly `hops` away. A rocket's colour is also the ring that leads a moving tank for it.
-export const RINGS = [{ hops: 20, color: '#ffffff' }, { hops: 40, color: '#ff5fb0' }, { hops: 60, color: '#4fd8ff' }, { hops: 80, color: '#a4ff4d' }];
+export const RINGS = [{ hops: 20, color: '#ffda35' }, { hops: 40, color: '#5da7ff' }, { hops: 60, color: '#ff524c' }, { hops: 80, color: '#a4ff4d' }];
 export const ringSize = hops => TANK.long / 2 / hops;   // radius in radians
-const rocket = (name, hops, bend, splash, points, words) => ({ name, hops, bend, splash, points, words, color: RINGS.find(r => r.hops === hops).color, speed: PACE / ringSize(hops) });
+const rocket = (name, symbol, hops, bend, splash, points, words) => ({ name, symbol, hops, bend, splash, points, words, color: RINGS.find(r => r.hops === hops).color, speed: PACE / ringSize(hops) });
 // bend: how far the path turns down, radians per hop; splash: how far the pop reaches, hops.
 export const ROCKETS = {
-  comet: rocket('Comet', 60, 0.0011, 0.3, 10, 'Fastest and flattest, with a small pop. It forgives a poor distance.'),
-  firefly: rocket('Firefly', 40, 0.002, 0.6, 12, 'Medium speed, medium drop, medium pop.'),
-  bumble: rocket('Bumble', 20, 0.0034, 1.2, 15, 'Slow, flies in a high curve and makes a big pop. It needs a good distance.'),
+  comet: rocket('Comet', '◆', 60, 0.0011, 0.3, 10, 'Fastest and flattest, with a small pop. It forgives a poor distance.'),
+  firefly: rocket('Firefly', '✦', 40, 0.002, 0.6, 12, 'Medium speed, medium drop, medium pop.'),
+  bumble: rocket('Bumblebee', '●', 20, 0.0034, 1.2, 15, 'Slow, flies in a high curve and makes a big pop. It needs a good distance.'),
 };
 
 // Where the tank's middle is, hops to the right of straight ahead, after t seconds; dir is the way it drives then.
