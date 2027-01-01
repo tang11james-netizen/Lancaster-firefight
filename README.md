@@ -545,9 +545,10 @@ by Lancaster Castle. Clear them out.
 
 ## Training mode: judging range
 
-**Training: judge the range** on the first screen opens an open-grassland practice ground (nothing is fired).
+**Training: Trijicon ACOG sight** on the first screen opens an open-grassland practice ground (nothing is fired).
 Drag the ACOG sight over the Figure 11 style target, compare the target's width with the marks, enter the range and
 press **Check range** to see the true one. **Look closer**, the wheel or a pinch enlarges the view through the sight.
+Tap the view (or Space) to lower the rifle out of the way; tap a spot to bring the sight up there.
 Arrow keys move the sight finely, digits and Enter answer. Targets stand at every 50 m from 100 to 800 m.
 
 Code: `public/src/training/` (`range.js` ground, marks and scoring; `scene.js` paints the landscape; `sight.js` draws the
