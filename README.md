@@ -555,7 +555,9 @@ Targets stand or crouch, at every 10 m, in the middle half of the screen and nev
 The Target menu picks standing, crouching or both. Levels: **Basic** (100-800 m, drawn boards, a soldier when crouching), **Hard**
 (photo-like soldiers, 100-1200 m), **Muzzle flash** (400-1200 m, no Find target: the soldier fires, and the flash at the muzzle is followed by
 the bullet passing and then the bang, each after its real delay) and a **Chevron lesson** on the lower chevrons (drum left at 400 or
-1000 m, the soldier exactly at each chevron's range for the AK-47). The soldiers in `public/assets/training/` are
+1000 m, the soldier exactly at each chevron's range for the AK-47). The M4 also comes with a **holographic sight** (1x, 68 minute ring, 1 minute dot,
+set for 50 m; figures from the maker's manual and FAQ). Ranging with it: feet on the dot, and a standing soldier reaches the ring at
+170 m, a crouching one at 120 m; half the gap is twice as far. Its targets are nearer (50-400, 50-600 and 200-600 m). The soldiers in `public/assets/training/` are
 invented people made with an image generator. Crouching is taken as 1.14 m tall with the same shoulder width, so the ACOG's bars work
 unchanged and a PSO-1 reading is cut by a third.
 

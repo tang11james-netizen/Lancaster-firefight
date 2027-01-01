@@ -1,7 +1,7 @@
 // Checks the training mode: targets, marks, scoring, words, and how the bullets fly.
 import assert from 'assert';
-import { GUNS, CHEVRONS, onLine, shoot, hold, incoming, chevronRange, chevronWords } from '../public/src/training/ballistics.js';
-import { TARGET, LEVELS, DROP, BARS, wide, shape, reading, nextTarget, inView, judge, tell, tellPso, tellFlash, pointsAt, FINDER, points, group, tellGroup, place, STEP } from '../public/src/training/range.js';
+import { GUNS, CHEVRONS, onLine, shoot, hold, incoming, chevronRange, chevronWords, dotWords } from '../public/src/training/ballistics.js';
+import { TARGET, LEVELS, DROP, BARS, wide, shape, reading, nextTarget, inView, judge, tell, tellPso, tellFlash, tellHolo, HOLO, gapRange, share, pointsAt, FINDER, points, group, tellGroup, place, STEP } from '../public/src/training/range.js';
 
 // Every range gets a fair share of targets, always in full view and near the middle, on phones and wide screens.
 for (const [name, level] of Object.entries(LEVELS).filter(([, l]) => !l.lesson)) for (const half of [0.08, 0.15, 0.25]) {
@@ -59,4 +59,12 @@ assert.strictEqual(pointsAt(0), 10); assert.strictEqual(pointsAt(0.5), 7);
 for (const pose of ['stand', 'crouch']) for (let i = 0; i < 100; i++) assert.strictEqual(nextTarget(0.2, [], LEVELS.hard, Math.random, pose).pose, pose);
 for (const zero of [400, 1000]) for (const n of [1, 2, 3]) { const r = chevronRange(GUNS.ak, zero, n); assert(r > zero); near(-onLine(GUNS.ak, zero, r).y / r * 1000, CHEVRONS[n], 0.05, 'chevron'); for (const half of [0.08, 0.25]) assert(inView(nextTarget(half, [], { min: r, max: r, real: true }).az, r)); }
 assert.strictEqual(chevronWords(7.2), 'on the third chevron'); assert.strictEqual(chevronWords(5.9), 'between the second and third chevrons'); assert.strictEqual(chevronWords(12.4), 'just below the lowest chevron');
+// The holographic sight: the gap from dot to ring, the guide's pictures, its nearer targets, and where its bullets go.
+near(HOLO.ring, 9.89, 0.01, 'half of 68 minutes'); near(HOLO.tick * 3, HOLO.ring, 0.15, 'a tick is a third of the gap');
+assert.strictEqual(gapRange('stand'), 170); assert.strictEqual(gapRange('crouch'), 120);
+for (const [pose, r, s] of [['stand', 90, 2], ['stand', 170, 1], ['stand', 340, 1 / 2], ['stand', 510, 1 / 3], ['crouch', 60, 2], ['crouch', 120, 1], ['crouch', 230, 1 / 2], ['crouch', 350, 1 / 3]]) near(share(place(0, r, pose)) / s, 1, 0.05, `${pose} at ${r} m`);
+for (let r = 50; r <= 600; r += STEP) for (const pose of ['stand', 'crouch']) assert(!/undefined|NaN/.test(tellHolo(place(0, r, pose)) + dotWords(GUNS.holo, r)));
+for (let r = 50; r <= 200; r += 10) assert.strictEqual(dotWords(GUNS.holo, r), 'on the middle of the chest');
+assert.strictEqual(dotWords(GUNS.holo, 300), '30 cm above the middle of the chest'); assert.strictEqual(dotWords(GUNS.holo, 400), '80 cm above the middle of the chest');
+for (const l of Object.values(LEVELS).filter(l => l.holo)) { let recent = []; const level = { ...l, min: l.holo[0], max: l.holo[1] }, all = new Set(); for (let i = 0; i < 400; i++) { const t = nextTarget(0.08, recent, level); assert(t.range >= level.min && t.range <= level.max && inView(t.az, t.range)); all.add(t.range); recent = [t, ...recent].slice(0, 3); } assert(all.size > (level.max - level.min) / STEP * 0.8); }
 console.log('Training checks passed.');

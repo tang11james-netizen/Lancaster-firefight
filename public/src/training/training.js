@@ -2,13 +2,13 @@
 // Levels: drawn boards, real-looking soldiers out to 1200 m, or the same soldiers firing, to be found by their muzzle flash,
 // and a lesson on the PSO-1's lower chevrons.
 // Drag the sight over the target, read its marks, enter the range to see the true one, and fire five rounds.
-import { FINDER, LEVELS, POSES, MUZZLE, shape, reading, nextTarget, place, judge, tell, tellPso, tellFlash, points, pointsAt, group, tellGroup, ground } from './range.js';
-import { GUNS, NAMES, shoot, hold, incoming, chevronRange, chevronWords } from './ballistics.js';
+import { FINDER, LEVELS, POSES, MUZZLE, shape, reading, nextTarget, place, judge, tell, tellPso, tellFlash, tellHolo, share, HOLO, points, pointsAt, group, tellGroup, ground } from './range.js';
+import { GUNS, NAMES, shoot, hold, incoming, chevronRange, chevronWords, dotWords } from './ballistics.js';
 import { paint } from './scene.js';
-import { drawTarget, drawBody, BODY, drawReticle, drawExample, drawCard, holdOver } from './sight.js';
+import { drawTarget, drawBody, BODY, HOOD, drawReticle, drawExample, drawCard, holdOver } from './sight.js';
 
-// Both sights are 4x: through the lens everything is four times as large as beside it, also when the view is enlarged.
-const LENS = 0.0375, POWER = 4, HORIZON = 0.42, ROUNDS = 5;   // half the lens's view in radians, magnification, skyline's place on the screen
+// The ACOG and PSO-1 are 4x: through the lens everything is four times as large as beside it, also when the view is enlarged.
+const LENS = 0.0375, POWER = 4, WINDOW = 0.06, CLOSE = 2.2, HORIZON = 0.42, ROUNDS = 5;   // half the lens's view in radians, magnification, half the holographic window's width in radians and how much its picture is enlarged to fill the screen, skyline's place on the screen
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 // The chevron lesson: a drum setting left alone, and the soldier at the range where one chevron is exactly right.
 const LESSON = [400, 1000].flatMap(zero => [1, 2, 3].map(n => ({ zero, n, range: chevronRange(GUNS.ak, zero, n) })));
@@ -28,6 +28,13 @@ const HELP = {
     <p>In between, hold in between: at 1100 m the chest goes just above the third chevron. On the SVD rifle, which this sight was made for, they mean 1100, 1200 and 1300 m. The AK-47's slower bullet falls faster, so here they are closer.</p>
     <p>They also save time nearer in. Leave the drum at 400, and the same chevrons reach these ranges without touching it:</p>${chevronRow(400)}
     <p><button data-do="practise" class="go">Practise the chevrons</button></p>`,
+  holo: `<p>This sight doesn't magnify, so the target looks the same size inside the window as beside it. The ring is 68 minutes of angle across and the dot is 1 minute, always, so you can measure with them.</p>
+    <p>Put the dot on the soldier's feet and see how far up towards the ring the head comes. Standing, a soldier fills the gap from the dot to the ring at 170 m. Half the gap is twice as far, a third is three times as far.</p>
+    <div class="tExamples four">${[[90, 'Fills the whole ring'],[170, 'Fills the gap'],[340, 'Half the gap'],[510, 'A third']].map(([r, t]) => `<figure><canvas data-range="${r}" data-pose="stand" data-real="1"></canvas><figcaption>${t}<br>${r} m</figcaption></figure>`).join('')}</div>
+    <h3>Crouching target</h3><p>A crouching soldier is a third shorter, so the same picture means a third nearer. The gap is full at 120 m, half full at 230 m and a third full at 350 m.</p>
+    <div class="tExamples four">${[[60, 'Fills the whole ring'],[120, 'Fills the gap'],[230, 'Half the gap'],[350, 'A third']].map(([r, t]) => `<figure><canvas data-range="${r}" data-pose="crouch" data-real="1"></canvas><figcaption>${t}<br>${r} m</figcaption></figure>`).join('')}</div>
+    <p>The short ticks outside the ring are a third of the gap long, so use one as your ruler for "a third".</p>
+    <h3>Shooting</h3><p>The sight is set for 50 m, and the bullet then stays within a few centimetres of the dot out to 200 m: put the dot on the middle of the chest. At 300 m hold 30 cm higher, on the face. At 400 m hold 80 cm above the chest. Use Look closer for small targets: it enlarges everything, like leaning in to the screen. With this sight, targets are 50 to 400 m away on Basic, 50 to 600 m on Hard and 200 to 600 m on Muzzle flash.</p>`,
 };
 
 export function openTraining(onExit) {
@@ -53,7 +60,7 @@ export function openTraining(onExit) {
       <span class="tTools"><button data-do="again">Shoot again</button><button data-do="next" class="go">Next target</button></span></div></dialog>`;
   document.body.append(el);
   const $ = s => el.querySelector(s), canvas = $('canvas'), g = canvas.getContext('2d'), guide = $('.tGuide'), card = $('.tCard');
-  const clean = drawTarget(), bodies = { acog: drawBody('acog'), pso: drawBody('pso') };
+  const clean = drawTarget(), bodies = { acog: drawBody('acog'), pso: drawBody('pso'), holo: drawBody('holo') };
   const board = document.createElement('canvas'); board.width = clean.width; board.height = clean.height;   // the target with its holes
   // Pictures by name, each with smaller copies so a far soldier is not drawn from a huge one.
   const pics = { board: [board] }, load = name => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const all = []; let w = i.width, h = i.height, from = i; while (h > 6) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.round(h); const q = c.getContext('2d'); q.imageSmoothingQuality = 'high'; q.drawImage(from, 0, 0, c.width, c.height); all.push(c); from = c; w /= 2; h /= 2; } pics[name] = all; ok(); }; i.onerror = no; i.src = `assets/training/${name}.png`; });
@@ -66,8 +73,11 @@ export function openTraining(onExit) {
   let lowered = false, down = 0, last = 0;   // the rifle out of the way: down runs from 0 (at the eye) to 1 (out of view)
   let gun = GUNS.m4, drum = 300, left = ROUNDS, shots = [], flying = [], puffs = [], trails = [], kick = 0, kickSide = 1, kicked = 0, firedAt = -1e9, turn = 0;
   const tally = { shots: 0, near: 0, sum: 0 };
-  try { if (localStorage.getItem('lancaster-training-gun') === 'ak') gun = GUNS.ak; } catch {}
-  const pso = () => gun.scope === 'pso';
+  try { gun = GUNS[localStorage.getItem('lancaster-training-gun')] || gun; } catch {}
+  const pso = () => gun.scope === 'pso', holo = () => gun.scope === 'holo';
+  if (holo()) zoom = CLOSE;
+  const limits = () => { const l = LEVELS[level]; return holo() && l.holo ? { ...l, min: l.holo[0], max: l.holo[1] } : l; };   // no magnification: nearer targets
+  const size = () => holo() ? zoom + (1 - zoom) * down : zoom;   // with that rifle lowered, the whole ground comes back into view
 
   function resize() {
     const r = $('.tView').getBoundingClientRect(); W = r.width; H = r.height; dpr = Math.min(2, devicePixelRatio || 1);
@@ -97,7 +107,7 @@ export function openTraining(onExit) {
     card.close(); if (answer) zoomTo(before);   // back to the player's own view
     answer = null; guess = ''; goal = null; puffs = []; fresh();
     lesson = LEVELS[level].lesson ? LESSON[step = (step + 1) % LESSON.length] : null;
-    const want = lesson ? { ...LEVELS[level], min: lesson.range, max: lesson.range } : LEVELS[level];
+    const want = lesson ? { ...LEVELS[level], min: lesson.range, max: lesson.range } : limits();
     if (mark) recent = [mark, ...recent].slice(0, 3);
     mark = nextTarget(Math.min(reach() * 0.5, 0.25), lesson ? recent.slice(0, 1).map(m => ({ ...m, range: -1e9 })) : recent, want, Math.random, pics.crouch ? pose || null : 'stand'); quiet(); if (firing()) enemy(1800);
     if (lesson) teach();
@@ -105,7 +115,7 @@ export function openTraining(onExit) {
   }
   function show() {
     $('#tGuess').textContent = guess ? guess + ' m' : '– m'; $('[data-do=check]').disabled = !(+guess > 0);
-    $('.tScore').textContent = tally.shots ? `${tally.near} of ${tally.shots} within 50 m · average miss ${Math.round(tally.sum / tally.shots)} m` : `${gun.name}, ${gun.sight} 4×, ${gun.ammo}. Tap the view to lower or raise the rifle.`;
+    $('.tScore').textContent = tally.shots ? `${tally.near} of ${tally.shots} within 50 m · average miss ${Math.round(tally.sum / tally.shots)} m` : `${gun.name}, ${gun.sight} ${gun.power}×, ${gun.ammo}. Tap the view to lower or raise the rifle.`;
     for (const b of el.querySelectorAll('[data-gun]')) b.setAttribute('aria-pressed', GUNS[b.dataset.gun] === gun);
     $('.tDrum').hidden = !pso(); $('.tDrum output').textContent = drum + ' m';
     $('[data-do=find]').disabled = firing(); $('.tFire').disabled = !ready || !left; $('.tFire small').textContent = left ? `${left} left` : 'empty';
@@ -129,6 +139,10 @@ export function openTraining(onExit) {
     const add = (tag, text) => { const n = document.createElement(tag); n.textContent = text; box.append(n); };
     add('strong', `True range: ${mark.range} m`); add('span', `${answer.grade}. You said ${+guess} m${answer.miss ? `, ${answer.where}` : ''}.`);
     if (LEVELS[level].flash) add('span', tellFlash(mark.range));
+    if (holo()) {   // the feet on the dot, or on the foot of the ring when it is too near for that
+      add('span', `${tellHolo(mark)} To shoot, put the dot ${dotWords(gun, mark.range)}.`); quiet(); lower(false);
+      goal = limit({ az: mark.az, el: mark.base + (share(mark) > 1.15 ? HOLO.ring / 1000 : 0) }); zoomTo(Math.max(zoom, mark.range > 250 ? 3.5 : CLOSE)); show(); draw(); return;
+    }
     const h = hold(gun, mark.range), r = reading(mark), finder = pso() && r >= 200 && r <= 1000 && !LEVELS[level].flash, down = (h.below * 1000).toFixed(0);
     add('span', `${finder || !LEVELS[level].flash ? (pso() ? tellPso(mark) : tell(mark.range)) + ' ' : ''}${pso() ? `The drum is now set to ${h.zero} m.${h.below ? ` To shoot, put the chest ${chevronWords(h.below * 1000)}${finder ? '' : ', as shown'}.` : ''}` : mark.range > 800 ? `To shoot, hold the target ${down} thousandths below the tip, as shown.` : ''}`);
     quiet(); lower(false); if (pso()) drum = h.zero;
@@ -137,16 +151,17 @@ export function openTraining(onExit) {
     zoomTo(pso() ? Math.max(1.7, Math.min(zoom, 2)) : Math.max(zoom, mark.range < 200 ? 1 : mark.range > 1000 ? 1.8 : 2.4)); show(); draw();
   }
   function take(k) {
-    if (GUNS[k] === gun || !ready) return; if (lesson) setLevel('hard'); gun = GUNS[k]; try { localStorage.setItem('lancaster-training-gun', k); } catch {}
+    if (GUNS[k] === gun || !ready) return; if (lesson) setLevel('hard'); const was = holo(); gun = GUNS[k]; if (was !== holo()) { zoomTo(holo() ? CLOSE : 1); before = zoom; } try { localStorage.setItem('lancaster-training-gun', k); } catch {}
+    const l = limits(); if (mark.range < l.min || mark.range > l.max) return next();   // out of this sight's reach
     fresh(); if (answer) explain(); show(); draw();
   }
   async function setLevel(k) {
     const pick = $('.tLevel');
     if (LEVELS[k].real && !pics.crouch) { $('.tWait').hidden = false; $('.tWait').textContent = 'Loading the soldiers…'; try { await soldiers(); } catch { k = level; $('.tHear').textContent = 'The soldiers could not be loaded. Check the connection and try again.'; } $('.tWait').hidden = ready; if (closed) return; }
-    level = k; pick.value = k; step = -1; if (LEVELS[k].lesson) { gun = GUNS.ak; try { localStorage.setItem('lancaster-training-gun', 'ak'); } catch {} } try { localStorage.setItem('lancaster-training-level', k); } catch {}
+    level = k; pick.value = k; step = -1; if (LEVELS[k].lesson) { if (holo()) before = 1, zoomTo(1); gun = GUNS.ak; try { localStorage.setItem('lancaster-training-gun', 'ak'); } catch {} } try { localStorage.setItem('lancaster-training-level', k); } catch {}
     if (ready) { mark = null; next(); }
   }
-  const zoomTo = z => { zoom = clamp(z, 1, 3.5); const b = $('[data-do=closer]'); b.setAttribute('aria-pressed', zoom > 1.2); b.textContent = zoom > 1.2 ? 'Normal view' : 'Look closer'; draw(); };
+  const zoomTo = z => { zoom = clamp(z, 1, 3.5); const b = $('[data-do=closer]'), big = zoom > (holo() ? CLOSE + 0.1 : 1.2); b.setAttribute('aria-pressed', big); b.textContent = big ? 'Normal view' : 'Look closer'; draw(); };
 
   // --- Shooting ---
   let audio = null, bang = null, whistle = null, hiss = null;
@@ -226,7 +241,7 @@ export function openTraining(onExit) {
     }
     const lit = performance.now() - flashAt;
     if (lit >= 0 && lit < 130) {   // muzzle flash, a little longer and larger than life so a slow screen still shows it
-      const r = Math.max(ppr === near * zoom ? 3 : 7, 0.45 * k) * (1 - lit / 260), fx = tx + MUZZLE[mark.pose].x * k, fy = ty - MUZZLE[mark.pose].y * k, q = g.createRadialGradient(fx, fy, 0, fx, fy, r * 2); q.addColorStop(0, 'rgba(255,255,235,1)'); q.addColorStop(0.35, 'rgba(255,214,110,.95)'); q.addColorStop(1, 'rgba(255,140,40,0)');
+      const r = Math.max(ppr === near * size() ? 3 : 7, 0.45 * k) * (1 - lit / 260), fx = tx + MUZZLE[mark.pose].x * k, fy = ty - MUZZLE[mark.pose].y * k, q = g.createRadialGradient(fx, fy, 0, fx, fy, r * 2); q.addColorStop(0, 'rgba(255,255,235,1)'); q.addColorStop(0.35, 'rgba(255,214,110,.95)'); q.addColorStop(1, 'rgba(255,140,40,0)');
       g.fillStyle = q; g.beginPath(); g.arc(fx, fy, r * 2, 0, 7); g.fill(); g.fillStyle = 'rgba(255,240,190,.95)'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, t = i % 2 ? r * 0.4 : r * (i % 4 ? 1.3 : 1.9); g.lineTo(fx + Math.cos(a) * t, fy + Math.sin(a) * t); } g.fill();
     }
     for (const p of puffs) { const a = Math.max(0, now - p.t) / 1100, r = (0.25 + a * 0.9) * ppr / p.d; g.fillStyle = `rgba(150,124,84,${(0.75 * (1 - a)).toFixed(2)})`; g.beginPath(); g.ellipse(x + (p.az - az) * ppr, y + (e - p.el) * ppr - r * 0.8, r * 0.8, r, 0, 0, 7); g.fill(); }
@@ -260,10 +275,15 @@ export function openTraining(onExit) {
     kick = still.matches ? 0 : Math.exp(-Math.max(0, now - kicked) / 90); if (kick < 0.01) kick = 0; else draw();
     const jolt = { az: aim.az + kick * 0.003 * kickSide, el: aim.el + kick * 0.009 };
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-    const x0 = X(aim.az), y0 = Y(aim.el), wide = near * zoom;
-    world([far], wide, x0, y0, aim.az, aim.el, now); tracers(wide, x0, y0, aim.az, aim.el, 0.5);
+    const x0 = X(aim.az), y0 = Y(aim.el), wide = near * size();
+    world(holo() ? [far, ...sharp] : [far], wide, x0, y0, aim.az, aim.el, now); tracers(wide, x0, y0, aim.az, aim.el, holo() ? 0.8 : 0.5);
     if (down === 1) return;
     // Lowering it swings the lens down over the nearer ground.
+    if (holo()) {
+      const w = WINDOW * near * zoom, k = w / HOOD.half * (1 + kick * 0.03), t = HOOD.tall * k, x = x0 + (jolt.az - aim.az) * wide, y = y0 - (jolt.el - aim.el) * wide + down * down * (3 - 2 * down) * (H - y0 + t * 1.6);
+      g.save(); g.beginPath(); g.roundRect(x - w, y - t, w * 2, t * 2, 44 * k); g.clip(); g.fillStyle = 'rgba(120,150,170,.10)'; g.fillRect(x - w, y - t, w * 2, t * 2); g.translate(x, y); drawReticle(g, wide / 1000, 0, 'holo'); g.restore();
+      g.drawImage(bodies.holo, x - HOOD.x * k, y - HOOD.y * k, HOOD.w * k, HOOD.h * k); return;
+    }
     const ease = down * down * (3 - 2 * down), r = R * zoom, drop = ease * (H - y0 + r * 2.4), x = x0 + (jolt.az - aim.az) * wide + ease * r * 0.35, y = y0 - (jolt.el - aim.el) * wide + drop, k = r / BODY.r * (1 + kick * 0.03), ppr = scope * zoom;   // looking closer enlarges the whole picture, so the sight stays 4x
     const az = jolt.az + ease * r * 0.35 / wide, e = jolt.el - drop / wide;
     g.drawImage(bodies[gun.scope], x - BODY.cx * k, y - BODY.cy * k, BODY.w * k, BODY.h * k);
@@ -291,14 +311,14 @@ export function openTraining(onExit) {
   canvas.onpointerup = e => {
     held.delete(e.pointerId); if (!tap || !ready) return;
     const quick = e.timeStamp - tap.t < 400, r = canvas.getBoundingClientRect(), tx = tap.x - r.left, ty = tap.y - r.top; tap = null; if (!quick) return;
-    if (lowered) goal = limit({ az: aim.az + (tx - X(aim.az)) / near / zoom, el: aim.el - (ty - Y(aim.el)) / near / zoom });
+    if (lowered) goal = limit({ az: aim.az + (tx - X(aim.az)) / near / size(), el: aim.el - (ty - Y(aim.el)) / near / size() });
     lower(!lowered);
   };
   canvas.addEventListener('wheel', e => { e.preventDefault(); zoomTo(zoom * Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
   const examples = () => { for (const c of guide.querySelectorAll('canvas')) { const m = place(0, +c.dataset.range, c.dataset.pose, !!c.dataset.real); if (!m.real || pics[m.pose]) drawExample(c, m.real ? pics[m.pose][0] : clean, m, dpr, gun.scope, +(c.dataset.chevron || -1)); } };
   const acts = {
-    exit: close, check, next, fire, closer: () => zoomTo(zoom > 1.2 ? 1 : pso() ? 1.7 : 2.4),
+    exit: close, check, next, fire, closer: () => zoomTo(holo() ? (zoom > CLOSE + 0.1 ? CLOSE : 3.5) : zoom > 1.2 ? 1 : pso() ? 1.7 : 2.4),
     again: () => { card.close(); fresh(); show(); draw(); },
     find: () => { if (ready && !firing()) { lower(false); goal = { az: mark.az + 0.006, el: mark.base + 0.009 }; draw(); } },
     guide: () => { guide.querySelector('h2').textContent = `${gun.name} with the ${gun.sight} sight`; guide.querySelector('div').innerHTML = HELP[gun.scope]; guide.showModal(); guide.scrollTop = 0; examples(); },
