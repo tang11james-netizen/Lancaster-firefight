@@ -44,7 +44,7 @@ export function openTraining(onExit) {
   let far = null, sharp = null, ready = false, closed = false, painted = 0;
   let aim = { az: 0, el: -0.03 }, zoom = 1, goal = null, mark = null, guess = '', answer = null, frame = 0, before = 1;
   let lowered = false, down = 0, last = 0;   // the rifle out of the way: down runs from 0 (at the eye) to 1 (out of view)
-  let gun = GUNS.m4, drum = 300, left = ROUNDS, shots = [], flying = [], puffs = [], kick = 0, kickSide = 1, kicked = 0, firedAt = -1e9, turn = 0;
+  let gun = GUNS.m4, drum = 300, left = ROUNDS, shots = [], flying = [], puffs = [], trails = [], kick = 0, kickSide = 1, kicked = 0, firedAt = -1e9, turn = 0;
   const tally = { shots: 0, near: 0, sum: 0 };
   try { if (localStorage.getItem('lancaster-training-gun') === 'ak') gun = GUNS.ak; } catch {}
   const pso = () => gun.scope === 'pso';
@@ -71,7 +71,7 @@ export function openTraining(onExit) {
     if (reach() > painted + 0.001 && painted < 0.55) build();
   }
 
-  const fresh = () => { turn++; left = ROUNDS; shots = []; flying = []; const q = board.getContext('2d'); q.clearRect(0, 0, board.width, board.height); q.drawImage(clean, 0, 0); };
+  const fresh = () => { turn++; left = ROUNDS; shots = []; flying = []; trails = []; const q = board.getContext('2d'); q.clearRect(0, 0, board.width, board.height); q.drawImage(clean, 0, 0); };
   function next() {
     if (!ready) return;
     card.close(); if (answer) zoomTo(before);   // back to the player's own view
@@ -129,6 +129,9 @@ export function openTraining(onExit) {
     const px = (shot.x / TARGET.w + 0.5) * clean.width, py = (0.5 - shot.y / TARGET.h) * clean.height;
     if (!short && clean.getContext('2d').isPointInPath(clean.outline, px, py)) { shot.score = points(px, py); end = { ...p, d: mark.range }; }
     flying.push({ at: now + (end ? end.t : 2) * 1000, shot, end, px, py });
+    // The tracer: this bullet's own path as seen from the eye, with the time it passes each point.
+    const line = [], stop = end ? end.d : 1280; for (let d = 6; ; d = Math.min(stop, d + Math.max(1.5, d * 0.03))) { const q = spot(d); line.push({ az: q.x / d, el: q.h / d, t: now + q.t * 1000 }); if (d >= stop) break; }
+    trails.push({ line, end: line.at(-1).t, rgb: gun === GUNS.ak ? '90,255,120' : '255,84,40' });
     kick = 1; kicked = now; kickSide = Math.random() < 0.5 ? -1 : 1; show(); draw();
   }
   function land(now) {
@@ -137,7 +140,7 @@ export function openTraining(onExit) {
       if (f.shot.score) { const q = board.getContext('2d'); q.fillStyle = '#f2ede0'; q.beginPath(); q.arc(f.px, f.py, 4.6, 0, 7); q.fill(); q.fillStyle = '#050505'; q.beginPath(); q.arc(f.px, f.py, 2.8, 0, 7); q.fill(); }
       else if (f.end) puffs.push({ az: f.end.x / f.end.d, el: f.end.h / f.end.d, d: f.end.d, t: now });
     }
-    flying = flying.filter(f => f.at > now); puffs = puffs.filter(p => now - p.t < 1100);
+    flying = flying.filter(f => f.at > now); puffs = puffs.filter(p => now - p.t < 1100); trails = trails.filter(t => now - t.end < 650);
     if (shots.length === ROUNDS && !flying.length && !card.open) { const t = turn; shots.done || setTimeout(() => { if (t === turn && !closed) results(); }, 900); shots.done = true; }
   }
   function results() {
@@ -157,7 +160,23 @@ export function openTraining(onExit) {
     const k = ppr / mark.range, w = TARGET.w * k, h = TARGET.h * k, tx = x + (mark.az - az) * ppr, ty = y + (e - mark.foot) * ppr, post = TARGET.clear * k;
     g.fillStyle = '#57492f'; for (const s of [-1, 1]) g.fillRect(tx + s * w * 0.27 - w * 0.05, ty - 1 / dpr, w * 0.1, post + 1 / dpr);
     g.drawImage(board, tx - w / 2, ty - h, w, h);
-    for (const p of puffs) { const a = (now - p.t) / 1100, r = (0.25 + a * 0.9) * ppr / p.d; g.fillStyle = `rgba(150,124,84,${(0.75 * (1 - a)).toFixed(2)})`; g.beginPath(); g.ellipse(x + (p.az - az) * ppr, y + (e - p.el) * ppr - r * 0.8, r * 0.8, r, 0, 0, 7); g.fill(); }
+    for (const p of puffs) { const a = Math.max(0, now - p.t) / 1100, r = (0.25 + a * 0.9) * ppr / p.d; g.fillStyle = `rgba(150,124,84,${(0.75 * (1 - a)).toFixed(2)})`; g.beginPath(); g.ellipse(x + (p.az - az) * ppr, y + (e - p.el) * ppr - r * 0.8, r * 0.8, r, 0, 0, 7); g.fill(); }
+  }
+  // Tracers: a bright head with a short tail, and a faint line along the whole path that fades once it has landed.
+  function tracers(ppr, x, y, az, e, size) {
+    const now = performance.now(); g.save(); g.lineCap = g.lineJoin = 'round'; g.globalCompositeOperation = 'lighter';
+    for (const { line, end, rgb } of trails) {
+      let n = 0; while (n < line.length && line[n].t <= now) n++; if (!n) continue;
+      const pts = line.slice(0, n), b = line[n], a = pts[n - 1];
+      if (b) { const k = (now - a.t) / (b.t - a.t); pts.push({ az: a.az + (b.az - a.az) * k, el: a.el + (b.el - a.el) * k, t: now }); }
+      const P = p => [x + (p.az - az) * ppr, y + (e - p.el) * ppr], stroke = (list, w, alpha) => { g.lineWidth = w; g.strokeStyle = `rgba(${rgb},${alpha.toFixed(2)})`; g.beginPath(); list.forEach(p => g.lineTo(...P(p))); g.stroke(); };
+      const fade = now < end ? 1 : Math.max(0, 1 - (now - end) / 600); stroke(pts, 2 * size, 0.4 * fade);
+      const head = P(pts.at(-1)), glow = now < end ? 1 : Math.max(0, 1 - (now - end) / 180); if (!glow) continue;
+      stroke(pts.filter(p => p.t > now - 45), 3.5 * size, 0.9 * glow);
+      const r = 8 * size, q = g.createRadialGradient(...head, 0, ...head, r); q.addColorStop(0, `rgba(255,255,235,${glow})`); q.addColorStop(0.25, `rgba(${rgb},${(0.9 * glow).toFixed(2)})`); q.addColorStop(1, `rgba(${rgb},0)`);
+      g.fillStyle = q; g.beginPath(); g.arc(...head, r, 0, 7); g.fill();
+    }
+    g.restore();
   }
   function render(now = performance.now()) {
     frame = 0; if (!ready) return;
@@ -167,20 +186,20 @@ export function openTraining(onExit) {
       const a = goal.az - aim.az, b = goal.el - aim.el;
       if (Math.hypot(a, b) * scope * zoom < 0.15) { aim = { ...goal }; goal = null; } else { aim.az += a * 0.16; aim.el += b * 0.16; draw(); }
     }
-    land(performance.now()); if (flying.length || puffs.length) draw();
+    land(performance.now()); if (flying.length || puffs.length || trails.length) draw();
     // Recoil: up and a little sideways, then back onto the same spot.
     kick = still.matches ? 0 : Math.exp(-Math.max(0, now - kicked) / 90); if (kick < 0.01) kick = 0; else draw();
     const jolt = { az: aim.az + kick * 0.003 * kickSide, el: aim.el + kick * 0.009 };
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
     const x0 = X(aim.az), y0 = Y(aim.el), wide = near * zoom;
-    world([far], wide, x0, y0, aim.az, aim.el, now);
+    world([far], wide, x0, y0, aim.az, aim.el, now); tracers(wide, x0, y0, aim.az, aim.el, 0.5);
     if (down === 1) return;
     // Lowering it swings the lens down over the nearer ground.
     const ease = down * down * (3 - 2 * down), r = R * zoom, drop = ease * (H - y0 + r * 2.4), x = x0 + (jolt.az - aim.az) * wide + ease * r * 0.35, y = y0 - (jolt.el - aim.el) * wide + drop, k = r / BODY.r * (1 + kick * 0.03), ppr = scope * zoom;   // looking closer enlarges the whole picture, so the sight stays 4x
     const az = jolt.az + ease * r * 0.35 / wide, e = jolt.el - drop / wide;
     g.drawImage(bodies[gun.scope], x - BODY.cx * k, y - BODY.cy * k, BODY.w * k, BODY.h * k);
     g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.clip();
-    g.fillStyle = '#5d6d34'; g.fillRect(x - r, y - r, r * 2, r * 2); world([far, ...sharp], ppr, x, y, az, e, now);
+    g.fillStyle = '#5d6d34'; g.fillRect(x - r, y - r, r * 2, r * 2); world([far, ...sharp], ppr, x, y, az, e, now); tracers(ppr, x, y, az, e, 1);
     g.save(); g.translate(x, y); drawReticle(g, ppr / 1000, answer ? mark.range : 0, gun.scope); g.restore();
     const q = g.createRadialGradient(x, y, r * 0.8, x, y, r * 1.01); q.addColorStop(0, 'rgba(4,5,3,0)'); q.addColorStop(0.6, 'rgba(4,5,3,.28)'); q.addColorStop(1, 'rgba(4,5,3,1)');
     g.fillStyle = q; g.fillRect(x - r - 1, y - r - 1, r * 2 + 2, r * 2 + 2); g.restore();
@@ -235,5 +254,5 @@ export function openTraining(onExit) {
   function close() { closed = true; watch.disconnect(); removeEventListener('keydown', keys); cancelAnimationFrame(frame); if (audio) audio.close(); for (const v of [far, ...(sharp || [])]) if (v && v.pic) v.pic.width = v.pic.height = 0; el.remove(); onExit(); }
 
   fresh(); show(); resize(); acts.guide(); build();
-  return { close, get state() { return { ready, mark, aim, zoom, lowered, down, answer, tally, gun: gun.name, drum, left, shots, moving: !!goal, reach: reach() }; }, set(az, range) { mark = place(az, range); draw(); }, look(az, e, z = zoom) { goal = null; aim = { az, el: e }; zoomTo(z); }, middle };
+  return { close, get state() { return { ready, mark, aim, zoom, lowered, down, answer, tally, gun: gun.name, drum, left, shots, tracers: trails.length, moving: !!goal, reach: reach() }; }, set(az, range) { mark = place(az, range); draw(); }, look(az, e, z = zoom) { goal = null; aim = { az, el: e }; zoomTo(z); }, middle };
 }
