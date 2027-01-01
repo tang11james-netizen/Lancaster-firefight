@@ -576,13 +576,10 @@ the landscape; `sight.js` draws the target, sights and results card; `training.j
 
 ## Arcade: desert launcher
 
-**Arcade: desert launcher** on the first screen is a made-up score game, separate from the training. Ten toy-like tanks, some driving, 20-80
-"hops" away; read the distance with the ring sight, set it, and launch. Everything in it is invented: the tank, the launcher, the rockets, the
-unit and the sight. None of the numbers describe a real weapon, and they should stay that way.
+Play ten rounds with three tries per toy tank. Tap or drag the symbol and press Launch.
+The cursor position at launch determines a hit. Comet earns 10 points, Firefly 12 and Bumblebee 15.
+The 2.7× glass and simple 1× rings share the same scoring rules.
 
-- Sight: four rings (20, 40, 60, 80 hops). Each fits round the tank at its own distance. A driving tank goes on the ring in the rocket's colour.
-- Rockets: Comet (10 points, ring 60), Firefly (12, ring 40), Bumble (15, ring 20). Slower ones need a closer distance but pop wider.
-- Points: up to 10 for the first distance entered, plus the rocket's points (half for a near pop). Three rockets for each tank. Best score is kept on the device.
 - Code: `public/src/training/arcade.js` (rules), `arcade-art.js` (pictures), `launcher.js` (screen). Checks: `node scripts/arcade-test.mjs`.
 
 ## The map area

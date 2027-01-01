@@ -1,6 +1,4 @@
-import { RINGS, TANK, ringSize } from './arcade.js';
 const rng = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
-const FONT = 'px system-ui,sans-serif';
 
 // Desert arcade artwork. Preserve the procedural scene while assets load.
 function picture(file) {
@@ -23,7 +21,7 @@ export function drawGlass(g, x, y, radius, scene, type) {
   g.save();
   g.scale(ZOOM, ZOOM);
   g.translate(-x, -y);
-  scene(false);
+  scene();
   g.restore();
   g.scale(radius / 250, radius / 250);
   const lens = g.createRadialGradient(0, 0, 82, 0, 0, 250);
@@ -127,29 +125,64 @@ export function drawTank(g, x, y, s, dir = 1, roll = 0, out = false) {
   g.restore();
 }
 
-// The ring sight: four coloured rings round a star. Each ring fits round the tank at its own distance. lit: one ring to stress.
-export function drawRings(g, x, y, ppr, lit = 0) {
-  g.save(); g.translate(x, y); g.textAlign = 'center'; g.textBaseline = 'middle'; const small = ppr < 1500, f = small ? 11 : 14; g.font = `700 ${f}${FONT}`;
-  for (const { hops, color } of RINGS) { const r = ringSize(hops) * ppr, on = lit === hops; g.beginPath(); g.arc(0, 0, r, 0, 7); g.strokeStyle = 'rgba(28,16,48,.85)'; g.lineWidth = on ? 6.5 : 4; g.stroke(); g.strokeStyle = color; g.lineWidth = on ? 3.5 : 1.8; g.stroke(); }
-  const at = [-0.9, -2.24, 0.9, 2.24];
-  RINGS.forEach(({ hops, color }, i) => { const r = ringSize(hops) * ppr + (i ? f * 0.45 : 0), a = at[i], tx = Math.cos(a) * r, ty = Math.sin(a) * r; g.fillStyle = 'rgba(28,16,48,.92)'; g.beginPath(); g.roundRect(tx - f * 0.85, ty - f * 0.65, f * 1.7, f * 1.3, f * 0.5); g.fill(); g.fillStyle = color; g.fillText(hops, tx, ty + 0.5); });
-  const s = Math.max(6, ppr * 0.0045); g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = i % 2 ? s * 0.34 : s; g.lineTo(Math.sin(a) * r, -Math.cos(a) * r); } g.closePath(); g.lineWidth = 3; g.strokeStyle = 'rgba(28,16,48,.9)'; g.stroke(); g.fillStyle = '#ffe14d'; g.fill();
+// Soft-edged clouds and light, in local animation coordinates.
+function glow(g,x,y,r,color,alpha) {
+  const grad = g.createRadialGradient(x,y,0,x,y,r);
+  grad.addColorStop(0,color); grad.addColorStop(.48,color+'ba'); grad.addColorStop(1,color+'00');
+  g.globalAlpha = Math.min(1,alpha); g.fillStyle = grad;
+  g.fillRect(x-r,y-r,r*2,r*2);
+}
+
+export function drawFlight(g, start, end, t, color) {
+  const dx = end.x-start.x, dy = end.y-start.y;
+  g.save();
+  for(let i=1;i<=24;i++) {
+    const q = t-i*.014;
+    if(q<0) break;
+    glow(g,start.x+dx*q+Math.sin(q*60)*3,start.y+dy*q,6+i*.8,'#e5dac6',.4*(1-i/25));
+  }
+  g.translate(start.x+dx*t,start.y+dy*t);
+  g.rotate(Math.atan2(dy,dx));
+  const size = 1.25-t*.99;
+  g.scale(size,size);
+  glow(g,-38,0,25,'#ff7620',.86);
+  glow(g,-34,0,11,'#fffddb',1);
+  const metal = g.createLinearGradient(0,-9,0,9);
+  ['#252821','#bab998','#686e56','#414438','#141818'].forEach((c,i)=>metal.addColorStop(i/4,c));
+  g.fillStyle=metal;
+  g.beginPath(); g.moveTo(-32,-5); g.lineTo(-8,-6); g.lineTo(1,-10);
+  g.quadraticCurveTo(24,-9,37,0); g.quadraticCurveTo(24,9,1,10);
+  g.lineTo(-8,6); g.lineTo(-32,5); g.closePath(); g.fill();
+  g.strokeStyle='#23241f'; g.stroke();
+  g.fillStyle=color; g.fillRect(4,-9,5,18);
+  g.fillStyle='#ffffff66'; g.fillRect(-29,-4,43,1.5);
   g.restore();
 }
-// The launcher's toy-like frame round the glass, with a lamp for each rocket left.
-export function drawFrame(g, x, y, R, left, total, color, bottom) {
-  g.save(); g.translate(x, y); const q = g.createLinearGradient(-R, 0, R, 0); [[0, '#4a2c84'], [0.5, '#8b5fd6'], [1, '#3d2470']].forEach(([o, c]) => q.addColorStop(o, c));
-  g.fillStyle = q; g.beginPath(); g.moveTo(-R * 0.3, R * 1.05); g.lineTo(R * 0.3, R * 1.05); g.lineTo(R * 0.46, bottom - y + 4); g.lineTo(-R * 0.46, bottom - y + 4); g.fill();
-  g.fillStyle = color; g.fillRect(-R * 0.34, R * 1.28, R * 0.68, R * 0.07);
-  g.lineWidth = R * 0.12; g.strokeStyle = q; g.beginPath(); g.arc(0, 0, R * 1.06, 0, 7); g.stroke(); g.lineWidth = R * 0.025; g.strokeStyle = '#ffb02e'; g.beginPath(); g.arc(0, 0, R * 1.0, 0, 7); g.stroke();
-  for (let i = 0; i < total; i++) { const a = -Math.PI / 2 + (i - (total - 1) / 2) * 0.17; g.beginPath(); g.arc(Math.cos(a) * R * 1.065, Math.sin(a) * R * 1.065, R * 0.038, 0, 7); g.fillStyle = i < left ? '#ffe14d' : '#2a1850'; g.fill(); }
+
+export function drawBlast(g,x,y,age,size,hit) {
+  if(age>=2.3) return;
+  g.save(); g.translate(x,y); g.scale(size,size);
+  const fade = 1-age/2.3, spread = 1-Math.exp(-4*age);
+  g.save(); g.scale(1,.34);
+  for(let i=0;i<22;i++) glow(g,Math.sin(i*17)*spread*2.4,Math.cos(i*5)*.45, .45+spread*.9,'#d6aa78',fade*.46);
   g.restore();
-}
-// A small picture for the guide: the tank seen in the sight. ring: the tank is led on that ring, driving towards the star.
-export function drawLesson(c, dpr, range, ring = 0) {
-  const r = c.getBoundingClientRect(), W = r.width, H = r.height, g = (c.width = W * dpr, c.height = H * dpr, c.getContext('2d')), R = Math.min(W, H) / 2 - 3, ppr = R / (ring ? 0.16 : Math.min(0.11, ringSize(range) * 1.7)), s = ppr / range; g.scale(dpr, dpr);
-  g.beginPath(); g.arc(W / 2, H / 2, R, 0, 7); g.save(); g.clip(); const sky = H / 2 - TANK.tall / 2 * s - (2.4 - 1.5) * s; g.fillStyle = '#e6bb76'; g.fillRect(0, 0, W, H); g.fillStyle = '#b5dbe3'; g.fillRect(0, 0, W, sky); g.fillStyle = '#c47d58'; g.fillRect(0, sky - 4, W, 4);
-  const x = W / 2 - (ring ? ringSize(ring) * ppr : 0), y = H / 2 + TANK.tall / 2 * s; drawTank(g, x, y, s); drawRings(g, W / 2, H / 2, ppr, ring || range);
-  if (ring) { g.strokeStyle = '#3a1d6b'; g.lineWidth = 3; g.lineCap = 'round'; const ay = y + 16, n = Math.min(26, R * 0.35); g.beginPath(); g.moveTo(x - n, ay); g.lineTo(x + n, ay); g.lineTo(x + n - 6, ay - 5); g.moveTo(x + n, ay); g.lineTo(x + n - 6, ay + 5); g.stroke(); }
-  g.restore(); g.lineWidth = 4; g.strokeStyle = '#6a44b0'; g.beginPath(); g.arc(W / 2, H / 2, R, 0, 7); g.stroke();
+  for(let i=0;i<28;i++) {
+    const u=Math.sin(i*23.7), v=Math.cos(i*11);
+    glow(g,u*.9*spread+age*.32,-age*(1.1+v*.48)-spread*(i%5)*.18,
+      .22+spread*(.68+.25*v)+age*.24,hit?['#282526','#49423b','#706659'][i%3]:'#ad8965',fade*.68);
+  }
+  if(age<1.12) {
+    g.globalCompositeOperation='lighter';
+    for(let i=0;i<16;i++) {
+      const a=i*2.4;
+      glow(g,Math.cos(a)*spread*.86,Math.sin(a)*spread*.7-age, .32+spread*.5,
+        i%3?'#ff6108':'#ffb32e',Math.pow(1-age/1.12,1.4)*.92);
+    }
+    glow(g,0,0,2.3,'#fff6c7',Math.exp(-age*16));
+    for(let i=0;i<33;i++) {
+      const angle=i*2.4, d=(2+i%6)*age;
+      glow(g,Math.cos(angle)*d,Math.sin(angle)*d-age*2+age*age*5,.055,'#ffbd58',1-age/1.12);
+    }
+  }
+  g.restore();
 }
