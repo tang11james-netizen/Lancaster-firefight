@@ -70,3 +70,8 @@
 @media (max-height:500px) and (orientation:landscape) { #training .tFoot { flex-wrap:nowrap; gap:6px; width:100%; } #training .tFoot label { flex:1; min-width:0; font-size:12px; } #training .tFoot select { width:100%; min-height:36px; font-size:16px; padding:2px 4px; } #training .tFoot .tScore { display:none; } }
 #training .tDrum output { white-space:nowrap; }
 @media (max-width:600px) { #training .tTop { flex-wrap:wrap; } #training .tTop .tTools { order:3; width:100%; justify-content:center; } #training .tHear { top:calc(122px + env(safe-area-inset-top)); } }
+/* Timed challenge */
+#training .tRun { display:flex; align-items:center; justify-content:center; gap:12px 24px; min-height:56px; width:100%; }
+#training .tRun div { display:grid; gap:2px; max-width:52ch; line-height:1.35; } #training .tRun strong { font-size:22px; font-variant-numeric:tabular-nums; }
+#training .tCard.plain { width:min(440px,calc(100vw - 24px)); } #training .tCard.plain[open] { grid-template-columns:1fr; } #training .tCard.plain canvas { display:none; }
+@media (max-height:500px) and (orientation:landscape) { #training .tRun { flex-direction:column; align-items:stretch; } }
