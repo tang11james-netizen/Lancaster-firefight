@@ -543,18 +543,25 @@ number inside a building).
 Red defenders hold the upper floors of buildings around Dalton Square. Your squad starts
 by Lancaster Castle. Clear them out.
 
-## Training mode: judging range
+## Training mode: judging range and shooting
 
-**Training: Trijicon ACOG sight** on the first screen opens an open-grassland practice ground (nothing is fired).
-Drag the ACOG sight over the Figure 11 style target, compare the target's width with the marks, enter the range and
-press **Check range** to see the true one. **Look closer**, the wheel or a pinch enlarges the view through the sight.
-Tap the view (or Space) to lower the rifle out of the way; tap a spot to bring the sight up there.
-Arrow keys move the sight finely, digits and Enter answer. Targets stand at every 50 m from 100 to 800 m.
+**Training: M4 and AK-47** on the first screen opens an open-grassland practice ground. Pick the M4 with the
+Trijicon ACOG or the AK-47 with the PSO-1, drag the sight over the Figure 11 style target, read its range from the marks, enter it and
+press **Check range** to see the true one. **Shoot** fires one of five rounds per tap; after the fifth you see the holes,
+points, and where the group landed. Tap the view (or Space) to lower the rifle; tap a spot to bring the sight up there.
+**Look closer**, the wheel or a pinch enlarges the whole picture. Arrow keys move the sight finely, digits and Enter answer, F shoots.
+Targets stand at every 50 m from 100 to 800 m.
 
-Code: `public/src/training/` (`range.js` ground, marks and scoring; `scene.js` paints the landscape; `sight.js` draws the
-target, housing and reticle; `training.js` the screen). All of it is drawn in code. The sight is 4x. Each bar is exactly
-as wide as the target (0.497 m) at its own range, and the foot of the chevron matches it at 300 m. The heights of
-the marks are approximate values for an M4 with M855, zeroed at 100 m. `npm run test:training` checks it.
+Code: `public/src/training/` (`range.js` ground, marks and scoring; `ballistics.js` the rifles and bullet flight; `scene.js` paints
+the landscape; `sight.js` draws the target, sights and results card; `training.js` the screen). All of it is drawn in code.
+
+- Both sights are 4x: the picture in the lens is four times the size of the ground beside it.
+- ACOG: bar positions are Trijicon's figures for the 4x32 .223 chevron reticle, zeroed at 100 m. Each bar is as wide as the
+  target (19 inches) at its range. PSO-1: 1-thousandth side scale, chevrons for 1100-1300 m, rangefinder for 1.7 m (the
+  target's height on its posts) and a range drum in 50 m steps, taken as made for 7.62x39.
+- Bullets: G7 drag, gravity, still air at 15 °C. M855 905 m/s, G7 0.151. 57-N-231 718 m/s, G7 0.152. Spread is rifle,
+  service ammunition and firer together: AK from the Soviet semi-automatic R50 table, M4 about 4 minutes of angle for five shots.
+- `npm run test:training` compares the flight with the published AK speeds and with Trijicon's marks.
 
 ## The map area
 

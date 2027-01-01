@@ -2,12 +2,14 @@
 // Everything is seen from one fixed spot (the eye, at height 0). Directions are angles in radians: az to the right,
 // el up. Distances and heights are in metres.
 
-// A Figure 11 target: about 0.5 m wide and 1.14 m tall. Outline points are metres from its bottom centre.
-export const TARGET = { w: 0.497, h: 1.14, clear: 0.15 };
+// A Figure 11 style target: 19 inches wide (what the ACOG's marks are made for) and 1.14 m tall, on posts that put the top
+// of the helmet 1.7 m above the ground (what the PSO-1's rangefinder is made for). Outline points are from its bottom centre.
+export const TARGET = { w: 0.4826, h: 1.14, clear: 0.56, stand: 1.7 };
 export const FURTHEST = 800, NEAREST = 100, STEP = 50;
 
-// Where each range's mark sits below the chevron's tip (thousandths of a radian), for an M4 zeroed at 100 m with M855.
-export const DROP = { 100: 0, 200: 0.45, 300: 1.25, 400: 2.3, 500: 3.65, 600: 5.3, 700: 7.35, 800: 9.9 };
+// Where each range's mark sits below the chevron's tip (thousandths of a radian): Trijicon's own figures for the 4x32 .223
+// chevron reticle zeroed at 100 m (4.4, 7.8, 12.6, 18.7, 26.4 and 35.8 minutes of angle). It has no mark for 200 m; that is the drop.
+export const DROP = { 100: 0, 200: 0.42, 300: 1.28, 400: 2.27, 500: 3.67, 600: 5.44, 700: 7.68, 800: 10.41 };
 export const BARS = [400, 500, 600, 700, 800];
 // The marks measure range too: each bar is exactly as wide as the target at that range, and so is the foot of the
 // chevron at 300 m.
@@ -49,7 +51,7 @@ export function growth(x, y) {
 
 // Is the whole target in view from the eye?
 export function inView(az, range) {
-  const foot = (ground(az * range, range) + TARGET.clear) / range;
+  const foot = (ground(az * range, range) + 0.12) / range;   // the posts' feet too
   for (let d = 20; d < range - 0.5; d += Math.max(0.5, d / 250)) for (const side of [-0.3, 0, 0.3]) {
     const x = az * d + side * d / range;
     if ((ground(x, d) + growth(x, d) + 0.05) / d > foot) return false;
@@ -68,6 +70,28 @@ export function nextTarget(halfWidth, last = null, random = Math.random) {
   return place(0, 100);
 }
 export const place = (az, range) => ({ az, range, foot: (ground(az * range, range) + TARGET.clear) / range });
+
+// The PSO-1's rangefinder: a figure 1.7 m tall, standing on the lower line, touches the curve at its range. Thousandths of a
+// radian from the top chevron's tip; the places follow the picture Yusuf sent, the curve's height is exact.
+export const FINDER = { base: 23.9, x: range => -4.9 - (range - 200) / 800 * 19.8, up: range => TARGET.stand / range * 1000 };
+export const tellPso = range => range < 200 ? `At ${range} m the target is taller than the rangefinder can measure: it is nearer than 200 m.`
+  : `Stood on the lower line, the target touches the curve ${range % 200 ? `between ${Math.floor(range / 200) * 2} and ${Math.ceil(range / 200) * 2}` : `at ${range / 100}`}.`;
+
+// Points for a hit, from its place on the 300 wide target picture.
+const BOXES = [[10, 120, 327, 57, 53], [9, 89, 276, 123, 152], [8, 54, 225, 192, 253]];
+export const points = (px, py) => { for (const [n, x, y, w, h] of BOXES) if (px >= x && px <= x + w && py >= y && py <= y + h) return n; return 7; };
+
+// Sums up a string of shots, each { x, y } in metres from the target's centre (y up), with score 0 for a miss.
+export function group(shots) {
+  const n = shots.length, x = shots.reduce((s, p) => s + p.x, 0) / n, y = shots.reduce((s, p) => s + p.y, 0) / n; let size = 0;
+  for (const a of shots) for (const b of shots) size = Math.max(size, Math.hypot(a.x - b.x, a.y - b.y));
+  return { hits: shots.filter(p => p.score).length, score: shots.reduce((s, p) => s + p.score, 0), x, y, size };
+}
+const cm = v => Math.abs(v) < 1 ? `${Math.round(Math.abs(v) * 100)} cm` : `${Math.abs(v).toFixed(1)} m`;
+export function tellGroup(g) {
+  const up = Math.abs(g.y) >= 0.03 ? `${cm(g.y)} ${g.y > 0 ? 'high' : 'low'}` : '', side = Math.abs(g.x) >= 0.03 ? `${cm(g.x)} to the ${g.x > 0 ? 'right' : 'left'}` : '';
+  return `The middle of your group is ${up || side ? [up, side].filter(Boolean).join(' and ') : 'on the centre'}. The shots spread over ${cm(g.size)}.`;
+}
 
 // How good was the guess?
 export function judge(guess, range) {

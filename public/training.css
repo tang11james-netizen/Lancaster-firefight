@@ -34,3 +34,28 @@
   #training { flex-direction:row; } #training .tDock { min-height:124px; box-sizing:border-box; align-content:center; width:238px; box-sizing:border-box; align-content:center; padding-block:8px; }
   #training .tAsk, #training .tResult { flex-direction:column; align-items:stretch; gap:8px; } #training .tField { flex-wrap:wrap; gap:6px; justify-content:space-between; } #training .tKeys { grid-template-columns:repeat(4,1fr); } #training .tKeys [data-key] { min-width:0; min-height:40px; } #training .tExamples { grid-template-columns:repeat(8,1fr); }
 }
+/* Rifles, range drum, shooting and the results card */
+#training .tTop button small, #training .tFire small { display:block; font-size:12px; font-weight:400; opacity:.85; }
+#training [aria-pressed=true] { background:#f4f2e8 !important; color:#201c0c; border-color:#f4f2e8; }
+#training .tLow { position:absolute; left:calc(10px + env(safe-area-inset-left)); right:calc(10px + env(safe-area-inset-right)); bottom:10px; display:flex; justify-content:space-between; align-items:flex-end; gap:10px; pointer-events:none; }
+#training .tLow button, #training .tDrum { pointer-events:auto; }
+#training .tLow button { background:#262a20e6; }
+#training .tLeft { display:grid; gap:8px; justify-items:start; }
+#training .tDrum { display:flex; align-items:center; gap:6px; padding:4px 4px 4px 12px; border-radius:8px; background:#262a20e6; }
+#training .tDrum output { min-width:76px; padding:4px 8px; font-size:18px; text-align:center; }
+#training .tDrum button { min-width:44px; font-size:20px; padding:0; }
+#training .tLow .tFire { min-width:112px; min-height:76px; border-radius:38px; background:#b3261e; border:2px solid #f4f2e8; font-size:20px; font-weight:600; }
+#training .tExamples.four { grid-template-columns:repeat(4,1fr); }
+#training .tExamples.four canvas { height:180px; }
+#training .tCard { box-sizing:border-box; width:min(720px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; padding:16px; border:0; border-radius:12px; background:#f4f2e8; color:#26291f; line-height:1.45; }
+#training .tCard::backdrop { background:#12150ecc; }
+#training .tCard[open] { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; align-items:center; }
+#training .tCard canvas { width:100%; height:min(520px,calc(100dvh - 60px)); border-radius:8px; }
+#training .tCard h2 { margin:0 0 8px; font-size:22px; }
+#training .tCard p { margin:0 0 12px; }
+@media (max-width:600px) {
+  #training .tCard[open] { grid-template-columns:1fr; gap:12px; } #training .tCard canvas { height:min(380px,48dvh); }
+  #training .tLow .tFire { min-width:92px; min-height:66px; } #training .tExamples.four { grid-template-columns:repeat(2,1fr); } #training .tExamples.four canvas { height:150px; }
+  #training .tDrum span { font-size:13px; } #training .tTop button small { font-size:11px; }
+}
+@media (max-height:500px) and (orientation:landscape) { #training .tLow .tFire { min-height:58px; } #training .tExamples.four { grid-template-columns:repeat(4,1fr); } }
