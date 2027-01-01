@@ -70,5 +70,5 @@ for (const l of Object.values(LEVELS).filter(l => l.holo)) { let recent = []; co
 // The timed challenge's clock and best run.
 assert.strictEqual(clockText(0), '0:00.0'); assert.strictEqual(clockText(65.27), '1:05.2'); assert.strictEqual(clockText(59.99), '0:59.9');
 assert(betterRun({ points: 3, time: 90 }, undefined) && betterRun({ points: 4, time: 90 }, { points: 3, time: 20 }) && betterRun({ points: 4, time: 80 }, { points: 4, time: 90 }) && !betterRun({ points: 3, time: 10 }, { points: 4, time: 90 }));
-for (const [g, p] of [[300, 10], [310, 10], [290, 10], [311, 9], [320, 9], [250, 6], [400, 1], [410, 0], [900, 0]]) assert.strictEqual(rangePoints(g, 300), p, `range points for ${g}`); assert(points(70, 240) >= RUN.score && points(30, 530) < RUN.score);
+for (const [g, p] of [[300, 10], [310, 10], [290, 10], [311, 9], [320, 9], [250, 6], [400, 1], [410, 0], [900, 0]]) assert.strictEqual(rangePoints(g, 300), p, `range points for ${g}`); for (const [x, y, p] of [[150, 350, 10], [100, 300, 9], [70, 240, 8], [30, 530, 7]]) assert.strictEqual(points(x, y), p, `hit points at ${x}, ${y}`);
 console.log('Training checks passed.');
