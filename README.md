@@ -548,7 +548,7 @@ by Lancaster Castle. Clear them out.
 **Training: M4 and AK-47** on the first screen opens an open-grassland practice ground. Pick the M4 with the
 Trijicon ACOG or the AK-47 with the PSO-1, drag the sight over the Figure 11 style target, read its range from the marks, enter it and
 press **Check range** to see the true one. **Shoot** fires one of five rounds per tap; after the fifth you see the holes,
-points, and where the group landed. Tap the view (or Space) to lower the rifle; tap a spot to bring the sight up there.
+points, and where the group landed. Each bullet leaves a tracer (red for the M4, green for the AK-47) along its own path. Tap the view (or Space) to lower the rifle; tap a spot to bring the sight up there.
 **Look closer**, the wheel or a pinch enlarges the whole picture. Arrow keys move the sight finely, digits and Enter answer, F shoots.
 Targets stand at every 50 m from 100 to 800 m.
 
