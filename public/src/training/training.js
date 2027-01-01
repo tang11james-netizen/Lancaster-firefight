@@ -47,7 +47,7 @@ export function openTraining(onExit) {
       <div class="tFoot"><label>Target <select class="tPose"><option value="">Standing or crouching</option><option value="stand">Standing</option><option value="crouch">Crouching</option></select></label><label>Level <select class="tLevel">${Object.entries(LEVELS).map(([k, l]) => `<option value="${k}">${l.name}</option>`).join('')}</select></label><p class="tScore"></p></div></div>
     <dialog class="tGuide" aria-label="How to use the sight"><h2></h2><div></div>
       <div class="tFlash"><h3>Spotting the muzzle flash</h3><p>On the Muzzle flash level there is no Find target button. The soldier is out there and firing: look for the flash at the end of the rifle, then bring the sight up there. You see the flash, hear the bullet go past, and then hear the bang of the shot. Light arrives at once, but sound travels 340 m every second. Count the seconds from the flash to the bang and multiply by 340: two seconds is 680 m, three seconds is 1020 m. A bullet that is still faster than sound cracks as it passes, a slower one only whistles.</p></div>
-      <p>Choose standing or crouching targets in the Target menu at the bottom. Tap the view to lower the rifle and look over the ground. Tap where you want to look and the sight comes up there. Targets are 100 to 800 m away on Basic, 300 to 1200 m on Hard and 600 to 1200 m on Muzzle flash, at every 50 m. Each tap on Shoot fires one of your five rounds, and then you see the holes.</p>
+      <p>Choose standing or crouching targets in the Target menu at the bottom. Tap the view to lower the rifle and look over the ground. Tap where you want to look and the sight comes up there. Targets are 100 to 800 m away on Basic, 100 to 1200 m on Hard and 400 to 1200 m on Muzzle flash, at any 10 m in between. Each tap on Shoot fires one of your five rounds, and then you see the holes.</p>
       <button data-do="closeGuide" class="go">Start</button></dialog>
     <dialog class="tCard" aria-label="Your five shots"><canvas></canvas><div><h2></h2><p></p><p></p>
       <span class="tTools"><button data-do="again">Shoot again</button><button data-do="next" class="go">Next target</button></span></div></dialog>`;
@@ -59,7 +59,7 @@ export function openTraining(onExit) {
   const pics = { board: [board] }, load = name => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const all = []; let w = i.width, h = i.height, from = i; while (h > 6) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.round(h); const q = c.getContext('2d'); q.imageSmoothingQuality = 'high'; q.drawImage(from, 0, 0, c.width, c.height); all.push(c); from = c; w /= 2; h /= 2; } pics[name] = all; ok(); }; i.onerror = no; i.src = `assets/training/${name}.png`; });
   const soldiers = () => Promise.all([load('stand'), load('crouch')]);
   const sized = (name, tall) => { const all = pics[name]; let k = 0; while (k < all.length - 1 && all[k + 1].height >= tall) k++; return all[k]; };
-  let level = 'basic', pose = '', step = -1, lesson = null, flashAt = -1e9, clock = 0, noises = [];
+  let level = 'basic', pose = '', step = -1, lesson = null, recent = [], flashAt = -1e9, clock = 0, noises = [];
   let W = 0, H = 0, dpr = 1, R = 0, scope = 0, near = 0;   // view size, lens radius, pixels per radian through the lens and past it
   let far = null, sharp = null, ready = false, closed = false, painted = 0;
   let aim = { az: 0, el: -0.03 }, zoom = 1, goal = null, mark = null, guess = '', answer = null, frame = 0, before = 1;
@@ -98,7 +98,8 @@ export function openTraining(onExit) {
     answer = null; guess = ''; goal = null; puffs = []; fresh();
     lesson = LEVELS[level].lesson ? LESSON[step = (step + 1) % LESSON.length] : null;
     const want = lesson ? { ...LEVELS[level], min: lesson.range, max: lesson.range } : LEVELS[level];
-    mark = nextTarget(Math.min(reach() * 0.85, 0.4), mark, want, Math.random, pics.crouch ? pose || null : 'stand'); quiet(); if (firing()) enemy(1800);
+    if (mark) recent = [mark, ...recent].slice(0, 3);
+    mark = nextTarget(Math.min(reach() * 0.5, 0.25), lesson ? recent.slice(0, 1).map(m => ({ ...m, range: -1e9 })) : recent, want, Math.random, pics.crouch ? pose || null : 'stand'); quiet(); if (firing()) enemy(1800);
     if (lesson) teach();
     $('.tAsk').hidden = !!lesson; $('.tResult').hidden = !lesson; show(); draw();
   }
@@ -129,7 +130,7 @@ export function openTraining(onExit) {
     add('strong', `True range: ${mark.range} m`); add('span', `${answer.grade}. You said ${+guess} m${answer.miss ? `, ${answer.where}` : ''}.`);
     if (LEVELS[level].flash) add('span', tellFlash(mark.range));
     const h = hold(gun, mark.range), r = reading(mark), finder = pso() && r >= 200 && r <= 1000 && !LEVELS[level].flash, down = (h.below * 1000).toFixed(0);
-    add('span', `${finder || !LEVELS[level].flash ? (pso() ? tellPso(mark) : tell(mark.range)) + ' ' : ''}${pso() ? `The drum is now set to ${h.zero} m.${h.below ? ` To shoot, put the chest ${chevronWords(h.below * 1000)}, as shown.` : ''}` : mark.range > 800 ? `To shoot, hold the target ${down} thousandths below the tip, as shown.` : ''}`);
+    add('span', `${finder || !LEVELS[level].flash ? (pso() ? tellPso(mark) : tell(mark.range)) + ' ' : ''}${pso() ? `The drum is now set to ${h.zero} m.${h.below ? ` To shoot, put the chest ${chevronWords(h.below * 1000)}${finder ? '' : ', as shown'}.` : ''}` : mark.range > 800 ? `To shoot, hold the target ${down} thousandths below the tip, as shown.` : ''}`);
     quiet(); lower(false); if (pso()) drum = h.zero;
     goal = finder ? { az: mark.az - FINDER.x(r) / 1000, el: mark.base + FINDER.base / 1000 }
       : { az: mark.az, el: middle() + (pso() || mark.range > 800 ? h.below : holdOver(mark.range)) };   // the rangefinder or the right mark on the target
