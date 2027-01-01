@@ -56,7 +56,7 @@ export function openTraining(onExit) {
       <div class="tFoot"><label>Target <select class="tPose"><option value="">Standing or crouching</option><option value="stand">Standing</option><option value="crouch">Crouching</option></select></label><label>Level <select class="tLevel">${Object.entries(LEVELS).map(([k, l]) => `<option value="${k}">${l.name}</option>`).join('')}</select></label><p class="tScore"></p></div></div>
     <dialog class="tGuide" aria-label="How to use the sight"><h2></h2><div></div>
       <div class="tFlash"><h3>Spotting the muzzle flash</h3><p>On Hard there is no Find target button. The soldier is out there and firing: look for the flash at the end of the rifle, then bring the sight up there. You see the flash, hear the bullet go past, and then hear the bang of the shot. Light arrives at once, but sound travels 340 m every second. Count the seconds from the flash to the bang and multiply by 340: two seconds is 680 m, three seconds is 1020 m. A bullet that is still faster than sound cracks as it passes, a slower one only whistles.</p></div>
-      <h3>Timed challenge</h3><p>Ten paper boards, one at a time, 100 to 400 m away, and 30 bullets for all of them. Enter the range first: only then can you shoot. A hit inside the 8 box or better knocks the board down and the next one comes up. Each board gives 8 to 10 points for the hit and up to 10 for the range: 10 if you were within 10 m, and one less for every further 10 m. So 200 is a perfect run. The clock runs until the last board is down or the bullets are gone. Find target switches on after 10 seconds on the same board.</p>
+      <h3>Timed challenge</h3><p>Ten paper boards, one at a time, 100 to 400 m away, and 30 bullets for all of them. Enter the range first: only then can you shoot. A hit anywhere on the board knocks it down and the next one comes up. Each board gives 7 to 10 points for the hit, 10 in the centre box and 7 outside all the boxes, and up to 10 for the range: 10 if you were within 10 m, and one less for every further 10 m. So 200 is a perfect run. The clock runs until the last board is down or the bullets are gone. Find target switches on after 10 seconds on the same board.</p>
       <p>Choose standing or crouching targets in the Target menu at the bottom. Tap the view to lower the rifle and look over the ground. Tap where you want to look and the sight comes up there. Targets are 100 to 800 m away on Basic, 100 to 1200 m on Realistic targets and 400 to 1200 m on Hard, at any 10 m in between. Each tap on Shoot fires one of your five rounds, and then you see the holes.</p>
       <button data-do="closeGuide" class="go">Start</button></dialog>
     <dialog class="tCard" aria-label="Your five shots"><canvas></canvas><div><h2></h2><p></p><p></p>
@@ -112,7 +112,7 @@ export function openTraining(onExit) {
   function clockFace() {
     const b0 = $('.tRun button'), [a, b] = $('.tRun div').children, top = best()[gunKey()];
     a.textContent = run ? `Board ${Math.min(RUN.boards, run.down + 1)} of ${RUN.boards} · ${clockText(run.time)}` : 'Timed challenge'; $('.tRun').classList.toggle('on', !!run); $('.tDock').classList.toggle('running', !!run);
-    b.textContent = run ? `${run.points} points · ${left} bullet${left === 1 ? '' : 's'} left · ${run.guess ? 'shoot' : 'enter range'}` : `${RUN.boards} boards, ${RUN.rounds} bullets. Enter the range, then hit the 8 box or better. Both give points.${top ? ` Your best: ${top.points} points in ${clockText(top.time)}.` : ''}`;
+    b.textContent = run ? `${run.points} points · ${left} bullet${left === 1 ? '' : 's'} left · ${run.guess ? 'shoot' : 'enter range'}` : `${RUN.boards} boards, ${RUN.rounds} bullets. Enter the range, then hit the board anywhere. Nearer the centre and a closer range give more points.${top ? ` Your best: ${top.points} points in ${clockText(top.time)}.` : ''}`;
     b0.textContent = run ? 'Stop' : 'Start'; b0.dataset.do = run ? 'stop' : 'start'; b0.classList.toggle('go', !run);
   }
   function setUp() { fresh(); left = RUN.rounds; mark = null; recent = []; run = null; clearInterval(ticking); }
@@ -246,7 +246,7 @@ export function openTraining(onExit) {
   }
   function land(now) {
     for (const f of flying.filter(f => f.at <= now)) {
-      if (timed() && f.mark === mark && run && !run.hitAt && !run.over) { if (f.shot.score >= RUN.score) { knocked(f.shot.score); continue; } tellNow(f.shot.score ? 'On the board, but outside the 8 box' : 'Miss'); }
+      if (timed() && f.mark === mark && run && !run.hitAt && !run.over) { if (f.shot.score) { knocked(f.shot.score); continue; } tellNow('Miss'); }
       shots.push(f.shot);
       if (f.shot.score) { if (mark.real) continue; const q = board.getContext('2d'); q.fillStyle = '#f2ede0'; q.beginPath(); q.arc(f.px, f.py, 4.6, 0, 7); q.fill(); q.fillStyle = '#050505'; q.beginPath(); q.arc(f.px, f.py, 2.8, 0, 7); q.fill(); }
       else if (f.end) puffs.push({ az: f.end.x / f.end.d, el: f.end.h / f.end.d, d: f.end.d, t: now });

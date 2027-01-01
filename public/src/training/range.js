@@ -119,8 +119,8 @@ const BOXES = [[10, 120, 327, 57, 53], [9, 89, 276, 123, 152], [8, 54, 225, 192,
 export const pointsAt = far => far <= 0.1 ? 10 : far <= 0.18 ? 9 : far <= 0.28 ? 8 : 7;   // a soldier: metres from the aiming point
 export const points = (px, py) => { for (const [n, x, y, w, h] of BOXES) if (px >= x && px <= x + w && py >= y && py <= y + h) return n; return 7; };
 
-// The timed challenge: ten paper boards, thirty rounds. A hit inside the 8 box or better knocks the board down.
-export const RUN = { boards: 10, rounds: 30, score: 8 };
+// The timed challenge: ten paper boards, thirty rounds. Any hit knocks the board down; its place decides the points, 7 to 10.
+export const RUN = { boards: 10, rounds: 30 };
 export const clockText = s => `${Math.floor(s / 60)}:${(Math.floor(s * 10) % 600 / 10).toFixed(1).padStart(4, '0')}`;
 export const betterRun = (a, b) => !b || a.points > b.points || a.points === b.points && a.time < b.time;
 // Points for the range entered before shooting: 10 within 10 m, then one less for every further 10 m.
