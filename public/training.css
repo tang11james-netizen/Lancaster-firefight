@@ -75,3 +75,7 @@
 #training .tRun div { display:grid; gap:2px; max-width:52ch; line-height:1.35; } #training .tRun strong { font-size:22px; font-variant-numeric:tabular-nums; }
 #training .tCard.plain { width:min(440px,calc(100vw - 24px)); } #training .tCard.plain[open] { grid-template-columns:1fr; } #training .tCard.plain canvas { display:none; }
 @media (max-height:500px) and (orientation:landscape) { #training .tRun { flex-direction:column; align-items:stretch; } }
+#training .tRun.on { min-height:44px; } #training .tRun.on strong { font-size:18px; } #training .tDock.running .tFoot { display:none; }
+@media (max-width:600px) { #training .tRun.on { justify-content:space-between; } }
+@media (max-height:500px) and (orientation:landscape) { #training .tRun.on { flex-direction:row; gap:6px; } #training .tRun.on strong { font-size:15px; } #training .tRun.on span { font-size:12px; } }
+@media (max-height:500px) and (orientation:landscape) { #training .running #tLabel { display:none; } #training .running .tField, #training .running output { width:100%; } #training .tRun.on button { padding:4px 8px; } }
