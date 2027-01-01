@@ -12,11 +12,11 @@ export const MUZZLE = { stand: { x: 0.31, y: 0.74 }, crouch: { x: 0.29, y: 0.75 
 // as tall as their pose; their pictures are wider than the shoulders because of the elbows and the rifle.
 export const shape = ({ pose, real }) => real ? { pic: pose, w: pose === 'stand' ? 0.62 : 0.6, h: POSES[pose].high, clear: 0, aim: pose === 'stand' ? 1.2 : 0.68 }
   : { pic: 'board', w: TARGET.w, h: TARGET.h, clear: POSES[pose].high - TARGET.h, aim: POSES[pose].high - TARGET.h / 2 };
-export const STEP = 50;
+export const STEP = 10;
 export const LEVELS = {
   basic: { name: 'Basic', min: 100, max: 800, real: false },
-  hard: { name: 'Hard', min: 300, max: 1200, real: true },
-  flash: { name: 'Muzzle flash', min: 600, max: 1200, real: true, flash: true },
+  hard: { name: 'Hard', min: 100, max: 1200, real: true },
+  flash: { name: 'Muzzle flash', min: 400, max: 1200, real: true, flash: true },
   chevrons: { name: 'Chevron lesson', min: 500, max: 1200, real: true, lesson: true },
 };
 
@@ -73,12 +73,13 @@ export function inView(az, range) {
   return true;
 }
 
-// The next target: a range in 50 m steps, never the one just shown, standing or crouching (unless one pose is asked for) somewhere inside the visible width.
-export function nextTarget(halfWidth, last = null, level = LEVELS.basic, random = Math.random, pose = null) {
-  const steps = (level.max - level.min) / STEP + 1;
+// The next target: any range in 10 m steps, well away from the last one and not near the two before it, standing or crouching
+// (unless one pose is asked for), within halfWidth of straight ahead. recent: the last few targets, newest first.
+export function nextTarget(halfWidth, recent = [], level = LEVELS.basic, random = Math.random, pose = null) {
+  const span = level.max - level.min, steps = Math.floor(span / STEP) + 1;
   for (let tries = 0; tries < 3000; tries++) {
     const range = level.min + STEP * Math.floor(random() * steps), az = (random() * 2 - 1) * halfWidth;
-    if (last && (range === last.range || Math.abs(az - last.az) < halfWidth * 0.2)) continue;
+    if (recent[0] && Math.abs(az - recent[0].az) < halfWidth * 0.2 || recent.slice(0, 3).some((m, i) => Math.abs(range - m.range) < span * (i ? 0.08 : 0.2))) continue;
     if (inView(az, range)) return place(az, range, pose || (random() < 0.5 ? 'crouch' : 'stand'), level.real);
   }
   return place(0, level.min, pose || 'stand', level.real);
@@ -91,12 +92,11 @@ export const place = (az, range, pose = 'stand', real = false) => ({ az, range, 
 // radian from the top chevron's tip; the places follow the picture Yusuf sent, the curve's height is exact.
 export const FINDER = { base: 23.9, x: range => -4.9 - (range - 200) / 800 * 19.8, up: range => 1.7 / range * 1000 };
 export const reading = ({ range, pose }) => range * 1.7 / POSES[pose].high;   // what the curve says: too far for anyone shorter than 1.7 m
-const near50 = v => Math.round(v / 50) * 50;
 export function tellPso(mark) {
-  const r = reading(mark), low = mark.pose === 'crouch', say = near50(r) / 100;
+  const r = reading(mark), low = mark.pose === 'crouch', say = (r / 100).toFixed(1).replace('.0', '');
   if (r < 200) return 'The target is taller than the rangefinder can measure: it is nearer than 200 m.';
   if (r > 1000) return low ? `A crouching soldier at ${mark.range} m is smaller than the 10 mark. Two thirds of 1000 is about 670, so it is further than 670 m.` : 'The target is shorter than the gap at the 10 mark, so it is further than 1000 m.';
-  return low ? `The crouching target touches the curve at about ${say}. Take off a third: ${near50(r)} becomes ${mark.range} m.` : `Stood on the lower line, the target touches the curve ${mark.range % 200 ? `between ${Math.floor(r / 200) * 2} and ${Math.ceil(r / 200) * 2}` : `at ${r / 100}`}.`;
+  return low ? `The crouching target touches the curve at about ${say}. Take off a third: ${Math.round(r / 10) * 10} becomes ${mark.range} m.` : `Stood on the lower line, the target touches the curve ${mark.range % 200 ? `between ${Math.floor(r / 200) * 2} and ${Math.ceil(r / 200) * 2}` : `at ${r / 100}`}.`;
 }
 // How long after the flash the shot's bang arrives, and the sum that gives the range.
 export const SOUND = 340;
@@ -122,7 +122,7 @@ export function tellGroup(g) {
 // How good was the guess?
 export function judge(guess, range) {
   const off = guess - range, miss = Math.abs(off);
-  return { off, miss, grade: miss === 0 ? 'Spot on' : miss <= 50 ? 'Very close' : miss <= 100 ? 'Close' : 'Not this time',
+  return { off, miss, grade: miss <= 10 ? 'Spot on' : miss <= 50 ? 'Very close' : miss <= 100 ? 'Close' : 'Not this time',
     where: miss === 0 ? 'exactly right' : `${miss} m too ${off > 0 ? 'far' : 'near'}` };
 }
 
@@ -130,7 +130,7 @@ export function judge(guess, range) {
 export function tell(range) {
   if (range > 800) return `At ${range} m the shoulders are only ${Math.round(800 / range * 100)}% as wide as the 8 bar.`;
   const a = Math.floor(range / 100), foot = 'the foot of the red chevron';
-  if (range < 300) return `At ${range} m the target is ${{ 100: 'three times', 150: 'twice', 200: 'one and a half times' }[range] || 'slightly more than'} the width of ${foot}.`;
+  if (range < 300) return `At ${range} m the target is ${{ 100: 'three times', 150: 'twice', 200: 'one and a half times' }[range] || (range > 270 ? 'slightly more than' : `about ${(300 / range).toFixed(1)} times`)} the width of ${foot}.`;
   if (range === 300) return `At 300 m the target is as wide as ${foot}.`;
   if (range < 400) return `At ${range} m the target is narrower than ${foot} and wider than the 4 bar.`;
   if (range % 100 === 0) return `At ${range} m the target is exactly as wide as the ${a} bar.`;

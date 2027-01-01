@@ -3,17 +3,17 @@ import assert from 'assert';
 import { GUNS, CHEVRONS, onLine, shoot, hold, incoming, chevronRange, chevronWords } from '../public/src/training/ballistics.js';
 import { TARGET, LEVELS, DROP, BARS, wide, shape, reading, nextTarget, inView, judge, tell, tellPso, tellFlash, pointsAt, FINDER, points, group, tellGroup, place, STEP } from '../public/src/training/range.js';
 
-// Every range gets a fair share of targets, always in full view and inside the screen, on phones and wide screens.
-for (const [name, level] of Object.entries(LEVELS).filter(([, l]) => !l.lesson)) for (const half of [0.13, 0.27, 0.4]) {
-  const seen = new Map(), poses = { stand: 0, crouch: 0 }; let last = null; const want = (level.max - level.min) / STEP + 1;
-  for (let i = 0; i < 1200; i++) {
-    const t = nextTarget(half, last, level);
+// Every range gets a fair share of targets, always in full view and near the middle, on phones and wide screens.
+for (const [name, level] of Object.entries(LEVELS).filter(([, l]) => !l.lesson)) for (const half of [0.08, 0.15, 0.25]) {
+  const seen = new Map(), all = new Set(), poses = { stand: 0, crouch: 0 }, span = level.max - level.min; let recent = [];
+  for (let i = 0; i < 1000; i++) {
+    const t = nextTarget(half, recent, level);
     assert(t.range >= level.min && t.range <= level.max && t.range % STEP === 0); assert(Math.abs(t.az) <= half); assert(inView(t.az, t.range)); assert.strictEqual(t.real, level.real || t.pose === 'crouch');
-    if (last) assert.notStrictEqual(t.range, last.range);
-    seen.set(t.range, (seen.get(t.range) || 0) + 1); poses[t.pose]++; last = t;
+    recent.forEach((m, k) => assert(Math.abs(t.range - m.range) >= span * (k ? 0.08 : 0.2) - 1e-9));
+    const k = Math.min(level.max - 100, Math.floor(t.range / 100) * 100); seen.set(k, (seen.get(k) || 0) + 1); all.add(t.range); poses[t.pose]++; recent = [t, ...recent].slice(0, 3);
   }
-  assert.strictEqual(seen.size, want, `${name}, half width ${half}: only ${[...seen.keys()]}`);
-  assert(Math.min(...seen.values()) > 10, `${name}, half width ${half}: a range is too rare ${JSON.stringify([...seen])}`); assert(Math.min(poses.stand, poses.crouch) > 450);
+  assert.strictEqual(seen.size, span / 100); assert(Math.min(...seen.values()) > 1000 / seen.size / 4, `${name}, half width ${half}: a range is too rare ${JSON.stringify([...seen])}`);
+  assert(all.size > span / STEP * 0.8, `${name}, half width ${half}: only ${all.size} ranges`); assert(Math.min(poses.stand, poses.crouch) > 380);
 }
 // Crouching: same shoulders, and the PSO-1 reads about half as far again.
 for (const r of [200, 400, 600]) assert(Math.abs(reading(place(0, r, 'crouch')) - r * 1.5) < r * 0.01);
@@ -49,14 +49,14 @@ const gr = group([{ x: 0.1, y: -0.2, score: 8 }, { x: 0.1, y: -0.1, score: 0 }])
 for (let r = 100; r <= 1200; r += STEP) for (const pose of ['stand', 'crouch']) assert(!/undefined|NaN/.test(tellPso(place(0, r, pose)) + tellFlash(r)));
 for (const r of [200, 400, 600, 800, 1000]) near(FINDER.up(r) * r, 1700, 1e-6, 'rangefinder curve');
 // Far shots and the hidden shooter.
-assert.deepStrictEqual(hold(GUNS.ak, 800), { zero: 800, below: 0 }); assert.strictEqual(hold(GUNS.ak, 1200).zero, 1000);
-for (const [gun, d] of [[GUNS.ak, 1100], [GUNS.ak, 1200], [GUNS.m4, 900], [GUNS.m4, 1200]]) { const h = hold(gun, d); near(h.below * d + onLine(gun, h.zero, d).y, 0, 1e-6, 'far hold'); assert(h.below > 0 && h.below < 0.03); }
+assert.deepStrictEqual(hold(GUNS.ak, 800), { zero: 800, below: 0 }); assert.strictEqual(hold(GUNS.ak, 1200).zero, 1000); assert.strictEqual(hold(GUNS.ak, 840).zero, 800);
+for (const [gun, d] of [[GUNS.ak, 430], [GUNS.ak, 840], [GUNS.ak, 1100], [GUNS.ak, 1200], [GUNS.m4, 900], [GUNS.m4, 1200]]) { const h = hold(gun, d); near(h.below * d + onLine(gun, h.zero, d).y, 0, 1e-6, 'far hold'); assert(h.below > 0 && h.below < 0.03); }
 near(hold(GUNS.ak, 1100).below * 1000, 7, 1.5, 'second chevron'); near(hold(GUNS.ak, 1200).below * 1000, 11.3, 1.5, 'lowest chevron');
 for (let r = 600; r <= 1200; r += 50) { const i = incoming(r); assert(i.pass < i.bang); near(i.bang * 340, r, 2, 'flash to bang'); }
 assert(incoming(600).crack && !incoming(1200).crack);
 assert.strictEqual(pointsAt(0), 10); assert.strictEqual(pointsAt(0.5), 7);
 // The chosen pose is always kept, and each chevron is right at its own range.
-for (const pose of ['stand', 'crouch']) for (let i = 0; i < 100; i++) assert.strictEqual(nextTarget(0.3, null, LEVELS.hard, Math.random, pose).pose, pose);
-for (const zero of [400, 1000]) for (const n of [1, 2, 3]) { const r = chevronRange(GUNS.ak, zero, n); assert(r > zero); near(-onLine(GUNS.ak, zero, r).y / r * 1000, CHEVRONS[n], 0.05, 'chevron'); for (const half of [0.13, 0.4]) assert(inView(nextTarget(half, null, { min: r, max: r, real: true }).az, r)); }
+for (const pose of ['stand', 'crouch']) for (let i = 0; i < 100; i++) assert.strictEqual(nextTarget(0.2, [], LEVELS.hard, Math.random, pose).pose, pose);
+for (const zero of [400, 1000]) for (const n of [1, 2, 3]) { const r = chevronRange(GUNS.ak, zero, n); assert(r > zero); near(-onLine(GUNS.ak, zero, r).y / r * 1000, CHEVRONS[n], 0.05, 'chevron'); for (const half of [0.08, 0.25]) assert(inView(nextTarget(half, [], { min: r, max: r, real: true }).az, r)); }
 assert.strictEqual(chevronWords(7.2), 'on the third chevron'); assert.strictEqual(chevronWords(5.9), 'between the second and third chevrons'); assert.strictEqual(chevronWords(12.4), 'just below the lowest chevron');
 console.log('Training checks passed.');

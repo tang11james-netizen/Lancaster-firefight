@@ -17,14 +17,16 @@ export const GUNS = {
 // cracks (faster than sound), and when the bang arrives. Seconds after the flash.
 const SVD = { speed: 830, bc: 0.19 };
 export function incoming(range) { const p = fly(SVD, range + 2).at(-2); return { pass: p.t, crack: p.v > SOUND, bang: range / SOUND }; }
-// How far below the sight's own tip the target must sit for this range: [drum setting, radians]. Past the drum's 1000 m it is the extra drop.
-export function hold(gun, range) { const zero = gun.zero || Math.min(1000, range); return { zero, below: range <= (gun.zero || 1000) ? 0 : -onLine(gun, zero, range).y / range }; }
+// How far below the sight's own tip the target must sit for this range: [drum setting, radians]. The drum turns in 50 m steps up to 1000 m, so it is set to the
+// step below and the rest of the drop is held.
+export function hold(gun, range) { const zero = gun.zero || Math.min(1000, Math.floor(range / 50) * 50); return { zero, below: range <= zero ? 0 : -onLine(gun, zero, range).y / range }; }
 
 // The PSO-1's chevrons, thousandths below the tip of the top one, and the range each is right for with the drum at `zero`.
 export const CHEVRONS = [0, 3.6, 7, 11.3], NAMES = ['top', 'second', 'third', 'lowest'];
 export function chevronRange(gun, zero, n) { let a = zero, b = FAR - 1; if (n) while (b - a > 0.5) { const m = (a + b) / 2; if (-onLine(gun, zero, m).y / m * 1000 < CHEVRONS[n]) a = m; else b = m; } return Math.round(a); }
 // Where a hold lies among the chevrons, in words. below: thousandths.
 export function chevronWords(below) {
+  if (below <= 0.5) return 'just under the tip of the top chevron';
   const n = CHEVRONS.findIndex(c => Math.abs(c - below) <= 0.5); if (n >= 0) return `on the ${NAMES[n]} chevron`;
   const over = CHEVRONS.findIndex(c => c > below); return over < 0 ? 'just below the lowest chevron' : `between the ${NAMES[over - 1]} and ${NAMES[over]} chevrons`;
 }

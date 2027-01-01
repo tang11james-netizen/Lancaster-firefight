@@ -550,10 +550,10 @@ Trijicon ACOG or the AK-47 with the PSO-1, drag the sight over the Figure 11 sty
 press **Check range** to see the true one. **Shoot** fires one of five rounds per tap; after the fifth you see the holes,
 points, and where the group landed. Each bullet leaves a tracer (red for the M4, green for the AK-47) along its own path. Tap the view (or Space) to lower the rifle; tap a spot to bring the sight up there.
 **Look closer**, the wheel or a pinch enlarges the whole picture. Arrow keys move the sight finely, digits and Enter answer, F shoots.
-Targets stand or crouch, at every 50 m.
+Targets stand or crouch, at every 10 m, in the middle half of the screen and never close to the last few ranges.
 
 The Target menu picks standing, crouching or both. Levels: **Basic** (100-800 m, drawn boards, a soldier when crouching), **Hard**
-(photo-like soldiers, 300-1200 m), **Muzzle flash** (600-1200 m, no Find target: the soldier fires, and the flash at the muzzle is followed by
+(photo-like soldiers, 100-1200 m), **Muzzle flash** (400-1200 m, no Find target: the soldier fires, and the flash at the muzzle is followed by
 the bullet passing and then the bang, each after its real delay) and a **Chevron lesson** on the lower chevrons (drum left at 400 or
 1000 m, the soldier exactly at each chevron's range for the AK-47). The soldiers in `public/assets/training/` are
 invented people made with an image generator. Crouching is taken as 1.14 m tall with the same shoulder width, so the ACOG's bars work
