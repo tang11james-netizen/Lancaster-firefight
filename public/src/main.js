@@ -82,6 +82,7 @@ function lobby() {
         <button class="go" id="lbAttack">Attack the computer</button>
         <button id="lbPractice">Practise attacking (no opponent)</button>
         <button id="lbTraining">Training: M4 and AK-47</button>
+        <button id="lbArcade">Arcade: desert launcher</button>
         <div class="row lvl">Computer: ${['easy', 'normal', 'hard'].map(l => `<button data-level="${l}" class="${aiLevel() === l ? 'on' : ''}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div>
         <h3>Online teams · up to 4 per side</h3>
         <button id="lbHost">Host a team game</button>
@@ -91,6 +92,11 @@ function lobby() {
       $('lbSolo').onclick = () => done({ kind: 'solo', team: 'blue', aiArtillery:$('computerHE').checked, small: small() });
       $('lbAttack').onclick = () => done({kind:'solo',team:'red',defendAI:true, small: small()});
       $('lbPractice').onclick = () => done({ kind:'solo', team:'red', small: small() });
+      $('lbArcade').onclick = async () => {
+        const b = $('lbArcade'); b.disabled = true;
+        try { const { openLauncher } = await import('./training/launcher.js'); el.hidden = true; window.arcade = openLauncher(() => { el.hidden = false; b.disabled = false; b.focus(); }); }
+        catch (e) { console.error(e); el.hidden = false; home('The arcade game could not be loaded. Check the connection and try again.'); }
+      };
       $('lbTraining').onclick = async () => {
         const b = $('lbTraining'); b.disabled = true;
         try { const { openTraining } = await import('./training/training.js'); el.hidden = true; const t = openTraining(() => { el.hidden = false; b.disabled = false; b.focus(); }); window.training = t; }
