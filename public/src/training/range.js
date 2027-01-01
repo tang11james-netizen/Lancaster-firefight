@@ -122,7 +122,9 @@ export const points = (px, py) => { for (const [n, x, y, w, h] of BOXES) if (px 
 // The timed challenge: ten paper boards, thirty rounds. A hit inside the 8 box or better knocks the board down.
 export const RUN = { boards: 10, rounds: 30, score: 8 };
 export const clockText = s => `${Math.floor(s / 60)}:${(Math.floor(s * 10) % 600 / 10).toFixed(1).padStart(4, '0')}`;
-export const betterRun = (a, b) => !b || a.down > b.down || a.down === b.down && a.time < b.time;
+export const betterRun = (a, b) => !b || a.points > b.points || a.points === b.points && a.time < b.time;
+// Points for the range entered before shooting: 10 within 10 m, then one less for every further 10 m.
+export const rangePoints = (guess, range) => Math.max(0, 10 - Math.max(0, Math.ceil(Math.abs(guess - range) / 10) - 1));
 
 // Sums up a string of shots, each { x, y } in metres from the target's centre (y up), with score 0 for a miss.
 export function group(shots) {

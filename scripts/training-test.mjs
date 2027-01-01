@@ -1,7 +1,7 @@
 // Checks the training mode: targets, marks, scoring, words, and how the bullets fly.
 import assert from 'assert';
 import { GUNS, CHEVRONS, onLine, shoot, hold, incoming, chevronRange, chevronWords, dotWords } from '../public/src/training/ballistics.js';
-import { TARGET, LEVELS, DROP, BARS, wide, shape, reading, nextTarget, inView, judge, tell, tellPso, tellFlash, tellHolo, HOLO, gapRange, share, pointsAt, FINDER, RUN, clockText, betterRun, points, group, tellGroup, place, STEP } from '../public/src/training/range.js';
+import { TARGET, LEVELS, DROP, BARS, wide, shape, reading, nextTarget, inView, judge, tell, tellPso, tellFlash, tellHolo, HOLO, gapRange, share, pointsAt, FINDER, RUN, clockText, betterRun, rangePoints, points, group, tellGroup, place, STEP } from '../public/src/training/range.js';
 
 // Every range gets a fair share of targets, always in full view and near the middle, on phones and wide screens.
 for (const [name, level] of Object.entries(LEVELS).filter(([, l]) => !l.lesson)) for (const half of [0.08, 0.15, 0.25]) {
@@ -69,5 +69,6 @@ assert.strictEqual(dotWords(GUNS.holo, 300), '30 cm above the middle of the ches
 for (const l of Object.values(LEVELS).filter(l => l.holo)) { let recent = []; const level = { ...l, min: l.holo[0], max: l.holo[1] }, all = new Set(); for (let i = 0; i < 400; i++) { const t = nextTarget(0.08, recent, level); assert(t.range >= level.min && t.range <= level.max && inView(t.az, t.range)); all.add(t.range); recent = [t, ...recent].slice(0, 3); } assert(all.size > (level.max - level.min) / STEP * 0.8); }
 // The timed challenge's clock and best run.
 assert.strictEqual(clockText(0), '0:00.0'); assert.strictEqual(clockText(65.27), '1:05.2'); assert.strictEqual(clockText(59.99), '0:59.9');
-assert(betterRun({ down: 3, time: 90 }, undefined) && betterRun({ down: 4, time: 90 }, { down: 3, time: 20 }) && betterRun({ down: 4, time: 80 }, { down: 4, time: 90 }) && !betterRun({ down: 3, time: 10 }, { down: 4, time: 90 })); assert(points(70, 240) >= RUN.score && points(30, 530) < RUN.score);
+assert(betterRun({ points: 3, time: 90 }, undefined) && betterRun({ points: 4, time: 90 }, { points: 3, time: 20 }) && betterRun({ points: 4, time: 80 }, { points: 4, time: 90 }) && !betterRun({ points: 3, time: 10 }, { points: 4, time: 90 }));
+for (const [g, p] of [[300, 10], [310, 10], [290, 10], [311, 9], [320, 9], [250, 6], [400, 1], [410, 0], [900, 0]]) assert.strictEqual(rangePoints(g, 300), p, `range points for ${g}`); assert(points(70, 240) >= RUN.score && points(30, 530) < RUN.score);
 console.log('Training checks passed.');

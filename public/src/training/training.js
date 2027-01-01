@@ -3,7 +3,7 @@
 // a timed run over ten paper boards,
 // and a lesson on the PSO-1's lower chevrons.
 // Drag the sight over the target, read its marks, enter the range to see the true one, and fire five rounds.
-import { FINDER, LEVELS, POSES, MUZZLE, shape, reading, nextTarget, place, judge, tell, tellPso, tellFlash, tellHolo, RUN, clockText, betterRun, share, HOLO, points, pointsAt, group, tellGroup, ground } from './range.js';
+import { FINDER, LEVELS, POSES, MUZZLE, shape, reading, nextTarget, place, judge, tell, tellPso, tellFlash, tellHolo, RUN, clockText, betterRun, rangePoints, share, HOLO, points, pointsAt, group, tellGroup, ground } from './range.js';
 import { GUNS, NAMES, shoot, hold, incoming, chevronRange, chevronWords, dotWords } from './ballistics.js';
 import { paint } from './scene.js';
 import { drawTarget, drawBody, BODY, HOOD, drawReticle, drawExample, drawCard, holdOver } from './sight.js';
@@ -56,7 +56,7 @@ export function openTraining(onExit) {
       <div class="tFoot"><label>Target <select class="tPose"><option value="">Standing or crouching</option><option value="stand">Standing</option><option value="crouch">Crouching</option></select></label><label>Level <select class="tLevel">${Object.entries(LEVELS).map(([k, l]) => `<option value="${k}">${l.name}</option>`).join('')}</select></label><p class="tScore"></p></div></div>
     <dialog class="tGuide" aria-label="How to use the sight"><h2></h2><div></div>
       <div class="tFlash"><h3>Spotting the muzzle flash</h3><p>On Hard there is no Find target button. The soldier is out there and firing: look for the flash at the end of the rifle, then bring the sight up there. You see the flash, hear the bullet go past, and then hear the bang of the shot. Light arrives at once, but sound travels 340 m every second. Count the seconds from the flash to the bang and multiply by 340: two seconds is 680 m, three seconds is 1020 m. A bullet that is still faster than sound cracks as it passes, a slower one only whistles.</p></div>
-      <h3>Timed challenge</h3><p>Ten paper boards, one at a time, 100 to 400 m away, and 30 bullets for all of them. A hit inside the 8 box or better knocks the board down and the next one comes up. The clock runs until the last board is down or the bullets are gone. Judge each range yourself. Find target switches on after 10 seconds on the same board.</p>
+      <h3>Timed challenge</h3><p>Ten paper boards, one at a time, 100 to 400 m away, and 30 bullets for all of them. Enter the range first: only then can you shoot. A hit inside the 8 box or better knocks the board down and the next one comes up. Each board gives 8 to 10 points for the hit and up to 10 for the range: 10 if you were within 10 m, and one less for every further 10 m. So 200 is a perfect run. The clock runs until the last board is down or the bullets are gone. Find target switches on after 10 seconds on the same board.</p>
       <p>Choose standing or crouching targets in the Target menu at the bottom. Tap the view to lower the rifle and look over the ground. Tap where you want to look and the sight comes up there. Targets are 100 to 800 m away on Basic, 100 to 1200 m on Realistic targets and 400 to 1200 m on Hard, at any 10 m in between. Each tap on Shoot fires one of your five rounds, and then you see the holes.</p>
       <button data-do="closeGuide" class="go">Start</button></dialog>
     <dialog class="tCard" aria-label="Your five shots"><canvas></canvas><div><h2></h2><p></p><p></p>
@@ -105,33 +105,33 @@ export function openTraining(onExit) {
   }
 
   const fresh = () => { turn++; left = ROUNDS; shots = []; flying = []; trails = []; const q = board.getContext('2d'); q.clearRect(0, 0, board.width, board.height); q.drawImage(clean, 0, 0); };
-  // The timed challenge. run: { down, time, hitAt (board knocked down), rise (board coming up), since (time on this board) }.
-  const timed = () => !!LEVELS[level].timed, best = () => { try { return JSON.parse(localStorage.getItem('lancaster-training-best') || '{}'); } catch { return {}; } };
+  // The timed challenge. run: { down, points, guess (range entered), time, hitAt (board knocked down), rise (board coming up), since (time on this board) }.
+  const timed = () => !!LEVELS[level].timed, best = () => { try { return JSON.parse(localStorage.getItem('lancaster-training-points') || '{}'); } catch { return {}; } };
   const gunKey = () => Object.keys(GUNS).find(k => GUNS[k] === gun);
   function tick() { const now = performance.now(); if (run && !run.over) { if (run.last && !guide.open && !document.hidden && ready) { run.time += (now - run.last) / 1000; run.since += (now - run.last) / 1000; } run.last = now; if (run.since > 10 && $('[data-do=find]').disabled) show(); clockFace(); } }
   function clockFace() {
-    const [a, b] = $('.tRun div').children, top = best()[gunKey()];
-    a.textContent = run ? `Board ${Math.min(RUN.boards, run.down + 1)} of ${RUN.boards} · ${clockText(run.time)}` : 'Timed challenge';
-    b.textContent = run ? `${left} bullet${left === 1 ? '' : 's'} left` : `${RUN.boards} boards, ${RUN.rounds} bullets. Hit the 8 box or better to bring up the next.${top ? ` Your best: ${top.down} of ${RUN.boards} in ${clockText(top.time)}.` : ''}`;
-    $('[data-do=start]').textContent = run ? 'Start again' : 'Start';
+    const b0 = $('.tRun button'), [a, b] = $('.tRun div').children, top = best()[gunKey()];
+    a.textContent = run ? `Board ${Math.min(RUN.boards, run.down + 1)} of ${RUN.boards} · ${clockText(run.time)}` : 'Timed challenge'; $('.tRun').classList.toggle('on', !!run); $('.tDock').classList.toggle('running', !!run);
+    b.textContent = run ? `${run.points} points · ${left} bullet${left === 1 ? '' : 's'} left · ${run.guess ? 'shoot' : 'enter range'}` : `${RUN.boards} boards, ${RUN.rounds} bullets. Enter the range, then hit the 8 box or better. Both give points.${top ? ` Your best: ${top.points} points in ${clockText(top.time)}.` : ''}`;
+    b0.textContent = run ? 'Stop' : 'Start'; b0.dataset.do = run ? 'stop' : 'start'; b0.classList.toggle('go', !run);
   }
   function setUp() { fresh(); left = RUN.rounds; mark = null; recent = []; run = null; clearInterval(ticking); }
   function start() {
-    if (!ready || !timed()) return; card.close(); setUp(); lower(false); run = { down: 0, time: 0, since: 0, last: 0, hitAt: 0, rise: 0, over: false }; ticking = setInterval(tick, 100); nextBoard();
+    if (!ready || !timed()) return; card.close(); setUp(); lower(false); run = { down: 0, points: 0, guess: 0, time: 0, since: 0, last: 0, hitAt: 0, rise: 0, over: false }; ticking = setInterval(tick, 100); nextBoard();
   }
-  function nextBoard() { if (mark) recent = [mark, ...recent].slice(0, 3); mark = nextTarget(Math.min(reach() * 0.5, 0.25), recent, limits(), Math.random, 'stand'); run.hitAt = 0; run.since = 0; run.rise = performance.now(); show(); draw(); }
-  function knocked() {
-    tick(); run.down++; run.hitAt = performance.now(); tellNow(`Down. That board was at ${mark.range} m`); if (run.down === RUN.boards) run.over = true;
+  function nextBoard() { if (mark) recent = [mark, ...recent].slice(0, 3); mark = nextTarget(Math.min(reach() * 0.5, 0.25), recent, limits(), Math.random, 'stand'); run.hitAt = 0; run.since = 0; run.guess = 0; guess = ''; run.rise = performance.now(); $('.tAsk').hidden = false; show(); draw(); }
+  function knocked(hit) {
+    const near = rangePoints(run.guess, mark.range); tick(); run.down++; run.points += hit + near; run.hitAt = performance.now(); tellNow(`It was ${mark.range} m. Range ${near} + hit ${hit} points`); if (run.down === RUN.boards) run.over = true;
     const mine = run; setTimeout(() => { if (closed || run !== mine) return; if (mine.over) finish(); else { flying = []; nextBoard(); } }, 600); show(); draw();
   }
   function tellNow(t) { clearTimeout(words[0]); $('.tHear').textContent = t; words = [setTimeout(() => { $('.tHear').textContent = ''; }, 1500)]; }
   function finish() {
-    run.over = true; clearInterval(ticking); const all = best(), k = gunKey(), now = { down: run.down, time: run.time }, record = run.down > 0 && betterRun(now, all[k]), old = all[k];
-    if (record) { all[k] = now; try { localStorage.setItem('lancaster-training-best', JSON.stringify(all)); } catch {} }
+    run.over = true; clearInterval(ticking); const all = best(), k = gunKey(), now = { points: run.points, time: run.time }, record = run.down > 0 && betterRun(now, all[k]), old = all[k];
+    if (record) { all[k] = now; try { localStorage.setItem('lancaster-training-points', JSON.stringify(all)); } catch {} }
     const [a, b] = card.querySelectorAll('p'); guide.close(); card.classList.add('plain');
-    card.querySelector('h2').textContent = `${run.down} of ${RUN.boards} boards in ${clockText(run.time)}`;
-    a.textContent = run.down === RUN.boards ? `You used ${RUN.rounds - left} of ${RUN.rounds} bullets.` : 'You ran out of bullets.';
-    b.textContent = `${gun.name}, ${gun.sight}. ${record ? 'That is your best run with this sight.' : old ? `Your best: ${old.down} of ${RUN.boards} in ${clockText(old.time)}.` : ''}`;
+    card.querySelector('h2').textContent = `${run.points} points in ${clockText(run.time)}`;
+    a.textContent = run.down === RUN.boards ? `All ${RUN.boards} boards down with ${RUN.rounds - left} of ${RUN.rounds} bullets.` : `${run.down} of ${RUN.boards} boards down, then you ran out of bullets.`;
+    b.textContent = `${gun.name}, ${gun.sight}. ${record ? 'That is your best run with this sight.' : old ? `Your best: ${old.points} points in ${clockText(old.time)}.` : ''}`;
     card.querySelector('[data-do=again]').textContent = 'Try again'; card.querySelector('[data-do=next]').textContent = 'Close'; card.showModal();
   }
   function next() {
@@ -148,16 +148,17 @@ export function openTraining(onExit) {
     $('.tAsk').hidden = !!lesson; $('.tResult').hidden = !lesson; show(); draw();
   }
   function show() {
-    $('#tGuess').textContent = guess ? guess + ' m' : '– m'; $('[data-do=check]').disabled = !(+guess > 0);
+    $('#tGuess').textContent = guess ? guess + ' m' : '– m'; $('[data-do=check]').disabled = !(+guess > 0) || !!run?.guess; $('[data-do=check]').textContent = timed() ? 'Set range' : 'Check range'; for (const b of el.querySelectorAll('[data-key]')) b.disabled = !!run?.guess;
     $('.tScore').textContent = tally.shots ? `${tally.near} of ${tally.shots} within 50 m · average miss ${Math.round(tally.sum / tally.shots)} m` : `${gun.name}, ${gun.sight} ${gun.power}×, ${gun.ammo}. Tap the view to lower or raise the rifle.`;
     for (const b of el.querySelectorAll('[data-gun]')) b.setAttribute('aria-pressed', GUNS[b.dataset.gun] === gun);
     $('.tDrum').hidden = !pso(); $('.tDrum output').textContent = drum + ' m';
-    $('[data-do=find]').disabled = firing() || timed() && !(run && !run.over && run.since > 10); $('.tFire').disabled = !ready || !left || timed() && (!run || run.over); $('.tPose').disabled = timed(); if (timed()) clockFace(); $('.tFire small').textContent = left ? `${left} left` : 'empty';
+    $('[data-do=find]').disabled = firing() || timed() && !(run && !run.over && run.since > 10); $('.tFire').disabled = !ready || !left || timed() && (!run || run.over || !run.guess); $('.tPose').disabled = timed(); if (timed()) clockFace(); $('.tFire small').textContent = left ? `${left} left` : 'empty';
   }
-  const press = k => { if (answer || !ready) return; if (k === 'del') guess = guess.slice(0, -1); else if (guess.length < 4 && (guess || k !== '0')) guess += k; show(); };
+  const press = k => { if (answer || !ready || run?.guess) return; if (k === 'del') guess = guess.slice(0, -1); else if (guess.length < 4 && (guess || k !== '0')) guess += k; show(); };
   const middle = () => mark.base + shape(mark).aim / mark.range, firing = () => !!LEVELS[level].flash && !answer && !!mark;
   function check() {
     if (answer || !ready || !(+guess > 0)) return;
+    if (timed()) { if (run && !run.over && !run.guess) { run.guess = +guess; show(); } return; }   // the true range comes when the board is down
     answer = judge(+guess, mark.range); tally.shots++; tally.sum += answer.miss; if (answer.miss <= 50) tally.near++;
     before = zoom; explain(); $('.tAsk').hidden = true; $('.tResult').hidden = false;
   }
@@ -226,7 +227,7 @@ export function openTraining(onExit) {
     }, wait);
   }
   function fire() {
-    if (!ready || !left || !mark || timed() && (!run || run.over || run.hitAt)) return; if (lowered) { lower(false); return; }
+    if (!ready || !left || !mark || timed() && (!run || run.over || run.hitAt || !run.guess)) return; if (lowered) { lower(false); return; }
     const now = performance.now(); if (now - firedAt < 350 || down) return;
     firedAt = now; left--; goal = null;
     if (bang && audio.state === 'running') { const s = audio.createBufferSource(), v = audio.createGain(); s.buffer = bang; s.playbackRate.value = gun === GUNS.ak ? 0.82 : 1.04; v.gain.value = 0.5; s.connect(v).connect(audio.destination); s.start(); }
@@ -245,7 +246,7 @@ export function openTraining(onExit) {
   }
   function land(now) {
     for (const f of flying.filter(f => f.at <= now)) {
-      if (timed() && f.mark === mark && run && !run.hitAt && !run.over) { if (f.shot.score >= RUN.score) { knocked(); continue; } tellNow(f.shot.score ? 'On the board, but outside the 8 box' : 'Miss'); }
+      if (timed() && f.mark === mark && run && !run.hitAt && !run.over) { if (f.shot.score >= RUN.score) { knocked(f.shot.score); continue; } tellNow(f.shot.score ? 'On the board, but outside the 8 box' : 'Miss'); }
       shots.push(f.shot);
       if (f.shot.score) { if (mark.real) continue; const q = board.getContext('2d'); q.fillStyle = '#f2ede0'; q.beginPath(); q.arc(f.px, f.py, 4.6, 0, 7); q.fill(); q.fillStyle = '#050505'; q.beginPath(); q.arc(f.px, f.py, 2.8, 0, 7); q.fill(); }
       else if (f.end) puffs.push({ az: f.end.x / f.end.d, el: f.end.h / f.end.d, d: f.end.d, t: now });
@@ -358,7 +359,7 @@ export function openTraining(onExit) {
   const examples = () => { for (const c of guide.querySelectorAll('canvas')) { const m = place(0, +c.dataset.range, c.dataset.pose, !!c.dataset.real); if (!m.real || pics[m.pose]) drawExample(c, m.real ? pics[m.pose][0] : clean, m, dpr, gun.scope, +(c.dataset.chevron || -1)); } };
   const acts = {
     exit: close, check, next, fire, closer: () => zoomTo(holo() ? (zoom > CLOSE + 0.1 ? CLOSE : 3.5) : zoom > 1.2 ? 1 : pso() ? 1.7 : 2.4),
-    start, again: () => { if (timed()) return start(); card.close(); fresh(); show(); draw(); },
+    start, stop: () => next(), again: () => { if (timed()) return start(); card.close(); fresh(); show(); draw(); },
     find: () => { if (ready && mark && !firing()) { lower(false); goal = { az: mark.az + 0.006, el: mark.base + 0.009 }; draw(); } },
     guide: () => { guide.querySelector('h2').textContent = `${gun.name} with the ${gun.sight} sight`; guide.querySelector('div').innerHTML = HELP[gun.scope]; guide.showModal(); guide.scrollTop = 0; examples(); },
     practise: () => { guide.close(); setLevel('chevrons'); },
