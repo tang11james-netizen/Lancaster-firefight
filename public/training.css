@@ -59,3 +59,9 @@
   #training .tDrum span { font-size:13px; } #training .tTop button small { font-size:11px; }
 }
 @media (max-height:500px) and (orientation:landscape) { #training .tLow .tFire { min-height:58px; } #training .tExamples.four { grid-template-columns:repeat(4,1fr); } }
+/* Levels */
+#training .tFoot { display:flex; flex-wrap:wrap; gap:4px 16px; align-items:center; justify-content:center; }
+#training select { font:inherit; font-size:16px; min-height:40px; padding:4px 10px; border-radius:8px; border:1px solid #6d7160; background:#3a3f31; color:#f4f2e8; }
+#training .tHear { position:absolute; left:50%; top:calc(74px + env(safe-area-inset-top)); transform:translateX(-50%); margin:0; padding:8px 14px; border-radius:8px; background:#262a20e6; white-space:nowrap; pointer-events:none; }
+#training .tHear:empty { display:none; }
+#training .tGuide h3 { margin:0 0 4px; font-size:17px; }

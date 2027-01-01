@@ -1,5 +1,5 @@
 // Pictures for the range training: the Figure 11 style target, the sight's housing and its reticle. All drawn here in code.
-import { TARGET, DROP, BARS, FINDER, wide } from './range.js';
+import { TARGET, DROP, BARS, FINDER, wide, shape, reading } from './range.js';
 const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 export const CHEVRON = 1.28;   // height of the chevron, thousandths of a radian
 
@@ -138,33 +138,34 @@ function psoReticle(g, mil, lit) {
   g.fillText('1.7', (x(200) + 1.1) * mil, (base - 2.7) * mil);
   g.setLineDash([mil * 0.7, mil * 0.45]); g.beginPath(); for (let r = 1000; r >= 200; r -= 20) g.lineTo(x(r) * mil, (base - up(r)) * mil); g.stroke(); g.setLineDash([]);
   for (let r = 200; r <= 1000; r += 200) { const y = base - up(r); L(x(r), y, x(r), y - 1.2); g.fillText(r / 100, x(r) * mil, (y - 2.4) * mil); }
-  if (lit >= 200) { const y = base - up(lit); g.strokeStyle = '#e0201b'; g.lineWidth = line * 1.5; L(x(lit), y, x(lit), y - 1.4); L(x(lit), base, x(lit), base + 1.4); }
+  if (lit >= 200 && lit <= 1000) { const y = base - up(lit); g.strokeStyle = '#e0201b'; g.lineWidth = line * 1.5; L(x(lit), y, x(lit), y - 1.4); L(x(lit), base, x(lit), base + 1.4); }
   g.restore();
 }
 
 // Where the target's centre goes for a range: on that range's mark.
 export const holdOver = range => { const a = Math.floor(range / 100) * 100, b = Math.min(800, a + 100); return (DROP[a] + (DROP[b] - DROP[a]) * (range - a) / 100) / 1000; };
 
-// One small picture of the target behind the reticle, for the guide.
-export function drawExample(canvas, target, range, dpr, scope) {
-  const w = canvas.clientWidth || 84, h = canvas.clientHeight || 130; canvas.width = w * dpr; canvas.height = h * dpr;
+const posts = (g, x, y, w, tall) => { g.fillStyle = '#57492f'; for (const s of [-1, 1]) g.fillRect(x + s * w * 0.27 - w * 0.05, y - tall, w * 0.1, tall); };
+
+// One small picture of the board behind the reticle, for the guide.
+export function drawExample(canvas, target, mark, dpr, scope) {
+  const w = canvas.clientWidth || 84, h = canvas.clientHeight || 130, { range } = mark, s = shape(mark); canvas.width = w * dpr; canvas.height = h * dpr;
   const pso = scope === 'pso', g = canvas.getContext('2d'), mil = pso ? Math.min(6.4, h / 25) : 8.2; g.scale(dpr, dpr); g.fillStyle = '#b9c69a'; g.fillRect(0, 0, w, h);
-  const k = 1000 * mil / range, tw = TARGET.w * k, th = TARGET.h * k; g.imageSmoothingQuality = 'high';
+  const k = 1000 * mil / range, tw = s.w * k, th = s.h * k; g.imageSmoothingQuality = 'high';
   if (pso) {
-    g.translate(w / 2 + 14.5 * mil, h - 26 * mil); const x = FINDER.x(range) * mil, y = FINDER.base * mil;
-    g.fillStyle = '#57492f'; for (const s of [-1, 1]) g.fillRect(x + s * tw * 0.27 - tw * 0.05, y - TARGET.clear * k, tw * 0.1, TARGET.clear * k);
-    g.drawImage(target, x - tw / 2, y - TARGET.stand * k, tw, th);
+    g.translate(w / 2 + 14.5 * mil, h - 26 * mil); const x = FINDER.x(reading(mark)) * mil, y = FINDER.base * mil;
+    posts(g, x, y, tw, s.clear * k); g.drawImage(target, x - tw / 2, y - (s.clear + s.h) * k, tw, th);
   } else { g.translate(w / 2, 40); g.drawImage(target, -tw / 2, holdOver(range) * 1000 * mil - th / 2, tw, th); }
-  drawReticle(g, mil, range, scope);
+  drawReticle(g, mil, pso ? reading(mark) : range, scope);
 }
 
-// The target close up with the five holes, misses ringed in red beside it. shots: { x, y } metres from the centre, y up.
-export function drawCard(canvas, target, shots, dpr) {
-  const w = canvas.clientWidth, h = canvas.clientHeight; canvas.width = w * dpr; canvas.height = h * dpr;
+// The target close up with the five holes, misses ringed in red beside it. shots: { x, y } metres from the aiming point, y up.
+export function drawCard(canvas, target, mark, shots, dpr) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, s = shape(mark); canvas.width = w * dpr; canvas.height = h * dpr;
   const g = canvas.getContext('2d'); g.scale(dpr, dpr); g.fillStyle = '#9fb07a'; g.fillRect(0, 0, w, h); g.imageSmoothingQuality = 'high';
-  const k = (h - 24) / TARGET.stand, cx = w / 2, cy = 12 + TARGET.h / 2 * k, tw = TARGET.w * k, th = TARGET.h * k;
-  g.fillStyle = '#7d9153'; g.fillRect(0, h - 14, w, 14); g.fillStyle = '#57492f'; for (const s of [-1, 1]) g.fillRect(cx + s * tw * 0.27 - tw * 0.05, cy + th / 2 - 2, tw * 0.1, h - 8 - cy - th / 2);
-  g.drawImage(target, cx - tw / 2, cy - th / 2, tw, th);
+  const k = (h - 24) / 1.75, cx = w / 2, floor = h - 10, cy = floor - s.aim * k, tw = s.w * k, th = s.h * k;
+  g.fillStyle = '#7d9153'; g.fillRect(0, h - 14, w, 14); posts(g, cx, floor, tw, s.clear * k);
+  g.drawImage(target, cx - tw / 2, floor - s.clear * k - th, tw, th);
   g.font = '600 13px system-ui,sans-serif'; g.textBaseline = 'middle';
   shots.forEach((s, i) => {
     const X = cx + s.x * k, Y = cy - s.y * k, x = Math.min(w - 14, Math.max(14, X)), y = Math.min(h - 14, Math.max(14, Y)), off = x !== X || y !== Y;
