@@ -65,3 +65,7 @@
 #training .tHear { position:absolute; left:50%; top:calc(74px + env(safe-area-inset-top)); transform:translateX(-50%); margin:0; padding:8px 14px; border-radius:8px; background:#262a20e6; white-space:nowrap; pointer-events:none; }
 #training .tHear:empty { display:none; }
 #training .tGuide h3 { margin:0 0 4px; font-size:17px; }
+#training .tExamples.four:has(figure:nth-child(3):last-child) { grid-template-columns:repeat(3,1fr); }
+@media (max-width:600px) { #training .tFoot { flex-wrap:nowrap; gap:8px; width:100%; } #training .tFoot label { flex:1; min-width:0; font-size:13px; } #training .tFoot select { width:100%; } #training .tFoot .tScore { display:none; } }
+@media (max-height:500px) and (orientation:landscape) { #training .tFoot { flex-wrap:nowrap; gap:6px; width:100%; } #training .tFoot label { flex:1; min-width:0; font-size:12px; } #training .tFoot select { width:100%; min-height:36px; font-size:16px; padding:2px 4px; } #training .tFoot .tScore { display:none; } }
+#training .tDrum output { white-space:nowrap; }

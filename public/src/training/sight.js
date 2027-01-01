@@ -1,4 +1,5 @@
 // Pictures for the range training: the Figure 11 style target, the sight's housing and its reticle. All drawn here in code.
+import { CHEVRONS } from './ballistics.js';
 import { TARGET, DROP, BARS, FINDER, wide, shape, reading } from './range.js';
 const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 export const CHEVRON = 1.28;   // height of the chevron, thousandths of a radian
@@ -103,8 +104,8 @@ function acogBody() {
   return c;
 }
 
-// The reticle with its chevron tip at 0,0. mil = pixels per thousandth of a radian. lit = range whose mark to pick out.
-export const drawReticle = (g, mil, lit = 0, scope = 'acog') => scope === 'pso' ? psoReticle(g, mil, lit) : acogReticle(g, mil, lit);
+// The reticle with its chevron tip at 0,0. mil = pixels per thousandth of a radian. lit = range whose mark to pick out, chevron = the PSO-1 chevron to pick out.
+export const drawReticle = (g, mil, lit = 0, scope = 'acog', chevron = -1) => scope === 'pso' ? psoReticle(g, mil, lit, chevron) : acogReticle(g, mil, lit);
 function acogReticle(g, mil, lit) {
   const line = Math.max(1, mil * 0.13), half = wide(300) * 500 * mil, tall = CHEVRON * mil;
   g.save(); g.strokeStyle = g.fillStyle = '#0b0c0a'; g.lineWidth = line; g.lineCap = 'butt';
@@ -124,14 +125,14 @@ function acogReticle(g, mil, lit) {
 }
 
 // The PSO-1's: a sideways scale in thousandths, the main chevron and three more for 1100, 1200 and 1300 m, and the rangefinder.
-function psoReticle(g, mil, lit) {
+function psoReticle(g, mil, lit, chevron) {
   const line = Math.max(1, mil * 0.2), L = (...p) => { g.beginPath(); g.moveTo(p[0] * mil, p[1] * mil); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i] * mil, p[i + 1] * mil); g.stroke(); };
   g.save(); g.strokeStyle = g.fillStyle = '#0b0c0a'; g.lineWidth = line; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${Math.max(9, 1.7 * mil)}px system-ui,sans-serif`;
   for (const s of [-1, 1]) {
     for (let k = 1; k <= 9; k++) if (k !== 5) L(s * k, -0.5, s * k, 0.75);
     L(s * 5, -0.5, s * 5, 2.5); L(s * 16.9, -0.75, s * 10, -0.75, s * 10, 2.6); g.fillText('10', s * 10 * mil, 4.3 * mil);
   }
-  for (const y of [0, 3.6, 7, 11.3]) L(-1.6, y + 2.9, 0, y, 1.6, y + 2.9);
+  CHEVRONS.forEach((y, n) => { if (n === chevron) { g.strokeStyle = '#e0201b'; g.lineWidth = line * 1.5; } L(-1.6, y + 2.9, 0, y, 1.6, y + 2.9); g.strokeStyle = '#0b0c0a'; g.lineWidth = line; });
   L(0, 15.5, 0, 28.4);
   const { base, x, up } = FINDER;
   L(x(1000), base, x(200), base); for (let r = 200; r <= 1000; r += 100) L(x(r), base, x(r), base - (r % 200 ? 0.6 : 1.3));
@@ -148,10 +149,14 @@ export const holdOver = range => { const a = Math.floor(range / 100) * 100, b = 
 const posts = (g, x, y, w, tall) => { g.fillStyle = '#57492f'; for (const s of [-1, 1]) g.fillRect(x + s * w * 0.27 - w * 0.05, y - tall, w * 0.1, tall); };
 
 // One small picture of the board behind the reticle, for the guide.
-export function drawExample(canvas, target, mark, dpr, scope) {
+export function drawExample(canvas, target, mark, dpr, scope, chevron = -1) {
   const w = canvas.clientWidth || 84, h = canvas.clientHeight || 130, { range } = mark, s = shape(mark); canvas.width = w * dpr; canvas.height = h * dpr;
   const pso = scope === 'pso', g = canvas.getContext('2d'), mil = pso ? Math.min(6.4, h / 25) : 8.2; g.scale(dpr, dpr); g.fillStyle = '#b9c69a'; g.fillRect(0, 0, w, h);
   const k = 1000 * mil / range, tw = s.w * k, th = s.h * k; g.imageSmoothingQuality = 'high';
+  if (chevron >= 0) {   // the chest on one of the chevrons
+    const big = h / 16, q = 1000 * big / range; g.translate(w / 2, 1.6 * big); g.drawImage(target, -s.w * q / 2, CHEVRONS[chevron] * big - (s.h - s.aim) * q, s.w * q, s.h * q);
+    return drawReticle(g, big, 0, scope, chevron);
+  }
   if (pso) {
     g.translate(w / 2 + 14.5 * mil, h - 26 * mil); const x = FINDER.x(reading(mark)) * mil, y = FINDER.base * mil;
     posts(g, x, y, tw, s.clear * k); g.drawImage(target, x - tw / 2, y - (s.clear + s.h) * k, tw, th);
