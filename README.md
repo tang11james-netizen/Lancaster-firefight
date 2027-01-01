@@ -543,6 +543,18 @@ number inside a building).
 Red defenders hold the upper floors of buildings around Dalton Square. Your squad starts
 by Lancaster Castle. Clear them out.
 
+## Training mode: judging range
+
+**Training: judge the range** on the first screen opens an open-grassland practice ground (nothing is fired).
+Drag the ACOG sight over the Figure 11 style target, compare the target's width with the marks, enter the range and
+press **Check range** to see the true one. **Look closer**, the wheel or a pinch enlarges the view through the sight.
+Arrow keys move the sight finely, digits and Enter answer. Targets stand at every 50 m from 100 to 800 m.
+
+Code: `public/src/training/` (`range.js` ground, marks and scoring; `scene.js` paints the landscape; `sight.js` draws the
+target, housing and reticle; `training.js` the screen). All of it is drawn in code. The sight is 4x. Each bar is exactly
+as wide as the target (0.497 m) at its own range, and the foot of the chevron matches it at 300 m. The heights of
+the marks are approximate values for an M4 with M855, zeroed at 100 m. `npm run test:training` checks it.
+
 ## The map area
 
 The River Lune bounds the map on the north and west, the M6 on the east, and the south edge is just

@@ -1,0 +1,87 @@
+// Range-estimation training: the ground, the target, the sight's marks and the scoring. No drawing here, so it can be tested.
+// Everything is seen from one fixed spot (the eye, at height 0). Directions are angles in radians: az to the right,
+// el up. Distances and heights are in metres.
+
+// A Figure 11 target: about 0.5 m wide and 1.14 m tall. Outline points are metres from its bottom centre.
+export const TARGET = { w: 0.497, h: 1.14, clear: 0.15 };
+export const FURTHEST = 800, NEAREST = 100, STEP = 50;
+
+// Where each range's mark sits below the chevron's tip (thousandths of a radian), for an M4 zeroed at 100 m with M855.
+export const DROP = { 100: 0, 200: 0.45, 300: 1.25, 400: 2.3, 500: 3.65, 600: 5.3, 700: 7.35, 800: 9.9 };
+export const BARS = [400, 500, 600, 700, 800];
+// The marks measure range too: each bar is exactly as wide as the target at that range, and so is the foot of the
+// chevron at 300 m.
+export const wide = range => TARGET.w / range;   // radians the target spans from side to side
+
+// --- The ground ---
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+export function noise(x, y) {
+  const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v);
+  const a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1);
+  return a + (b - a) * s + (c - a) * t + (a - b - c + d) * s * t;
+}
+// Lone bushes: az, distance, radius, height.
+export const BUSHES = [[-0.235, 148, 1.5, 1.3], [0.19, 262, 1.9, 1.7], [-0.09, 455, 2.6, 2.1], [-0.075, 462, 2, 1.6], [0.31, 390, 2.4, 1.9], [0.085, 690, 3, 2.6], [-0.33, 610, 3.2, 2.6], [-0.18, 860, 4, 3.2], [0.235, 905, 5, 3.6]]
+  .map(([az, d, r, h]) => ({ x: az * d, y: d, r, h }));
+
+// Bare ground: falling away from the firer, gently rolling, then long low hills behind 1 km.
+export function ground(x, y) {
+  const roll = smooth(30, 160, y) * (0.75 * Math.sin(y / 88 + x / 130) + 0.5 * Math.sin(x / 52 - y / 150 + 1) + 0.25 * Math.sin(x / 23 + y / 61));
+  const far = smooth(900, 2600, y);
+  const hills = far ? far * (16 + 15 * Math.sin(x / 420 + 1.3) + 9 * Math.sin(y / 380 - x / 610)) + smooth(2400, 5200, y) * (48 + 34 * Math.sin(x / 760 + 2.2) + 17 * Math.sin(x / 290 + y / 900)) : 0;
+  return -7 + roll + hills;
+}
+// Bushes and distant tree lines standing on it (0 in the open).
+export function growth(x, y) {
+  if (y < 950) {
+    for (const b of BUSHES) {
+      const dx = x - b.x, dy = y - b.y; if (Math.abs(dx) > b.r || Math.abs(dy) > b.r) continue;
+      const q = 1 - (dx * dx + dy * dy) / (b.r * b.r);
+      if (q > 0) return b.h * Math.sqrt(q) * (0.72 + 0.5 * noise(x * 3.1, y * 3.1));
+    }
+    return 0;
+  }
+  if (y > 4200) return 0;
+  const n = noise(x / 150 + 40, y / 75) * 0.75 + noise(x / 31, y / 24 + 9) * 0.25;
+  return n > 0.69 ? Math.min(1, (n - 0.69) * 55) * (4 + 4.5 * Math.sqrt(noise(x / 4.5, y / 14)) + 1.2 * noise(x / 1.1, y / 20)) : 0;
+}
+
+// Is the whole target in view from the eye?
+export function inView(az, range) {
+  const foot = (ground(az * range, range) + TARGET.clear) / range;
+  for (let d = 20; d < range - 0.5; d += Math.max(0.5, d / 250)) for (const side of [-0.3, 0, 0.3]) {
+    const x = az * d + side * d / range;
+    if ((ground(x, d) + growth(x, d) + 0.05) / d > foot) return false;
+  }
+  return true;
+}
+
+// The next target: a range in 50 m steps, never the one just shown, standing somewhere inside the visible width.
+export function nextTarget(halfWidth, last = null, random = Math.random) {
+  const steps = (FURTHEST - NEAREST) / STEP + 1;
+  for (let tries = 0; tries < 2000; tries++) {
+    const range = NEAREST + STEP * Math.floor(random() * steps), az = (random() * 2 - 1) * halfWidth;
+    if (last && (range === last.range || Math.abs(az - last.az) < halfWidth * 0.2)) continue;
+    if (inView(az, range)) return place(az, range);
+  }
+  return place(0, 100);
+}
+export const place = (az, range) => ({ az, range, foot: (ground(az * range, range) + TARGET.clear) / range });
+
+// How good was the guess?
+export function judge(guess, range) {
+  const off = guess - range, miss = Math.abs(off);
+  return { off, miss, grade: miss === 0 ? 'Spot on' : miss <= 50 ? 'Very close' : miss <= 100 ? 'Close' : 'Not this time',
+    where: miss === 0 ? 'exactly right' : `${miss} m too ${off > 0 ? 'far' : 'near'}` };
+}
+
+// What the sight shows at a given range, in words.
+export function tell(range) {
+  const a = Math.floor(range / 100), foot = 'the foot of the red chevron';
+  if (range < 300) return `At ${range} m the target is ${{ 100: 'three times', 150: 'twice', 200: 'one and a half times' }[range] || 'slightly more than'} the width of ${foot}.`;
+  if (range === 300) return `At 300 m the target is as wide as ${foot}.`;
+  if (range < 400) return `At ${range} m the target is narrower than ${foot} and wider than the 4 bar.`;
+  if (range % 100 === 0) return `At ${range} m the target is exactly as wide as the ${a} bar.`;
+  return `At ${range} m the target is narrower than the ${a} bar and wider than the ${a + 1} bar.`;
+}

@@ -1,0 +1,36 @@
+/* Training mode: judging range with the ACOG */
+#training { position:fixed; inset:0; z-index:70; display:flex; flex-direction:column; background:#262a20; color:#f4f2e8; font-size:16px; overscroll-behavior:none; -webkit-user-select:none; user-select:none; }
+#training [hidden] { display:none !important; }
+#training button { font:inherit; min-height:44px; padding:8px 14px; border:1px solid #6d7160; border-radius:8px; background:#3a3f31; color:#f4f2e8; cursor:pointer; touch-action:manipulation; }
+#training button:focus-visible { outline:3px solid #f2c14e; outline-offset:2px; }
+#training button:disabled { opacity:.5; cursor:default; }
+#training button.go { background:#f2c14e; border-color:#f2c14e; color:#201c0c; font-weight:600; }
+#training .tView { position:relative; flex:1; min-height:0; overflow:hidden; background:#8a9a6a; }
+#training .tView canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:grab; }
+#training .tView canvas:active { cursor:grabbing; }
+#training .tTop { position:absolute; top:calc(10px + env(safe-area-inset-top)); left:calc(10px + env(safe-area-inset-left)); right:calc(10px + env(safe-area-inset-right)); display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; pointer-events:none; }
+#training .tTop button { pointer-events:auto; background:#262a20e6; }
+#training .tTools { display:flex; flex-wrap:wrap; gap:8px; }
+#training .tWait { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); margin:0; padding:12px 18px; border-radius:8px; background:#262a20e6; white-space:nowrap; }
+#training .tDock { min-height:124px; box-sizing:border-box; align-content:center; padding:12px calc(16px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); display:grid; gap:8px; justify-items:center; }
+#training .tAsk, #training .tResult { display:flex; align-items:center; justify-content:center; gap:12px 20px; min-height:56px; width:100%; }
+#training .tField { display:flex; align-items:center; gap:12px; }
+#training output { min-width:104px; padding:6px 12px; border-radius:8px; background:#f4f2e8; color:#201c0c; font-size:24px; font-weight:600; text-align:right; font-variant-numeric:tabular-nums; box-sizing:border-box; }
+#training .tKeys { display:flex; gap:6px; }
+#training .tKeys [data-key] { min-width:44px; padding:8px 0; font-size:18px; }
+#training .tResult [role=status] { display:grid; gap:2px; max-width:62ch; line-height:1.35; }
+#training .tResult strong { font-size:22px; }
+#training .tScore { margin:0; font-size:14px; color:#c9cbb8; min-height:1.3em; }
+#training .tGuide { box-sizing:border-box; width:min(760px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; padding:20px 22px; border:0; border-radius:12px; background:#f4f2e8; color:#26291f; line-height:1.45; }
+#training .tGuide::backdrop { background:#12150ecc; }
+#training .tGuide h2 { margin:0 0 8px; font-size:22px; }
+#training .tGuide p { margin:0 0 14px; max-width:68ch; }
+#training .tExamples { display:grid; grid-template-columns:repeat(8,1fr); gap:8px; margin-bottom:14px; }
+#training .tExamples figure { margin:0; text-align:center; font-size:14px; }
+#training .tExamples canvas { display:block; width:100%; height:136px; border-radius:6px; margin-bottom:4px; }
+@media (max-width:900px) { #training .tAsk { flex-direction:column; } #training .tKeys { display:grid; grid-template-columns:repeat(6,1fr); width:min(100%,520px); } #training .tKeys .go { grid-column:1/-1; } #training .tExamples { grid-template-columns:repeat(4,1fr); } }
+@media (max-width:600px) { #training { font-size:15px; } #training .tTop, #training .tTools { flex-wrap:nowrap; gap:6px; } #training .tTop button { font-size:14px; padding:8px 9px; white-space:nowrap; } #training button { padding:8px 10px; } #training .tResult { flex-direction:column; align-items:stretch; } }
+@media (max-height:500px) and (orientation:landscape) {
+  #training { flex-direction:row; } #training .tDock { min-height:124px; box-sizing:border-box; align-content:center; width:238px; box-sizing:border-box; align-content:center; padding-block:8px; }
+  #training .tAsk, #training .tResult { flex-direction:column; align-items:stretch; gap:8px; } #training .tField { flex-wrap:wrap; gap:6px; justify-content:space-between; } #training .tKeys { grid-template-columns:repeat(4,1fr); } #training .tKeys [data-key] { min-width:0; min-height:40px; } #training .tExamples { grid-template-columns:repeat(8,1fr); }
+}
