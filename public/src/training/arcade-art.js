@@ -1,11 +1,56 @@
-// Pictures for the desert launcher arcade, all drawn here in code: the desert, a made-up toy-like tank and the ring sight.
 import { RINGS, TANK, ringSize } from './arcade.js';
 const rng = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 const FONT = 'px system-ui,sans-serif';
 
+// Desert arcade artwork. Preserve the procedural scene while assets load.
+function picture(file) {
+  const image = new Image();
+  image.src = new URL('../../assets/training/' + file, import.meta.url);
+  return image;
+}
+const basin = picture('basin.jpg'), rover = picture('rover.png');
+export const artReady = Promise.allSettled([basin.decode(), rover.decode()]);
+
+// A fixed decorative print on the glass, independent of the game simulation.
+export function drawGlass(g, x, y, radius) {
+  g.save();
+  g.translate(x,y);
+  g.scale(radius / 250, radius / 250);
+  const lens = g.createRadialGradient(0,0,110,0,0,250);
+  for (const [n,color] of [[0,'#92b5ce30'],[.76,'#6592b642'],[.92,'#1926358a'],[.97,'#101114ee'],[1,'#050608']]) lens.addColorStop(n,color);
+  g.fillStyle = lens;
+  g.beginPath(); g.arc(0,0,250,0,Math.PI*2); g.fill();
+  g.lineWidth=13; g.strokeStyle='#171717'; g.stroke();
+  g.lineWidth=2; g.strokeStyle='#494848'; g.stroke();
+  g.strokeStyle='#171e22'; g.lineWidth=1.35;
+  const line=(a,b,c,d)=>{g.moveTo(a,b);g.lineTo(c,d);};
+  g.beginPath();
+  for(let k=-5;k<=5;k++) line(k*25,-46,k*25,9);
+  for(let k=0;k<4;k++) line(-125,k*18-46,125,k*18-46);
+  line(-11,-89,11,-89); line(0,-100,0,-78);
+  line(0,8,0,137);
+  for(const v of [64,116]){
+    line(-125,v,125,v);
+    for(let k=-5;k<=5;k++) line(k*25,v,k*25,v-(k%2?6:3));
+  }
+  g.moveTo(26,32);g.quadraticCurveTo(49,51,112,50);
+  g.stroke();
+  g.strokeStyle='#b33923';g.lineWidth=2;g.strokeRect(-136,-54,11,67);
+  g.fillStyle='#181918';g.font='bold 10px system-ui';g.textAlign='center';
+  for (let i=-5;i<=5;i++) if(i) g.fillText(Math.abs(i),25*i,21);
+  for (let i=0;i<4;i++) g.fillText('ABCD'[i],-130,16*i-41);
+  g.fillStyle='#d74c27';g.beginPath();g.arc(0,0,3,0,7);g.fill();
+  g.restore();
+}
+
 // The desert behind everything. ppr: pixels per radian; the skyline is at y0.
 export function drawDesert(c, W, H, y0, ppr) {
   c.width = W; c.height = H; const g = c.getContext('2d'), rnd = rng(77), fill = (y1, y2, ...st) => { const q = g.createLinearGradient(0, y1, 0, y2); st.forEach((s, i) => q.addColorStop(i / (st.length - 1), s)); return q; };
+  if (basin.naturalWidth) {
+    const w = Math.max(W, H * basin.naturalWidth / basin.naturalHeight), h = w * basin.naturalHeight / basin.naturalWidth;
+    g.drawImage(basin, (W-w)/2, Math.max(H-h, Math.min(0, y0-h*.43)), w,h);
+    return;
+  }
   g.fillStyle = fill(0, y0, '#3f8fc9', '#9fd0e0', '#fbe3b4'); g.fillRect(0, 0, W, y0 + 1);
   g.fillStyle = '#fff6d8'; g.beginPath(); g.arc(W * 0.8, y0 - ppr * 0.1, ppr * 0.018, 0, 7); g.fill();
   const ridge = (base, tall, color, flat) => { g.fillStyle = color; g.beginPath(); g.moveTo(0, y0 + 2); let x = -ppr * 0.05; while (x < W + ppr * 0.1) { const w = ppr * (0.04 + rnd() * 0.09), h = ppr * tall * (0.35 + rnd() * 0.65), y = y0 - ppr * base; g.lineTo(x, y); if (flat) { g.lineTo(x + w * 0.18, y - h); g.lineTo(x + w * 0.8, y - h * 0.96); g.lineTo(x + w, y); } else g.quadraticCurveTo(x + w / 2, y - h, x + w, y); x += w * (flat ? 1.5 : 0.95); } g.lineTo(W, y0 + 2); g.fill(); };
@@ -30,6 +75,12 @@ export function drawDesert(c, W, H, y0, ppr) {
 // x, y: the middle of its foot; s: pixels per hop; out: popped, with its flag up.
 export function drawTank(g, x, y, s, dir = 1, roll = 0, out = false) {
   g.save(); g.translate(x, y); g.fillStyle = 'rgba(95,48,22,.35)'; g.beginPath(); g.ellipse(0, 0, s * 2.1, s * 0.13, 0, 0, 7); g.fill(); g.scale(s * dir, s);
+  if (rover.naturalWidth) {
+    if (out) g.filter = 'brightness(.4) grayscale(1)';
+    g.drawImage(rover, -2.04, -1.77 + .012*Math.sin(roll*3), 4.08, 1.8);
+    g.restore();
+    return;
+  }
   const body = out ? '#6b6f78' : '#178f8a', dark = out ? '#4b4e56' : '#0d5f63', lit = out ? '#8b9099' : '#35bdb2';
   g.fillStyle = dark; g.beginPath(); g.roundRect(-2, -0.78, 4, 0.34, 0.16); g.fill();   // the whole length, for measuring
   g.fillStyle = body; g.beginPath(); g.moveTo(-1.75, -0.5); g.quadraticCurveTo(-1.8, -0.98, -1.3, -0.98); g.lineTo(1.1, -0.98); g.quadraticCurveTo(1.75, -0.95, 1.85, -0.5); g.fill();

@@ -1,6 +1,6 @@
 // Desert launcher arcade: judge how far a made-up tank is with a ring sight, set the distance, and pop it with a made-up rocket.
 import { TANK, EYE, NEAR, FAR, TANKS, TRIES, RINGS, ROCKETS, ringSize, tankAt, nextTank, path, fly, rangePoints, hitPoints, advice } from './arcade.js';
-import { drawDesert, drawTank, drawRings, drawFrame, drawLesson } from './arcade-art.js';
+import { drawGlass, artReady, drawDesert, drawTank, drawRings, drawFrame, drawLesson } from './arcade-art.js';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), GLASS = 0.14, HORIZON = 0.4, BEST = 'lancaster-arcade-best';
 const fig = (range, text, ring = 0) => `<figure><canvas data-range="${range}" data-ring="${ring}"></canvas><figcaption>${text}</figcaption></figure>`;
 const HELP = `<p>Pop ten toy tanks. This is a made-up game: the tank, the launcher, the rockets and the sight are all invented, and distance is counted in hops.</p>
@@ -18,17 +18,17 @@ const HELP = `<p>Pop ten toy tanks. This is a made-up game: the tank, the launch
 
 export function openLauncher(onExit) {
   const el = document.createElement('div'); el.id = 'training'; el.className = 'arcade';
-  el.innerHTML = `<div class="tView"><canvas aria-label="A desert seen past a toy launcher's ring sight. Drag to aim."></canvas>
-      <div class="tTop"><button data-do="exit">Menu</button><span class="tTools" role="group" aria-label="Rocket">${Object.entries(ROCKETS).map(([k, r]) => `<button data-rocket="${k}"><i style="background:${r.color}"></i>${r.name}<small>ring ${r.hops} · ${r.points} points</small></button>`).join('')}</span><button data-do="guide">How to</button></div>
+  el.innerHTML = `<div class="tView"><canvas aria-label="A desert seen past a circular arcade lens. Drag to aim."></canvas>
+      <div class="tTop"><button data-do="exit">Menu</button><span class="tTools" role="group" aria-label="Rocket">${Object.entries(ROCKETS).map(([k, r]) => `<button data-rocket="${k}"><i style="background:${r.color}"></i>${r.name}<small>${r.points} points</small></button>`).join('')}</span><button data-do="guide">How to</button></div>
       <p class="tHear" aria-live="polite"></p><div class="tLow"><strong class="aScore"></strong><button data-do="fire" class="tFire">Launch<small></small></button></div></div>
     <div class="tDock"><div class="tAsk"><div class="tField"><span id="aLabel">How many hops away?</span><output aria-labelledby="aLabel" aria-live="polite"></output></div>
       <div class="tKeys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(n => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="del" aria-label="Delete last digit">⌫</button><button data-do="set" class="go">Set distance</button></div></div></div>
-    <dialog class="tGuide" aria-label="How to use the ring sight"><h2>Desert launcher: the ring sight</h2>${HELP}<button data-do="closeGuide" class="go">Play</button></dialog>
+    <dialog class="tGuide" aria-label="How to use the ring sight"><h2>Desert launcher</h2><p>Ten rounds in the desert. Drag the glass or tap to move it. Distances are in fictional hops.</p><label><input type="checkbox" class="ringMode"> Show classic arcade rings</label><div class="ringHelp" hidden>${HELP}</div><button data-do="closeGuide" class="go">Play</button></dialog>
     <dialog class="tCard plain" aria-label="Your score"><div><h2></h2><p></p><p></p><span class="tTools"><button data-do="exit">Menu</button><button data-do="again" class="go" autofocus>Play again</button></span></div></dialog>`;
   document.body.append(el);
   const $ = s => el.querySelector(s), canvas = $('canvas'), g = canvas.getContext('2d'), guide = $('.tGuide'), card = $('.tCard'), desert = document.createElement('canvas');
   let W = 0, H = 0, dpr = 1, R = 0, ppr = 1, aim = { az: 0, el: -0.05 }, closed = false, frame = 0, last = 0, now = 0;
-  let kind = 'comet', tank = null, count = 0, points = 0, downs = 0, left = TRIES, typed = '', dist = 0, judged = null, shot = null, ended = 0, out = false, bits = [], trail = [], over = false, tipUntil = 0;
+  let rings = false, kind = 'comet', tank = null, count = 0, points = 0, downs = 0, left = TRIES, typed = '', dist = 0, judged = null, shot = null, ended = 0, out = false, bits = [], trail = [], over = false, tipUntil = 0;
 
   const reach = () => W / ppr / 2, X = az => W / 2 + az * ppr, Y = e => H * HORIZON - e * ppr;
   const keep = () => { aim.az = clamp(aim.az, -reach(), reach()); aim.el = clamp(aim.el, -0.22, 0.05); };
@@ -49,14 +49,14 @@ export function openLauncher(onExit) {
     $('.tFire').disabled = !dist || !!shot || !!ended || over; $('.tFire small').textContent = dist ? `${left} left` : 'set distance'; $('.aScore').textContent = `Tank ${Math.min(TANKS, count + 1)} of ${TANKS} · ${points} points`;
   }
   const press = k => { if (shot || ended || over) return; if (k === 'del') typed = typed.slice(0, -1); else if (typed.length < 2 && (typed || k !== '0')) typed += k; show(); };
-  function set() { if (!(+typed > 0) || shot || ended || over) return; dist = +typed; if (judged === null) judged = dist; if (dist < NEAR || dist > FAR) say(`Distance set. Tanks are always ${NEAR} to ${FAR} hops away.`); else say(tank.moving ? `Distance set. Put the tank on ring ${ROCKETS[kind].hops}, driving towards the star.` : 'Distance set. Put the star on the tank.'); show(); }
+  function set() { if (!(+typed > 0) || shot || ended || over) return; dist = +typed; if (judged === null) judged = dist; if (dist < NEAR || dist > FAR) say(`Distance set. Tanks are always ${NEAR} to ${FAR} hops away.`); else if (!rings) say('Distance set.'); else say(tank.moving ? `Distance set. Put the tank on ring ${ROCKETS[kind].hops}, driving towards the star.` : 'Distance set. Put the star on the tank.'); show(); }
   function fire() {
     if (!dist || shot || ended || over) return; left--; trail = []; shot = { rocket: ROCKETS[kind], guess: dist, az: aim.az, el: aim.el, at: now }; shot.end = fly(shot, tank, now - tank.born); tipUntil = now; whoosh(); show();
   }
   function land() {
     const { end, rocket } = shot, p = path(shot, end.d), good = end.kind === 'hit' || end.kind === 'near'; burst(X(p.az), Y(Math.max(p.el, -EYE / end.d)), good, rocket, ppr / end.d); pop(good);
     if (good) { const a = rangePoints(judged, tank.range), b = hitPoints(end.kind, rocket); points += a + b; downs++; out = true; const t = tankAt(tank, now - tank.born); Object.assign(tank, { x: t.x, dir: t.dir, moving: false }); say(`${end.kind === 'hit' ? 'Popped!' : 'The pop got it!'} It was ${tank.range} hops. Distance ${a} + hit ${b}`); ended = now + 2.4; }
-    else if (left) say(advice(end, shot, tank), 6);
+    else if (left) say(!rings ? 'Missed!' : advice(end, shot, tank), 6);
     else { const a = rangePoints(judged, tank.range); points += a; say(`It got away. It was ${tank.range} hops. Distance ${a} points`); ended = now + 2.6; }
     shot = null; show();
   }
@@ -72,7 +72,8 @@ export function openLauncher(onExit) {
     const D = tank.range, t = tankAt(tank, now - tank.born), s = ppr / D; let gone = 0; if (ended && !out) gone = (now - (ended - 2.6)) * t.dir * 2.5;
     drawTank(g, X((t.x + gone) / D), Y(-EYE / D), s, t.dir, tank.moving || gone ? (now * 3.5) % 6.28 : 0, out);
     g.save(); g.beginPath(); g.arc(X(aim.az), Y(aim.el), R, 0, 7); g.fillStyle = 'rgba(120,90,220,.07)'; g.fill(); g.restore();
-    drawFrame(g, X(aim.az), Y(aim.el), R, left, TRIES, ROCKETS[kind].color, H); drawRings(g, X(aim.az), Y(aim.el), ppr, tank.moving && dist ? ROCKETS[kind].hops : 0);
+    if (!rings) drawGlass(g, X(aim.az), Y(aim.el), R);
+    else { drawFrame(g, X(aim.az), Y(aim.el), R, left, TRIES, ROCKETS[kind].color, H); drawRings(g, X(aim.az), Y(aim.el), ppr, tank.moving && dist ? ROCKETS[kind].hops : 0); }
     for (const p of trail) { const a = 1 - (now - p.t) / 0.9; if (a <= 0) continue; g.globalAlpha = a * 0.6; g.fillStyle = '#fff'; g.beginPath(); g.arc(p.x, p.y, p.r * (1.6 - a * 0.7), 0, 7); g.fill(); } g.globalAlpha = 1;
     if (shot) { const d = Math.max(1.6, (now - shot.at) * shot.rocket.speed), p = path(shot, d), x = X(p.az), y = Y(p.el), r = clamp(ppr / d * 0.22, 3, 42); trail.push({ x, y, r: r * 0.8, t: now }); g.fillStyle = '#2a1850'; g.beginPath(); g.arc(x, y, r * 1.2, 0, 7); g.fill(); g.fillStyle = shot.rocket.color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#ffe14d'; g.beginPath(); g.arc(x, y, r * 0.45, 0, 7); g.fill(); }
     bits = bits.filter(b => now - b.t < b.life); for (const b of bits) { const q = now - b.t, a = 1 - q / b.life; g.globalAlpha = a; if (b.ring) { g.strokeStyle = b.c; g.lineWidth = 6 * a + 1; g.beginPath(); g.arc(b.x, b.y, b.ring * (1 - a * a), 0, 7); g.stroke(); } else { g.fillStyle = b.c; g.beginPath(); g.arc(b.x + b.vx * q, b.y + b.vy * q + b.fall * q * q, b.r, 0, 7); g.fill(); } } g.globalAlpha = 1;
@@ -94,7 +95,7 @@ export function openLauncher(onExit) {
   canvas.onpointercancel = () => { held = null; };
   canvas.onpointerup = e => { if (!held || e.pointerId !== held.id) return; if (held.far < 6) { const r = canvas.getBoundingClientRect(); aim = { az: (e.clientX - r.left - W / 2) / ppr, el: (H * HORIZON - e.clientY + r.top) / ppr }; keep(); } held = null; };
   const pick = k => { if (!shot) { kind = k; show(); } };
-  const acts = { exit: close, set, fire, again, closeGuide: () => guide.close(), guide: () => { guide.showModal(); guide.scrollTop = 0; for (const c of guide.querySelectorAll('canvas')) drawLesson(c, dpr, +c.dataset.range, +c.dataset.ring); } };
+  const acts = { exit: close, set, fire, again, closeGuide: () => guide.close(), guide: () => { guide.showModal(); guide.scrollTop = 0; if (rings) for (const c of guide.querySelectorAll('canvas')) drawLesson(c, dpr, +c.dataset.range, +c.dataset.ring); } };
   el.addEventListener('click', e => { sound(); const b = e.target.closest('button'); if (!b) return; if (b.dataset.key) press(b.dataset.key); else if (b.dataset.rocket) pick(b.dataset.rocket); else acts[b.dataset.do](); });
   card.addEventListener('cancel', e => { e.preventDefault(); again(); });
   function keys(e) {
@@ -105,6 +106,12 @@ export function openLauncher(onExit) {
   }
   const watch = new ResizeObserver(resize); watch.observe($('.tView')); addEventListener('keydown', keys);
   function close() { closed = true; watch.disconnect(); removeEventListener('keydown', keys); cancelAnimationFrame(frame); if (audio) audio.close(); desert.width = desert.height = 0; el.remove(); onExit(); }
-  resize(); acts.guide(); frame = requestAnimationFrame(loop);
+  $('.ringMode').onchange = e => {
+    rings = e.target.checked;
+    $('.ringHelp').hidden = !rings;
+    if (rings) for (const c of guide.querySelectorAll('canvas')) drawLesson(c, dpr, +c.dataset.range, +c.dataset.ring);
+  };
+  artReady.then(() => { if (!closed) { resize(); draw(); } });
+  resize(); draw(); acts.guide(); frame = requestAnimationFrame(loop);
   return { close, get state() { return { tank, at: tank && tankAt(tank, now - tank.born), aim, points, count, left, dist, judged, shot, ended, over, kind, reach: reach(), says: $('.tHear').textContent }; }, look(az, e) { aim = { az, el: e }; keep(); }, place(t) { tank = { ...tank, ...t, born: now }; } };
 }
