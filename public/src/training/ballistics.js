@@ -13,6 +13,13 @@ export const GUNS = {
   ak: { name: 'AK-47', sight: 'PSO-1', ammo: '7.62×39 mm 57-N-231', speed: 718, vary: 5, bc: 0.152, high: 0.085, zero: null, spread: [0.0006, 0.00042], scope: 'pso' },
 };
 
+// The far shooter of the muzzle flash level: an SVD with LPS ball (bc approximate). Returns when his bullet goes past, whether it still
+// cracks (faster than sound), and when the bang arrives. Seconds after the flash.
+const SVD = { speed: 830, bc: 0.19 };
+export function incoming(range) { const p = fly(SVD, range + 2).at(-2); return { pass: p.t, crack: p.v > SOUND, bang: range / SOUND }; }
+// How far below the sight's own tip the target must sit for this range: [drum setting, radians]. Past the drum's 1000 m it is the extra drop.
+export function hold(gun, range) { const zero = gun.zero || Math.min(1000, range); return { zero, below: range <= (gun.zero || 1000) ? 0 : -onLine(gun, zero, range).y / range }; }
+
 // Flies a level shot to `far` metres: a list of { x, y (below the bore line, negative), t, v } every metre.
 export function fly(gun, far, speed = gun.speed) {
   const out = [{ x: 0, y: 0, t: 0, v: speed }]; let x = 0, y = 0, vx = speed, vy = 0, t = 0;
@@ -25,7 +32,7 @@ export function fly(gun, far, speed = gun.speed) {
   return out;
 }
 const at = (path, x) => { const i = Math.min(path.length - 2, Math.max(0, Math.floor(x))), a = path[i], b = path[i + 1], k = (x - a.x) / (b.x - a.x); return { y: a.y + (b.y - a.y) * k, t: a.t + (b.t - a.t) * k, v: a.v + (b.v - a.v) * k }; };
-const normal = new Map(), usual = gun => { if (!normal.has(gun)) normal.set(gun, fly(gun, 1300)); return normal.get(gun); };
+const normal = new Map(), FAR = 1700, usual = gun => { if (!normal.has(gun)) normal.set(gun, fly(gun, FAR)); return normal.get(gun); };
 
 // Angle between the bore and the sight line that makes the bullet cross the line of sight at `zero` metres.
 export const sightUp = (gun, zero) => (gun.high - at(usual(gun), zero).y) / zero;
@@ -35,6 +42,6 @@ export function onLine(gun, zero, x, path = usual(gun)) { const p = at(path, x);
 const bell = random => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
 // One shot: where it is at any distance, as { up, side } from the line of sight.
 export function shoot(gun, zero, random = Math.random) {
-  const path = fly(gun, 1300, gun.speed + gun.vary * bell(random)), up = gun.spread[0] * bell(random), side = gun.spread[1] * bell(random);
+  const path = fly(gun, FAR, gun.speed + gun.vary * bell(random)), up = gun.spread[0] * bell(random), side = gun.spread[1] * bell(random);
   return x => { const p = onLine(gun, zero, x, path); return { up: p.y + up * x, side: side * x, t: p.t, v: p.v }; };
 }

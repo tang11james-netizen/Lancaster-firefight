@@ -2,10 +2,20 @@
 // Everything is seen from one fixed spot (the eye, at height 0). Directions are angles in radians: az to the right,
 // el up. Distances and heights are in metres.
 
-// A Figure 11 style target: 19 inches wide (what the ACOG's marks are made for) and 1.14 m tall, on posts that put the top
-// of the helmet 1.7 m above the ground (what the PSO-1's rangefinder is made for). Outline points are from its bottom centre.
-export const TARGET = { w: 0.4826, h: 1.14, clear: 0.56, stand: 1.7 };
-export const FURTHEST = 800, NEAREST = 100, STEP = 50;
+// The board: a Figure 11 style target, 19 inches wide (what the ACOG's marks are made for) and 1.14 m tall. Standing, its
+// posts put the top 1.7 m above the ground (what the PSO-1's rangefinder is made for). Crouching, it stands on the ground.
+export const TARGET = { w: 0.4826, h: 1.14 };
+export const POSES = { stand: { high: 1.7, name: 'standing' }, crouch: { high: 1.14, name: 'crouching' } };
+// What a target looks like: picture, size, gap under it, and the height of its aiming point above the ground. Soldiers are
+// as tall as their pose; their pictures are wider than the shoulders because of the elbows and the rifle.
+export const shape = ({ pose, real }) => real ? { pic: pose, w: pose === 'stand' ? 0.62 : 0.6, h: POSES[pose].high, clear: 0, aim: pose === 'stand' ? 1.2 : 0.68 }
+  : { pic: 'board', w: TARGET.w, h: TARGET.h, clear: POSES[pose].high - TARGET.h, aim: POSES[pose].high - TARGET.h / 2 };
+export const STEP = 50;
+export const LEVELS = {
+  basic: { name: 'Basic', min: 100, max: 800, real: false },
+  hard: { name: 'Hard: realistic soldiers', min: 300, max: 1200, real: true },
+  flash: { name: 'Muzzle flash only', min: 600, max: 1200, real: true, flash: true },
+};
 
 // Where each range's mark sits below the chevron's tip (thousandths of a radian): Trijicon's own figures for the 4x32 .223
 // chevron reticle zeroed at 100 m (4.4, 7.8, 12.6, 18.7, 26.4 and 35.8 minutes of angle). It has no mark for 200 m; that is the drop.
@@ -49,9 +59,10 @@ export function growth(x, y) {
   return n > 0.69 ? Math.min(1, (n - 0.69) * 55) * (4 + 4.5 * Math.sqrt(noise(x / 4.5, y / 14)) + 1.2 * noise(x / 1.1, y / 20)) : 0;
 }
 
-// Is the whole target in view from the eye?
+// Is the whole target in view from the eye, and standing in the open?
 export function inView(az, range) {
-  const foot = (ground(az * range, range) + 0.12) / range;   // the posts' feet too
+  const foot = (ground(az * range, range) + 0.12) / range;
+  if (growth(az * range, range)) return false;
   for (let d = 20; d < range - 0.5; d += Math.max(0.5, d / 250)) for (const side of [-0.3, 0, 0.3]) {
     const x = az * d + side * d / range;
     if ((ground(x, d) + growth(x, d) + 0.05) / d > foot) return false;
@@ -59,26 +70,37 @@ export function inView(az, range) {
   return true;
 }
 
-// The next target: a range in 50 m steps, never the one just shown, standing somewhere inside the visible width.
-export function nextTarget(halfWidth, last = null, random = Math.random) {
-  const steps = (FURTHEST - NEAREST) / STEP + 1;
-  for (let tries = 0; tries < 2000; tries++) {
-    const range = NEAREST + STEP * Math.floor(random() * steps), az = (random() * 2 - 1) * halfWidth;
+// The next target: a range in 50 m steps, never the one just shown, standing or crouching somewhere inside the visible width.
+export function nextTarget(halfWidth, last = null, level = LEVELS.basic, random = Math.random) {
+  const steps = (level.max - level.min) / STEP + 1;
+  for (let tries = 0; tries < 3000; tries++) {
+    const range = level.min + STEP * Math.floor(random() * steps), az = (random() * 2 - 1) * halfWidth;
     if (last && (range === last.range || Math.abs(az - last.az) < halfWidth * 0.2)) continue;
-    if (inView(az, range)) return place(az, range);
+    if (inView(az, range)) return place(az, range, random() < 0.5 ? 'crouch' : 'stand', level.real);
   }
-  return place(0, 100);
+  return place(0, level.min, 'stand', level.real);
 }
-export const place = (az, range) => ({ az, range, foot: (ground(az * range, range) + TARGET.clear) / range });
+// base: the ground under it, as an angle.
+export const place = (az, range, pose = 'stand', real = false) => ({ az, range, pose, real, base: ground(az * range, range) / range });
 
 // The PSO-1's rangefinder: a figure 1.7 m tall, standing on the lower line, touches the curve at its range. Thousandths of a
 // radian from the top chevron's tip; the places follow the picture Yusuf sent, the curve's height is exact.
-export const FINDER = { base: 23.9, x: range => -4.9 - (range - 200) / 800 * 19.8, up: range => TARGET.stand / range * 1000 };
-export const tellPso = range => range < 200 ? `At ${range} m the target is taller than the rangefinder can measure: it is nearer than 200 m.`
-  : `Stood on the lower line, the target touches the curve ${range % 200 ? `between ${Math.floor(range / 200) * 2} and ${Math.ceil(range / 200) * 2}` : `at ${range / 100}`}.`;
+export const FINDER = { base: 23.9, x: range => -4.9 - (range - 200) / 800 * 19.8, up: range => 1.7 / range * 1000 };
+export const reading = ({ range, pose }) => range * 1.7 / POSES[pose].high;   // what the curve says: too far for anyone shorter than 1.7 m
+const near50 = v => Math.round(v / 50) * 50;
+export function tellPso(mark) {
+  const r = reading(mark), low = mark.pose === 'crouch', say = near50(r) / 100;
+  if (r < 200) return 'The target is taller than the rangefinder can measure: it is nearer than 200 m.';
+  if (r > 1000) return low ? `A crouching soldier at ${mark.range} m is smaller than the 10 mark. Two thirds of 1000 is about 670, so it is further than 670 m.` : 'The target is shorter than the gap at the 10 mark, so it is further than 1000 m.';
+  return low ? `The crouching target touches the curve at about ${say}. Take off a third: ${near50(r)} becomes ${mark.range} m.` : `Stood on the lower line, the target touches the curve ${mark.range % 200 ? `between ${Math.floor(r / 200) * 2} and ${Math.ceil(r / 200) * 2}` : `at ${r / 100}`}.`;
+}
+// How long after the flash the shot's bang arrives, and the sum that gives the range.
+export const SOUND = 340;
+export const tellFlash = range => `The bang came ${(range / SOUND).toFixed(1)} seconds after the flash. ${(range / SOUND).toFixed(1)} × 340 is about ${range} m.`;
 
 // Points for a hit, from its place on the 300 wide target picture.
 const BOXES = [[10, 120, 327, 57, 53], [9, 89, 276, 123, 152], [8, 54, 225, 192, 253]];
+export const pointsAt = far => far <= 0.1 ? 10 : far <= 0.18 ? 9 : far <= 0.28 ? 8 : 7;   // a soldier: metres from the aiming point
 export const points = (px, py) => { for (const [n, x, y, w, h] of BOXES) if (px >= x && px <= x + w && py >= y && py <= y + h) return n; return 7; };
 
 // Sums up a string of shots, each { x, y } in metres from the target's centre (y up), with score 0 for a miss.
@@ -102,6 +124,7 @@ export function judge(guess, range) {
 
 // What the sight shows at a given range, in words.
 export function tell(range) {
+  if (range > 800) return `At ${range} m the shoulders are only ${Math.round(800 / range * 100)}% as wide as the 8 bar.`;
   const a = Math.floor(range / 100), foot = 'the foot of the red chevron';
   if (range < 300) return `At ${range} m the target is ${{ 100: 'three times', 150: 'twice', 200: 'one and a half times' }[range] || 'slightly more than'} the width of ${foot}.`;
   if (range === 300) return `At 300 m the target is as wide as ${foot}.`;

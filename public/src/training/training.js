@@ -1,7 +1,8 @@
 // Training mode: judging range and shooting, with the M4 and its Trijicon ACOG or the AK-47 and its PSO-1.
+// Levels: drawn boards, real-looking soldiers out to 1200 m, or only a muzzle flash and the sounds that follow it.
 // Drag the sight over the target, read its marks, enter the range to see the true one, and fire five rounds.
-import { TARGET, FINDER, nextTarget, place, judge, tell, tellPso, points, group, tellGroup, ground } from './range.js';
-import { GUNS, shoot } from './ballistics.js';
+import { FINDER, LEVELS, POSES, shape, reading, nextTarget, place, judge, tell, tellPso, tellFlash, points, pointsAt, group, tellGroup, ground } from './range.js';
+import { GUNS, shoot, hold, incoming } from './ballistics.js';
 import { paint } from './scene.js';
 import { drawTarget, drawBody, BODY, drawReticle, drawExample, drawCard, holdOver } from './sight.js';
 
@@ -11,10 +12,14 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const HELP = {
   acog: `<p>Drag the sight over the target and rest the board's lower edge on each bar in turn. The board is as wide as a person's shoulders (19 inches), and each bar is exactly that wide at its own range. The bar that matches it from side to side gives you the range.</p>
     <div class="tExamples">${[100, 200, 300, 400, 500, 600, 700, 800].map(r => `<figure><canvas data-range="${r}"></canvas><figcaption>${r} m</figcaption></figure>`).join('')}</div>
-    <p>The bars from top to bottom are 400, 500, 600, 700 and 800 m. For 300 m, use the foot of the red chevron. To shoot, put the mark for the range on the middle of the target. Up to 200 m, use the tip of the chevron.</p>`,
+    <h3>Crouching target</h3><p>A crouching soldier is a third shorter, but the shoulders are just as wide. So use the bars in exactly the same way: match the width of the shoulders, never the height. Leave out elbows, knees and the rifle.</p>
+    <div class="tExamples four">${[200, 400, 600].map(r => `<figure><canvas data-range="${r}" data-pose="crouch"></canvas><figcaption>Crouching, ${r} m</figcaption></figure>`).join('')}</div>
+    <p>The bars from top to bottom are 400, 500, 600, 700 and 800 m. For 300 m, use the foot of the red chevron. To shoot, put the mark for the range on the middle of the target. Up to 200 m, use the tip of the chevron. Beyond 800 m there is no mark: shoulders half as wide as the 6 bar are 1200 m away, and the target has to sit well below the 8 bar.</p>`,
   pso: `<p>Use the curve at the lower left. Stand the foot of the target's posts on the flat line and move sideways until the top of the helmet touches the curve. The number there is the range in hundreds of metres. It is made for a person 1.7 m tall, and the target stands exactly that high.</p>
     <div class="tExamples four">${[200, 400, 600, 800].map(r => `<figure><canvas data-range="${r}"></canvas><figcaption>${r} m</figcaption></figure>`).join('')}</div>
-    <p>To shoot, set the range drum to the range and put the tip of the top chevron on the middle of the target. The three lower chevrons are for 1100 to 1300 m. The scale beside the top chevron counts thousandths: one step is 10 cm at 100 m.</p>`,
+    <h3>Crouching target</h3><p>A crouching soldier is about 1.14 m tall, two thirds of 1.7 m, so the curve reads too far. Measure in the same way, then take off a third: a reading of 6 is really 400 m, and 9 is really 600 m. When the soldier is too small for the curve, compare the height with the small ticks at the top, which are one thousandth apart. One tick tall is about 1150 m when crouching. One and a half ticks tall is about 1150 m when standing.</p>
+    <div class="tExamples four">${[200, 400, 600].map(r => `<figure><canvas data-range="${r}" data-pose="crouch"></canvas><figcaption>Reads ${r * 1.5 / 100}, really ${r} m</figcaption></figure>`).join('')}</div>
+    <p>To shoot, set the range drum to the range and put the tip of the top chevron on the middle of the target. Beyond 1000 m, leave the drum at 1000 and use the lower chevrons: the second is for about 1100 m and the lowest for about 1200 m with this rifle. The scale beside the top chevron counts thousandths: one step is 10 cm at 100 m.</p>`,
 };
 
 export function openTraining(onExit) {
@@ -24,15 +29,17 @@ export function openTraining(onExit) {
       <div class="tLow"><div class="tLeft"><div class="tDrum" hidden><span>Range drum</span><button data-drum="-50" aria-label="Drum down 50 metres">−</button><output aria-label="Range drum"></output><button data-drum="50" aria-label="Drum up 50 metres">+</button></div>
         <span class="tTools"><button data-do="find">Find target</button><button data-do="closer" aria-pressed="false">Look closer</button></span></div>
         <button data-do="fire" class="tFire">Shoot<small></small></button></div>
+      <p class="tHear" aria-live="polite"></p>
       <p class="tWait" role="status">Preparing the ground…</p></div>
     <div class="tDock"><div class="tAsk">
         <div class="tField"><span id="tLabel">How far away is the target?</span><output id="tGuess" aria-labelledby="tLabel" aria-live="polite"></output></div>
         <div class="tKeys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(n => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="del" aria-label="Delete last digit">⌫</button><button data-do="check" class="go">Check range</button></div>
       </div>
       <div class="tResult" hidden><div role="status"></div><button data-do="next" class="go">Next target</button></div>
-      <p class="tScore"></p></div>
+      <div class="tFoot"><label>Level <select>${Object.entries(LEVELS).map(([k, l]) => `<option value="${k}">${l.name}</option>`).join('')}</select></label><p class="tScore"></p></div></div>
     <dialog class="tGuide" aria-label="How to use the sight"><h2></h2><div></div>
-      <p>Tap the view to lower the rifle and look over the ground. Tap where you want to look and the sight comes up there. Targets stand from 100 to 800 m away, at every 50 m. Each tap on Shoot fires one of your five rounds, and then you see the holes.</p>
+      <div class="tFlash"><h3>Muzzle flash only</h3><p>The soldier is hidden. You see the flash, hear the bullet go past, and then hear the bang of the shot. Light arrives at once, but sound travels 340 m every second. Count the seconds from the flash to the bang and multiply by 340: two seconds is 680 m, three seconds is 1020 m. A bullet that is still faster than sound cracks as it passes, a slower one only whistles.</p></div>
+      <p>Tap the view to lower the rifle and look over the ground. Tap where you want to look and the sight comes up there. Targets are 100 to 800 m away on Basic, 300 to 1200 m on Hard and 600 to 1200 m with the muzzle flash, at every 50 m. Each tap on Shoot fires one of your five rounds, and then you see the holes.</p>
       <button data-do="closeGuide" class="go">Start</button></dialog>
     <dialog class="tCard" aria-label="Your five shots"><canvas></canvas><div><h2></h2><p></p><p></p>
       <span class="tTools"><button data-do="again">Shoot again</button><button data-do="next" class="go">Next target</button></span></div></dialog>`;
@@ -40,6 +47,10 @@ export function openTraining(onExit) {
   const $ = s => el.querySelector(s), canvas = $('canvas'), g = canvas.getContext('2d'), guide = $('.tGuide'), card = $('.tCard');
   const clean = drawTarget(), bodies = { acog: drawBody('acog'), pso: drawBody('pso') };
   const board = document.createElement('canvas'); board.width = clean.width; board.height = clean.height;   // the target with its holes
+  // Pictures by name, each with smaller copies so a far soldier is not drawn from a huge one.
+  const pics = { board: [board] }, load = name => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const all = []; let w = i.width, h = i.height, from = i; while (h > 6) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.round(h); const q = c.getContext('2d'); q.imageSmoothingQuality = 'high'; q.drawImage(from, 0, 0, c.width, c.height); all.push(c); from = c; w /= 2; h /= 2; } pics[name] = all; ok(); }; i.onerror = no; i.src = `assets/training/${name}.png`; });
+  const sized = (name, tall) => { const all = pics[name]; let k = 0; while (k < all.length - 1 && all[k + 1].height >= tall) k++; return all[k]; };
+  let level = 'basic', flashAt = -1e9, clock = 0, noises = [];
   let W = 0, H = 0, dpr = 1, R = 0, scope = 0, near = 0;   // view size, lens radius, pixels per radian through the lens and past it
   let far = null, sharp = null, ready = false, closed = false, painted = 0;
   let aim = { az: 0, el: -0.03 }, zoom = 1, goal = null, mark = null, guess = '', answer = null, frame = 0, before = 1;
@@ -76,7 +87,7 @@ export function openTraining(onExit) {
     if (!ready) return;
     card.close(); if (answer) zoomTo(before);   // back to the player's own view
     answer = null; guess = ''; goal = null; puffs = []; fresh();
-    mark = nextTarget(Math.min(reach() * 0.85, 0.4), mark);
+    mark = nextTarget(Math.min(reach() * 0.85, 0.4), mark, LEVELS[level]); quiet(); if (hidden()) enemy(1800);
     $('.tAsk').hidden = false; $('.tResult').hidden = true; show(); draw();
   }
   function show() {
@@ -84,10 +95,10 @@ export function openTraining(onExit) {
     $('.tScore').textContent = tally.shots ? `${tally.near} of ${tally.shots} within 50 m · average miss ${Math.round(tally.sum / tally.shots)} m` : `${gun.name}, ${gun.sight} 4×, ${gun.ammo}. Tap the view to lower or raise the rifle.`;
     for (const b of el.querySelectorAll('[data-gun]')) b.setAttribute('aria-pressed', GUNS[b.dataset.gun] === gun);
     $('.tDrum').hidden = !pso(); $('.tDrum output').textContent = drum + ' m';
-    $('.tFire').disabled = !ready || !left; $('.tFire small').textContent = left ? `${left} left` : 'empty';
+    $('[data-do=find]').disabled = hidden(); $('.tFire').disabled = !ready || !left; $('.tFire small').textContent = left ? `${left} left` : 'empty';
   }
   const press = k => { if (answer || !ready) return; if (k === 'del') guess = guess.slice(0, -1); else if (guess.length < 4 && (guess || k !== '0')) guess += k; show(); };
-  const middle = () => mark.foot + TARGET.h / mark.range / 2;
+  const middle = () => mark.base + shape(mark).aim / mark.range, hidden = () => !!LEVELS[level].flash && !answer && !!mark;
   function check() {
     if (answer || !ready || !(+guess > 0)) return;
     answer = judge(+guess, mark.range); tally.shots++; tally.sum += answer.miss; if (answer.miss <= 50) tally.near++;
@@ -98,23 +109,53 @@ export function openTraining(onExit) {
     const box = $('.tResult [role=status]'); box.textContent = '';
     const add = (tag, text) => { const n = document.createElement(tag); n.textContent = text; box.append(n); };
     add('strong', `True range: ${mark.range} m`); add('span', `${answer.grade}. You said ${+guess} m${answer.miss ? `, ${answer.where}` : ''}.`);
-    add('span', pso() ? `${tellPso(mark.range)} The drum is now set to ${mark.range} m.` : tell(mark.range));
-    lower(false); if (pso()) drum = mark.range;
-    goal = pso() && mark.range >= 200 ? { az: mark.az - FINDER.x(mark.range) / 1000, el: mark.foot - TARGET.clear / mark.range + FINDER.base / 1000 }
-      : { az: mark.az, el: middle() + (pso() ? 0 : holdOver(mark.range)) };   // the rangefinder or the right mark on the target
-    zoomTo(pso() ? Math.max(1.7, Math.min(zoom, 2)) : Math.max(zoom, mark.range < 200 ? 1 : 2.4)); show(); draw();
+    if (LEVELS[level].flash) add('span', tellFlash(mark.range));
+    const h = hold(gun, mark.range), r = reading(mark), finder = pso() && r >= 200 && r <= 1000 && !LEVELS[level].flash, down = (h.below * 1000).toFixed(0);
+    add('span', `${finder || !LEVELS[level].flash ? (pso() ? tellPso(mark) : tell(mark.range)) + ' ' : ''}${pso() ? `The drum is now set to ${h.zero} m.${h.below ? ` To shoot, hold the target ${down} thousandths below the top chevron, as shown.` : ''}` : mark.range > 800 ? `To shoot, hold the target ${down} thousandths below the tip, as shown.` : ''}`);
+    quiet(); lower(false); if (pso()) drum = h.zero;
+    goal = finder ? { az: mark.az - FINDER.x(r) / 1000, el: mark.base + FINDER.base / 1000 }
+      : { az: mark.az, el: middle() + (pso() || mark.range > 800 ? h.below : holdOver(mark.range)) };   // the rangefinder or the right mark on the target
+    zoomTo(pso() ? Math.max(1.7, Math.min(zoom, 2)) : Math.max(zoom, mark.range < 200 ? 1 : mark.range > 1000 ? 1.8 : 2.4)); show(); draw();
   }
   function take(k) {
     if (GUNS[k] === gun || !ready) return; gun = GUNS[k]; try { localStorage.setItem('lancaster-training-gun', k); } catch {}
     fresh(); if (answer) explain(); show(); draw();
   }
+  async function setLevel(k) {
+    const pick = $('select');
+    if (LEVELS[k].real && !pics.crouch) { $('.tWait').hidden = false; $('.tWait').textContent = 'Loading the soldiers…'; try { await Promise.all([load('stand'), load('crouch')]); } catch { k = level; $('.tHear').textContent = 'The soldiers could not be loaded. Check the connection and try again.'; } $('.tWait').hidden = ready; if (closed) return; }
+    level = k; pick.value = k; try { localStorage.setItem('lancaster-training-level', k); } catch {}
+    if (ready) { mark = null; next(); }
+  }
   const zoomTo = z => { zoom = clamp(z, 1, 3.5); const b = $('[data-do=closer]'); b.setAttribute('aria-pressed', zoom > 1.2); b.textContent = zoom > 1.2 ? 'Normal view' : 'Look closer'; draw(); };
 
   // --- Shooting ---
-  let audio = null, bang = null;
+  let audio = null, bang = null, whistle = null, hiss = null;
   async function sound() {   // the game's own rifle shot, loaded at the first touch
     if (audio) { if (audio.state === 'suspended') audio.resume(); return; }
-    try { audio = new (window.AudioContext || window.webkitAudioContext)(); bang = await audio.decodeAudioData(await (await fetch('assets/sounds/shoot_rifle.mp3')).arrayBuffer()); } catch { bang = null; }
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); const get = async f => audio.decodeAudioData(await (await fetch(`assets/sounds/${f}.mp3`)).arrayBuffer());
+      hiss = audio.createBuffer(1, audio.sampleRate * 0.25, audio.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / audio.sampleRate / (i < audio.sampleRate * 0.006 ? 1 : 0.028));
+      [bang, whistle] = await Promise.all([get('shoot_rifle'), get('bullet_fly_by')]); } catch { bang = null; }
+  }
+  // Plays a sound `wait` seconds from now through a filter; kept so it can be stopped.
+  function play(buffer, wait, loud, type, hz, rate = 1) {
+    if (!buffer || !audio || audio.state !== 'running') return;
+    const s = audio.createBufferSource(), f = audio.createBiquadFilter(), v = audio.createGain(); s.buffer = buffer; s.playbackRate.value = rate; f.type = type; f.frequency.value = hz; v.gain.value = loud;
+    s.connect(f).connect(v).connect(audio.destination); s.start(audio.currentTime + wait); noises.push(s); s.onended = () => { noises = noises.filter(n => n !== s); };
+  }
+  // The hidden shooter: a flash, then his bullet going past, then the bang, each when it would really arrive. Then again.
+  const quiet = () => { clearTimeout(clock); for (const t of words) clearTimeout(t); words = []; for (const s of noises) s.stop(); noises = []; $('.tHear').textContent = ''; flashAt = -1e9; };
+  let words = [];
+  function enemy(wait) {
+    clearTimeout(clock); clock = setTimeout(() => {
+      if (closed || !hidden()) return; if (guide.open || card.open || !ready || document.hidden) return enemy(1200);
+      const { pass, crack, bang: late } = incoming(mark.range), say = (t, s) => words.push(setTimeout(() => { $('.tHear').textContent = s; }, t * 1000));
+      flashAt = performance.now(); draw();
+      if (crack) play(hiss, pass, 0.9, 'highpass', 1400); play(whistle, pass, crack ? 0.35 : 0.8, 'highpass', 300);
+      play(bang, late, 0.5 * Math.min(1, 700 / mark.range), 'lowpass', 900, 0.75);
+      words = []; say(pass, crack ? 'Crack! The bullet goes past' : 'The bullet whistles past'); say(late, 'Bang: the shot arrives'); say(late + 1, '');
+      enemy((late + 3.5) * 1000);
+    }, wait);
   }
   function fire() {
     if (!ready || !left || !mark) return; if (lowered) { lower(false); return; }
@@ -124,20 +165,20 @@ export function openTraining(onExit) {
     // Follow this bullet: onto the board, or into the ground before or behind it.
     const a = { az: aim.az, el: aim.el }, path = shoot(gun, gun.zero || drum), spot = d => { const p = path(d); return { x: a.az * d + p.side, h: a.el * d + p.up, t: p.t }; };
     const hits = d => { const p = spot(d); return p.h <= ground(p.x, d) ? p : null; };
-    let end = null, short = false; for (let d = 30; d < 1290 && !end; d += 2) { const p = hits(d); if (p) { end = { ...p, d }; short = d < mark.range; } }
+    let end = null, short = false; for (let d = 30; d < 1690 && !end; d += 2) { const p = hits(d); if (p) { end = { ...p, d }; short = d < mark.range; } }
     const p = spot(mark.range), shot = { x: p.x - mark.az * mark.range, y: p.h - middle() * mark.range, score: 0 };
-    const px = (shot.x / TARGET.w + 0.5) * clean.width, py = (0.5 - shot.y / TARGET.h) * clean.height;
-    if (!short && clean.getContext('2d').isPointInPath(clean.outline, px, py)) { shot.score = points(px, py); end = { ...p, d: mark.range }; }
+    const s = shape(mark), full = mark.real ? pics[s.pic][0] : clean, px = (shot.x / s.w + 0.5) * full.width, py = (1 - (shot.y + s.aim - s.clear) / s.h) * full.height, pen = full.getContext('2d');
+    if (!short && (mark.real ? px >= 0 && py >= 0 && px < full.width && py < full.height && pen.getImageData(px | 0, py | 0, 1, 1).data[3] > 127 : pen.isPointInPath(clean.outline, px, py))) { shot.score = mark.real ? pointsAt(Math.hypot(shot.x, shot.y)) : points(px, py); end = { ...p, d: mark.range }; }
     flying.push({ at: now + (end ? end.t : 2) * 1000, shot, end, px, py });
     // The tracer: this bullet's own path as seen from the eye, with the time it passes each point.
-    const line = [], stop = end ? end.d : 1280; for (let d = 6; ; d = Math.min(stop, d + Math.max(1.5, d * 0.03))) { const q = spot(d); line.push({ az: q.x / d, el: q.h / d, t: now + q.t * 1000 }); if (d >= stop) break; }
+    const line = [], stop = end ? end.d : 1680; for (let d = 6; ; d = Math.min(stop, d + Math.max(1.5, d * 0.03))) { const q = spot(d); line.push({ az: q.x / d, el: q.h / d, t: now + q.t * 1000 }); if (d >= stop) break; }
     trails.push({ line, end: line.at(-1).t, rgb: gun === GUNS.ak ? '90,255,120' : '255,84,40' });
     kick = 1; kicked = now; kickSide = Math.random() < 0.5 ? -1 : 1; show(); draw();
   }
   function land(now) {
     for (const f of flying.filter(f => f.at <= now)) {
       shots.push(f.shot);
-      if (f.shot.score) { const q = board.getContext('2d'); q.fillStyle = '#f2ede0'; q.beginPath(); q.arc(f.px, f.py, 4.6, 0, 7); q.fill(); q.fillStyle = '#050505'; q.beginPath(); q.arc(f.px, f.py, 2.8, 0, 7); q.fill(); }
+      if (f.shot.score) { if (mark.real) continue; const q = board.getContext('2d'); q.fillStyle = '#f2ede0'; q.beginPath(); q.arc(f.px, f.py, 4.6, 0, 7); q.fill(); q.fillStyle = '#050505'; q.beginPath(); q.arc(f.px, f.py, 2.8, 0, 7); q.fill(); }
       else if (f.end) puffs.push({ az: f.end.x / f.end.d, el: f.end.h / f.end.d, d: f.end.d, t: now });
     }
     flying = flying.filter(f => f.at > now); puffs = puffs.filter(p => now - p.t < 1100); trails = trails.filter(t => now - t.end < 650);
@@ -146,8 +187,8 @@ export function openTraining(onExit) {
   function results() {
     const r = group(shots), [a, b] = card.querySelectorAll('p'); guide.close();
     card.querySelector('h2').textContent = `${r.hits} of ${ROUNDS} hit · ${r.score} points`; a.textContent = tellGroup(r);
-    b.textContent = `${gun.name}, ${gun.ammo}, ${gun.sight}${pso() ? `, drum at ${drum} m` : ''}. ${answer ? `Target at ${mark.range} m.` : 'You haven\'t checked the range of this target yet.'}`;
-    card.showModal(); drawCard(card.querySelector('canvas'), clean, shots, dpr);
+    b.textContent = `${gun.name}, ${gun.ammo}, ${gun.sight}${pso() ? `, drum at ${drum} m` : ''}. ${answer ? `${POSES[mark.pose].name[0].toUpperCase() + POSES[mark.pose].name.slice(1)} target at ${mark.range} m.` : 'You haven\'t checked the range of this target yet.'}`;
+    card.showModal(); drawCard(card.querySelector('canvas'), mark.real ? pics[mark.pose][0] : clean, mark, shots, dpr);
   }
 
   const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -157,9 +198,18 @@ export function openTraining(onExit) {
   function world(views, ppr, x, y, az, e, now) {
     for (const v of views) g.drawImage(v.pic, x + (v.az - az) * ppr, y + (e - v.el) * ppr, v.w / v.ppr * ppr, v.h / v.ppr * ppr);
     if (!mark) return;
-    const k = ppr / mark.range, w = TARGET.w * k, h = TARGET.h * k, tx = x + (mark.az - az) * ppr, ty = y + (e - mark.foot) * ppr, post = TARGET.clear * k;
-    g.fillStyle = '#57492f'; for (const s of [-1, 1]) g.fillRect(tx + s * w * 0.27 - w * 0.05, ty - 1 / dpr, w * 0.1, post + 1 / dpr);
-    g.drawImage(board, tx - w / 2, ty - h, w, h);
+    const s = shape(mark), k = ppr / mark.range, w = s.w * k, h = s.h * k, tx = x + (mark.az - az) * ppr, ty = y + (e - mark.base) * ppr;
+    if (!hidden()) {
+      g.fillStyle = '#57492f'; if (s.clear) for (const i of [-1, 1]) g.fillRect(tx + i * w * 0.27 - w * 0.05, ty - s.clear * k - 1 / dpr, w * 0.1, s.clear * k + 1 / dpr);
+      if (mark.real) g.globalAlpha = Math.exp(-mark.range / 5200);   // the same haze as the ground there
+      g.drawImage(sized(s.pic, h * dpr), tx - w / 2, ty - s.clear * k - h, w, h); g.globalAlpha = 1;
+      if (mark.real) { g.lineWidth = Math.max(0.5, 0.02 * k); for (let i = 0; i < 26; i++) { const u = (i * 0.618) % 1 - 0.5, tall = 0.1 + 0.16 * ((i * 0.37) % 1); g.strokeStyle = i % 3 ? 'rgba(88,108,52,.75)' : 'rgba(120,132,70,.7)'; g.beginPath(); g.moveTo(tx + u * w * 1.3, ty + 0.03 * k); g.lineTo(tx + (u + 0.04) * w * 1.3, ty - tall * k); g.stroke(); } }   // standing in the grass
+    }
+    const lit = performance.now() - flashAt;
+    if (lit >= 0 && lit < 130) {   // muzzle flash, a little longer and larger than life so a slow screen still shows it
+      const r = Math.max(ppr === near * zoom ? 3 : 7, 0.45 * k) * (1 - lit / 260), fy = ty - 0.9 * k, q = g.createRadialGradient(tx, fy, 0, tx, fy, r * 2); q.addColorStop(0, 'rgba(255,255,235,1)'); q.addColorStop(0.35, 'rgba(255,214,110,.95)'); q.addColorStop(1, 'rgba(255,140,40,0)');
+      g.fillStyle = q; g.beginPath(); g.arc(tx, fy, r * 2, 0, 7); g.fill(); g.fillStyle = 'rgba(255,240,190,.95)'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, t = i % 2 ? r * 0.4 : r * (i % 4 ? 1.3 : 1.9); g.lineTo(tx + Math.cos(a) * t, fy + Math.sin(a) * t); } g.fill();
+    }
     for (const p of puffs) { const a = Math.max(0, now - p.t) / 1100, r = (0.25 + a * 0.9) * ppr / p.d; g.fillStyle = `rgba(150,124,84,${(0.75 * (1 - a)).toFixed(2)})`; g.beginPath(); g.ellipse(x + (p.az - az) * ppr, y + (e - p.el) * ppr - r * 0.8, r * 0.8, r, 0, 0, 7); g.fill(); }
   }
   // Tracers: a bright head with a short tail, and a faint line along the whole path that fades once it has landed.
@@ -186,7 +236,7 @@ export function openTraining(onExit) {
       const a = goal.az - aim.az, b = goal.el - aim.el;
       if (Math.hypot(a, b) * scope * zoom < 0.15) { aim = { ...goal }; goal = null; } else { aim.az += a * 0.16; aim.el += b * 0.16; draw(); }
     }
-    land(performance.now()); if (flying.length || puffs.length || trails.length) draw();
+    land(performance.now()); if (flying.length || puffs.length || trails.length || performance.now() - flashAt < 400) draw();
     // Recoil: up and a little sideways, then back onto the same spot.
     kick = still.matches ? 0 : Math.exp(-Math.max(0, now - kicked) / 90); if (kick < 0.01) kick = 0; else draw();
     const jolt = { az: aim.az + kick * 0.003 * kickSide, el: aim.el + kick * 0.009 };
@@ -200,7 +250,7 @@ export function openTraining(onExit) {
     g.drawImage(bodies[gun.scope], x - BODY.cx * k, y - BODY.cy * k, BODY.w * k, BODY.h * k);
     g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.clip();
     g.fillStyle = '#5d6d34'; g.fillRect(x - r, y - r, r * 2, r * 2); world([far, ...sharp], ppr, x, y, az, e, now); tracers(ppr, x, y, az, e, 1);
-    g.save(); g.translate(x, y); drawReticle(g, ppr / 1000, answer ? mark.range : 0, gun.scope); g.restore();
+    g.save(); g.translate(x, y); drawReticle(g, ppr / 1000, answer ? (pso() ? (LEVELS[level].flash ? 0 : reading(mark)) : mark.range) : 0, gun.scope); g.restore();
     const q = g.createRadialGradient(x, y, r * 0.8, x, y, r * 1.01); q.addColorStop(0, 'rgba(4,5,3,0)'); q.addColorStop(0.6, 'rgba(4,5,3,.28)'); q.addColorStop(1, 'rgba(4,5,3,1)');
     g.fillStyle = q; g.fillRect(x - r - 1, y - r - 1, r * 2 + 2, r * 2 + 2); g.restore();
   }
@@ -230,10 +280,11 @@ export function openTraining(onExit) {
   const acts = {
     exit: close, check, next, fire, closer: () => zoomTo(zoom > 1.2 ? 1 : pso() ? 1.7 : 2.4),
     again: () => { card.close(); fresh(); show(); draw(); },
-    find: () => { if (ready) { lower(false); goal = { az: mark.az + 0.006, el: mark.foot + 0.008 }; draw(); } },
-    guide: () => { guide.querySelector('h2').textContent = `${gun.name} with the ${gun.sight} sight`; guide.querySelector('div').innerHTML = HELP[gun.scope]; guide.showModal(); guide.scrollTop = 0; for (const c of guide.querySelectorAll('canvas')) drawExample(c, clean, +c.dataset.range, dpr, gun.scope); },
+    find: () => { if (ready && !hidden()) { lower(false); goal = { az: mark.az + 0.006, el: mark.base + 0.009 }; draw(); } },
+    guide: () => { guide.querySelector('h2').textContent = `${gun.name} with the ${gun.sight} sight`; guide.querySelector('div').innerHTML = HELP[gun.scope]; guide.showModal(); guide.scrollTop = 0; for (const c of guide.querySelectorAll('canvas')) drawExample(c, clean, place(0, +c.dataset.range, c.dataset.pose), dpr, gun.scope); },
     closeGuide: () => guide.close(),
   };
+  $('select').onchange = e => { const k = e.target.value; e.target.blur(); setLevel(k); };
   card.addEventListener('cancel', e => { e.preventDefault(); acts.again(); });
   el.addEventListener('pointerdown', sound); el.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; sound();
@@ -241,7 +292,7 @@ export function openTraining(onExit) {
     else if (b.dataset.drum) { drum = clamp(drum + +b.dataset.drum, 100, 1000); show(); } else acts[b.dataset.do]();
   });
   function keys(e) {
-    if (guide.open || card.open || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (guide.open || card.open || e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
     const step = 0.0004 / zoom * (e.shiftKey ? 8 : 1), move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key], onButton = e.target.closest && e.target.closest('button');
     if (move) { if (lowered) return; goal = null; aim.az += move[0] * step; aim.el += move[1] * step; limit(aim); draw(); }
     else if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del');
@@ -251,8 +302,9 @@ export function openTraining(onExit) {
     e.preventDefault();
   }
   const watch = new ResizeObserver(resize); watch.observe($('.tView')); addEventListener('keydown', keys);
-  function close() { closed = true; watch.disconnect(); removeEventListener('keydown', keys); cancelAnimationFrame(frame); if (audio) audio.close(); for (const v of [far, ...(sharp || [])]) if (v && v.pic) v.pic.width = v.pic.height = 0; el.remove(); onExit(); }
+  function close() { quiet(); closed = true; watch.disconnect(); removeEventListener('keydown', keys); cancelAnimationFrame(frame); if (audio) audio.close(); for (const v of [far, ...(sharp || [])]) if (v && v.pic) v.pic.width = v.pic.height = 0; el.remove(); onExit(); }
 
   fresh(); show(); resize(); acts.guide(); build();
-  return { close, get state() { return { ready, mark, aim, zoom, lowered, down, answer, tally, gun: gun.name, drum, left, shots, tracers: trails.length, moving: !!goal, reach: reach() }; }, set(az, range) { mark = place(az, range); draw(); }, look(az, e, z = zoom) { goal = null; aim = { az, el: e }; zoomTo(z); }, middle };
+  try { const k = localStorage.getItem('lancaster-training-level'); if (LEVELS[k] && k !== 'basic') setLevel(k); } catch {}
+  return { close, get state() { return { ready, mark, aim, zoom, lowered, down, answer, tally, gun: gun.name, drum, left, shots, tracers: trails.length, level, flashed: flashAt > 0, hidden: hidden(), hear: $('.tHear').textContent, moving: !!goal, reach: reach() }; }, set(az, range, pose) { mark = place(az, range, pose, LEVELS[level].real); quiet(); if (hidden()) enemy(50); draw(); }, look(az, e, z = zoom) { goal = null; aim = { az, el: e }; zoomTo(z); }, middle };
 }
