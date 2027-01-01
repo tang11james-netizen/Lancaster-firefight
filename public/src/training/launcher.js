@@ -1,6 +1,6 @@
 // Desert launcher arcade: judge how far a made-up tank is with a ring sight, set the distance, and pop it with a made-up rocket.
 import { TANK, EYE, NEAR, FAR, TANKS, TRIES, RINGS, ROCKETS, ringSize, tankAt, nextTank, path, fly, rangePoints, hitPoints, advice } from './arcade.js';
-import { drawGlass, artReady, drawDesert, drawTank, drawRings, drawFrame, drawLesson } from './arcade-art.js';
+import { ZOOM, drawGlass, artReady, drawDesert, drawTank, drawRings, drawFrame, drawLesson } from './arcade-art.js';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), GLASS = 0.14, HORIZON = 0.4, BEST = 'lancaster-arcade-best';
 const fig = (range, text, ring = 0) => `<figure><canvas data-range="${range}" data-ring="${ring}"></canvas><figcaption>${text}</figcaption></figure>`;
 const HELP = `<p>Pop ten toy tanks. This is a made-up game: the tank, the launcher, the rockets and the sight are all invented, and distance is counted in hops.</p>
@@ -12,18 +12,18 @@ const HELP = `<p>Pop ten toy tanks. This is a made-up game: the tank, the launch
   <h3>3. Shoot</h3><p>Tank standing still: put the star on its middle and press Launch.</p>
   <p>Tank driving: aim ahead of it. Each rocket has a colour, and so does one ring. Put the middle of the tank on the ring in your rocket's colour, so that it is driving towards the star. This works at every distance.</p>
   <div class="tExamples four">${Object.values(ROCKETS).map(r => fig(45, `${r.name}: ring ${r.hops}`, r.hops)).join('')}</div>
-  <h3>The rockets</h3><ul>${Object.values(ROCKETS).map(r => `<li><i style="background:${r.color}"></i><b>${r.name}</b>, ${r.points} points. ${r.words}</li>`).join('')}</ul>
+  <h3>The rockets</h3><ul>${Object.values(ROCKETS).map(r => `<li><span aria-hidden="true" class="tSymbol" style="color:${r.color}">${r.symbol}</span><b>${r.name}</b>, ${r.points} points. ${r.words}</li>`).join('')}</ul>
   <h3>Points</h3><p>Distance: 10 points within 2 hops, and one less for every further 2. Hit: the rocket's points, or half if only the pop reaches the tank. You have three rockets for each tank, and then it gets away.</p>
   <p>Drag to move the sight, or tap where you want it. On a keyboard: arrows aim, digits and Enter set the distance, Q, W and E pick a rocket, F launches.</p>`;
 
 export function openLauncher(onExit) {
   const el = document.createElement('div'); el.id = 'training'; el.className = 'arcade';
   el.innerHTML = `<div class="tView"><canvas aria-label="A desert seen past a circular arcade lens. Drag to aim."></canvas>
-      <div class="tTop"><button data-do="exit">Menu</button><span class="tTools" role="group" aria-label="Rocket">${Object.entries(ROCKETS).map(([k, r]) => `<button data-rocket="${k}"><i style="background:${r.color}"></i>${r.name}<small>${r.points} points</small></button>`).join('')}</span><button data-do="guide">How to</button></div>
+      <div class="tTop"><button data-do="exit">Menu</button><span class="tTools" role="group" aria-label="Rocket">${Object.entries(ROCKETS).map(([k, r]) => `<button data-rocket="${k}"><span aria-hidden="true" class="tSymbol" style="color:${r.color}">${r.symbol}</span>${r.name}<small>${r.points} points</small></button>`).join('')}</span><button data-do="guide">How to</button></div>
       <p class="tHear" aria-live="polite"></p><div class="tLow"><strong class="aScore"></strong><button data-do="fire" class="tFire">Launch<small></small></button></div></div>
     <div class="tDock"><div class="tAsk"><div class="tField"><span id="aLabel">How many hops away?</span><output aria-labelledby="aLabel" aria-live="polite"></output></div>
       <div class="tKeys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(n => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="del" aria-label="Delete last digit">⌫</button><button data-do="set" class="go">Set distance</button></div></div></div>
-    <dialog class="tGuide" aria-label="How to use the ring sight"><h2>Desert launcher</h2><p>Ten rounds in the desert. Drag the glass or tap to move it. Distances are in fictional hops.</p><label><input type="checkbox" class="ringMode"> Show classic arcade rings</label><div class="ringHelp" hidden>${HELP}</div><button data-do="closeGuide" class="go">Play</button></dialog>
+    <dialog class="tGuide" aria-label="Desert launcher help"><h2>Desert launcher</h2><p>Ten rounds in the desert. Drag or tap to move the ${ZOOM}× glass. The symbol and colour match your arcade pick. Distances are in fictional hops.</p><label><input type="checkbox" class="ringMode"> Show classic arcade rings (1×)</label><div class="ringHelp" hidden>${HELP}</div><button data-do="closeGuide" class="go">Play</button></dialog>
     <dialog class="tCard plain" aria-label="Your score"><div><h2></h2><p></p><p></p><span class="tTools"><button data-do="exit">Menu</button><button data-do="again" class="go" autofocus>Play again</button></span></div></dialog>`;
   document.body.append(el);
   const $ = s => el.querySelector(s), canvas = $('canvas'), g = canvas.getContext('2d'), guide = $('.tGuide'), card = $('.tCard'), desert = document.createElement('canvas');
@@ -67,16 +67,25 @@ export function openLauncher(onExit) {
 
   // --- Pictures ---
   function burst(x, y, good, rocket, s) { const n = good ? 46 : 20, colors = good ? [rocket.color, '#ffe14d', '#ff8a3d', '#ffffff'] : ['#e9c48a', '#c48d52', '#f3d9ab'], k = clamp(s, 14, 60) * (good ? 1 + rocket.splash : 1); for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = (0.4 + Math.random()) * k * 2.2; bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - k * 1.4, r: k * (0.05 + Math.random() * 0.12), c: colors[i % colors.length], t: now, life: 0.7 + Math.random() * 0.9, fall: k * 3.4 }); } bits.push({ x, y, ring: k * 2, c: good ? '#fff6c9' : '#f3d9ab', t: now, life: 0.35 }); }
-  function draw() {
-    g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(desert, 0, 0); g.setTransform(dpr, 0, 0, dpr, 0, 0); if (!tank) return;
+  function scene(recordTrail) {
+    g.drawImage(desert, 0, 0, W, H);
+    if (!tank) return;
     const D = tank.range, t = tankAt(tank, now - tank.born), s = ppr / D; let gone = 0; if (ended && !out) gone = (now - (ended - 2.6)) * t.dir * 2.5;
     drawTank(g, X((t.x + gone) / D), Y(-EYE / D), s, t.dir, tank.moving || gone ? (now * 3.5) % 6.28 : 0, out);
-    g.save(); g.beginPath(); g.arc(X(aim.az), Y(aim.el), R, 0, 7); g.fillStyle = 'rgba(120,90,220,.07)'; g.fill(); g.restore();
-    if (!rings) drawGlass(g, X(aim.az), Y(aim.el), R);
-    else { drawFrame(g, X(aim.az), Y(aim.el), R, left, TRIES, ROCKETS[kind].color, H); drawRings(g, X(aim.az), Y(aim.el), ppr, tank.moving && dist ? ROCKETS[kind].hops : 0); }
     for (const p of trail) { const a = 1 - (now - p.t) / 0.9; if (a <= 0) continue; g.globalAlpha = a * 0.6; g.fillStyle = '#fff'; g.beginPath(); g.arc(p.x, p.y, p.r * (1.6 - a * 0.7), 0, 7); g.fill(); } g.globalAlpha = 1;
-    if (shot) { const d = Math.max(1.6, (now - shot.at) * shot.rocket.speed), p = path(shot, d), x = X(p.az), y = Y(p.el), r = clamp(ppr / d * 0.22, 3, 42); trail.push({ x, y, r: r * 0.8, t: now }); g.fillStyle = '#2a1850'; g.beginPath(); g.arc(x, y, r * 1.2, 0, 7); g.fill(); g.fillStyle = shot.rocket.color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#ffe14d'; g.beginPath(); g.arc(x, y, r * 0.45, 0, 7); g.fill(); }
-    bits = bits.filter(b => now - b.t < b.life); for (const b of bits) { const q = now - b.t, a = 1 - q / b.life; g.globalAlpha = a; if (b.ring) { g.strokeStyle = b.c; g.lineWidth = 6 * a + 1; g.beginPath(); g.arc(b.x, b.y, b.ring * (1 - a * a), 0, 7); g.stroke(); } else { g.fillStyle = b.c; g.beginPath(); g.arc(b.x + b.vx * q, b.y + b.vy * q + b.fall * q * q, b.r, 0, 7); g.fill(); } } g.globalAlpha = 1;
+    if (shot) { const d = Math.max(1.6, (now - shot.at) * shot.rocket.speed), p = path(shot, d), x = X(p.az), y = Y(p.el), r = clamp(ppr / d * 0.22, 3, 42); if (recordTrail) trail.push({ x, y, r: r * 0.8, t: now }); g.fillStyle = '#2a1850'; g.beginPath(); g.arc(x, y, r * 1.2, 0, 7); g.fill(); g.fillStyle = shot.rocket.color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#ffe14d'; g.beginPath(); g.arc(x, y, r * 0.45, 0, 7); g.fill(); }
+    for (const b of bits) { const q = now - b.t, a = 1 - q / b.life; g.globalAlpha = a; if (b.ring) { g.strokeStyle = b.c; g.lineWidth = 6 * a + 1; g.beginPath(); g.arc(b.x, b.y, b.ring * (1 - a * a), 0, 7); g.stroke(); } else { g.fillStyle = b.c; g.beginPath(); g.arc(b.x + b.vx * q, b.y + b.vy * q + b.fall * q * q, b.r, 0, 7); g.fill(); } } g.globalAlpha = 1;
+  }
+  function draw() {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bits = bits.filter(b => now - b.t < b.life);
+    scene(true);
+    if (!tank) return;
+    const x = X(aim.az), y = Y(aim.el);
+    if (rings) {
+      drawFrame(g, x, y, R, left, TRIES, ROCKETS[kind].color, H);
+      drawRings(g, x, y, ppr, tank.moving && dist ? ROCKETS[kind].hops : 0);
+    } else drawGlass(g, x, y, R, scene, ROCKETS[kind]);
   }
   function loop(ms) {
     if (closed) return; frame = requestAnimationFrame(loop); const dt = Math.min(0.1, (ms - last) / 1000 || 0); last = ms; if (guide.open || card.open) return; now += dt;
