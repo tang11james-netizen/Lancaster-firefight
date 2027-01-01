@@ -14,9 +14,9 @@ export const shape = ({ pose, real }) => real ? { pic: pose, w: pose === 'stand'
   : { pic: 'board', w: TARGET.w, h: TARGET.h, clear: POSES[pose].high - TARGET.h, aim: POSES[pose].high - TARGET.h / 2 };
 export const STEP = 10;
 export const LEVELS = {
-  basic: { name: 'Basic', min: 100, max: 800, real: false },
-  hard: { name: 'Hard', min: 100, max: 1200, real: true },
-  flash: { name: 'Muzzle flash', min: 400, max: 1200, real: true, flash: true },
+  basic: { name: 'Basic', min: 100, max: 800, real: false, holo: [50, 400] },
+  hard: { name: 'Hard', min: 100, max: 1200, real: true, holo: [50, 600] },
+  flash: { name: 'Muzzle flash', min: 400, max: 1200, real: true, flash: true, holo: [200, 600] },
   chevrons: { name: 'Chevron lesson', min: 500, max: 1200, real: true, lesson: true },
 };
 
@@ -97,6 +97,17 @@ export function tellPso(mark) {
   if (r < 200) return 'The target is taller than the rangefinder can measure: it is nearer than 200 m.';
   if (r > 1000) return low ? `A crouching soldier at ${mark.range} m is smaller than the 10 mark. Two thirds of 1000 is about 670, so it is further than 670 m.` : 'The target is shorter than the gap at the 10 mark, so it is further than 1000 m.';
   return low ? `The crouching target touches the curve at about ${say}. Take off a third: ${Math.round(r / 10) * 10} becomes ${mark.range} m.` : `Stood on the lower line, the target touches the curve ${mark.range % 200 ? `between ${Math.floor(r / 200) * 2} and ${Math.ceil(r / 200) * 2}` : `at ${r / 100}`}.`;
+}
+// The holographic sight's reticle, thousandths of a radian: a 68 minute ring and a 1 minute dot (its maker's figures); the
+// four ticks outside the ring are as long as in the picture Yusuf sent, about 11 minutes.
+export const HOLO = { ring: 68 / 2 * Math.PI / 10.8, dot: 1 / 2 * Math.PI / 10.8, tick: 11.2 * Math.PI / 10.8 };
+// The range at which a soldier is exactly as tall as the gap from the dot to the ring, and what share of it he fills.
+export const gapRange = pose => Math.round(POSES[pose].high / HOLO.ring * 100) * 10;
+export const share = ({ range, pose }) => POSES[pose].high / range * 1000 / HOLO.ring;
+export function tellHolo(mark) {
+  const s = share(mark), who = `A ${POSES[mark.pose].name} target`;
+  return s > 1.15 ? `${who} at ${mark.range} m is ${s.toFixed(1)} times as tall as the gap from the dot to the ring. The whole ring is 2 gaps.`
+    : `With the feet on the dot, the target fills ${Math.round(s * 100)}% of the gap up to the ring. ${who} fills all of it at ${gapRange(mark.pose)} m.`;
 }
 // How long after the flash the shot's bang arrives, and the sum that gives the range.
 export const SOUND = 340;

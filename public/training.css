@@ -69,3 +69,4 @@
 @media (max-width:600px) { #training .tFoot { flex-wrap:nowrap; gap:8px; width:100%; } #training .tFoot label { flex:1; min-width:0; font-size:13px; } #training .tFoot select { width:100%; } #training .tFoot .tScore { display:none; } }
 @media (max-height:500px) and (orientation:landscape) { #training .tFoot { flex-wrap:nowrap; gap:6px; width:100%; } #training .tFoot label { flex:1; min-width:0; font-size:12px; } #training .tFoot select { width:100%; min-height:36px; font-size:16px; padding:2px 4px; } #training .tFoot .tScore { display:none; } }
 #training .tDrum output { white-space:nowrap; }
+@media (max-width:600px) { #training .tTop { flex-wrap:wrap; } #training .tTop .tTools { order:3; width:100%; justify-content:center; } #training .tHear { top:calc(122px + env(safe-area-inset-top)); } }

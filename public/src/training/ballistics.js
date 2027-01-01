@@ -9,8 +9,9 @@ const G = 9.80665, AIR = 1.225, SOUND = 340.3, PER = Math.PI / 8 * AIR / 703.07;
 // speed: muzzle velocity. bc: G7 ballistic coefficient (lb/in²). high: sight line above the bore.
 // spread: standard deviation of a shot up-down and sideways (radians) for the rifle, its service ammunition and the firer.
 export const GUNS = {
-  m4: { name: 'M4', sight: 'Trijicon ACOG', ammo: '5.56 mm M855', speed: 905, vary: 5, bc: 0.151, high: 0.066, zero: 100, spread: [0.00036, 0.00036], scope: 'acog' },
-  ak: { name: 'AK-47', sight: 'PSO-1', ammo: '7.62×39 mm 57-N-231', speed: 718, vary: 5, bc: 0.152, high: 0.085, zero: null, spread: [0.0006, 0.00042], scope: 'pso' },
+  m4: { name: 'M4', sight: 'Trijicon ACOG', ammo: '5.56 mm M855', speed: 905, vary: 5, bc: 0.151, high: 0.066, zero: 100, spread: [0.00036, 0.00036], scope: 'acog', power: 4 },
+  holo: { name: 'M4', sight: 'Holographic', ammo: '5.56 mm M855', speed: 905, vary: 5, bc: 0.151, high: 0.066, zero: 50, spread: [0.00036, 0.00036], scope: 'holo', power: 1 },
+  ak: { name: 'AK-47', sight: 'PSO-1', ammo: '7.62×39 mm 57-N-231', speed: 718, vary: 5, bc: 0.152, high: 0.085, zero: null, spread: [0.0006, 0.00042], scope: 'pso', power: 4 },
 };
 
 // The far shooter of the muzzle flash level: an SVD with LPS ball (bc approximate). Returns when his bullet goes past, whether it still
@@ -20,6 +21,12 @@ export function incoming(range) { const p = fly(SVD, range + 2).at(-2); return {
 // How far below the sight's own tip the target must sit for this range: [drum setting, radians]. The drum turns in 50 m steps up to 1000 m, so it is set to the
 // step below and the rest of the drop is held.
 export function hold(gun, range) { const zero = gun.zero || Math.min(1000, Math.floor(range / 50) * 50); return { zero, below: range <= zero ? 0 : -onLine(gun, zero, range).y / range }; }
+
+// Where the holographic sight's dot goes for a target, in words: the bullet's height there with the sight set for 50 m.
+export function dotWords(gun, range) {
+  const y = onLine(gun, gun.zero, range).y, far = Math.abs(y) < 0.995 ? `${Math.round(Math.abs(y) * 20) * 5} cm` : `${Math.abs(y).toFixed(1)} m`;
+  return Math.abs(y) < 0.07 ? 'on the middle of the chest' : `${far} ${y < 0 ? 'above' : 'below'} the middle of the chest`;
+}
 
 // The PSO-1's chevrons, thousandths below the tip of the top one, and the range each is right for with the drum at `zero`.
 export const CHEVRONS = [0, 3.6, 7, 11.3], NAMES = ['top', 'second', 'third', 'lowest'];

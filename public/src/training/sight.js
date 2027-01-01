@@ -1,6 +1,6 @@
 // Pictures for the range training: the Figure 11 style target, the sight's housing and its reticle. All drawn here in code.
 import { CHEVRONS } from './ballistics.js';
-import { TARGET, DROP, BARS, FINDER, wide, shape, reading } from './range.js';
+import { TARGET, DROP, BARS, FINDER, HOLO, wide, shape, reading, share } from './range.js';
 const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 export const CHEVRON = 1.28;   // height of the chevron, thousandths of a radian
 
@@ -48,7 +48,41 @@ const begin = () => {
   const G = (x0, y0, x1, y1, ...st) => { const q = g.createLinearGradient(x0, y0, x1, y1); st.forEach(([o, k]) => q.addColorStop(o, k)); return q; };
   return { c, g, G, box: (x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); } };
 };
-export const drawBody = scope => scope === 'pso' ? psoBody() : acogBody();
+export const drawBody = scope => ({ acog: acogBody, pso: psoBody, holo: holoBody })[scope]();
+
+// A holographic sight on the M4: a clear window in a housing under a steel hood, the two brightness buttons below it.
+// Units as in the picture Yusuf sent; window: its middle and half its size. The window and the gaps beside it are see-through.
+export const HOOD = { w: 740, h: 1100, x: 370, y: 264, half: 153, tall: 114 };
+function holoBody() {
+  const S = 0.9, c = canvasOf(HOOD.w * S, HOOD.h * S), g = c.getContext('2d'); g.scale(S, S); g.filter = 'blur(1.2px)';
+  const G = (x0, y0, x1, y1, ...st) => { const q = g.createLinearGradient(x0, y0, x1, y1); st.forEach(([o, k]) => q.addColorStop(o, k)); return q; }, box = (x, y, w, h, r, p = g) => p.roundRect(x, y, w, h, r);
+  const fill = (style, draw, rule) => { g.fillStyle = style; g.beginPath(); draw(); g.fill(rule); };
+  // receiver, charging handle, buffer tube, rail
+  fill(G(190, 0, 550, 0, [0, '#0f1011'], [0.3, '#3a3c3f'], [0.6, '#27292b'], [1, '#0c0d0e']), () => { g.moveTo(215, 1100); g.lineTo(215, 800); g.quadraticCurveTo(220, 735, 270, 730); g.lineTo(470, 730); g.quadraticCurveTo(520, 735, 525, 800); g.lineTo(525, 1100); });
+  fill('#1b1c1e', () => { for (let y = 690; y < 760; y += 24) box(255, y, 230, 15, 3); });
+  fill(G(0, 800, 0, 870, [0, '#4b4e52'], [0.5, '#2c2e31'], [1, '#111213']), () => { g.moveTo(165, 812); g.lineTo(575, 812); g.lineTo(560, 858); g.lineTo(440, 868); g.lineTo(300, 868); g.lineTo(180, 858); });
+  fill(G(290, 0, 450, 0, [0, '#151617'], [0.4, '#3d4043'], [1, '#101112']), () => g.arc(370, 1000, 84, 0, 7));
+  // hood: a steel strap from foot to foot over the housing
+  fill(G(100, 0, 640, 0, [0, '#3a3c3f'], [0.07, '#191a1c'], [0.5, '#34363a'], [0.93, '#17181a'], [1, '#3a3c3f']), () => {
+    g.moveTo(100, 728); g.lineTo(110, 380); g.lineTo(128, 150); g.quadraticCurveTo(134, 82, 200, 70); g.quadraticCurveTo(370, 50, 540, 70); g.quadraticCurveTo(606, 82, 612, 150); g.lineTo(630, 380); g.lineTo(642, 728);
+    g.lineTo(560, 728); g.lineTo(588, 400); g.lineTo(574, 160); g.quadraticCurveTo(570, 112, 526, 104); g.quadraticCurveTo(370, 88, 214, 104); g.quadraticCurveTo(170, 112, 166, 160); g.lineTo(152, 400); g.lineTo(180, 728);
+  });
+  g.strokeStyle = 'rgba(170,175,182,.3)'; g.lineWidth = 4; g.beginPath(); g.moveTo(130, 150); g.quadraticCurveTo(136, 84, 200, 73); g.quadraticCurveTo(370, 53, 540, 73); g.quadraticCurveTo(604, 84, 610, 150); g.stroke();
+  // housing with the window cut out
+  const hole = () => box(HOOD.x - HOOD.half, HOOD.y - HOOD.tall, HOOD.half * 2, HOOD.tall * 2, 44);
+  fill(G(0, 105, 0, 420, [0, '#3e4044'], [0.3, '#232427'], [1, '#34363a']), () => { g.moveTo(160, 720); g.lineTo(166, 400); g.lineTo(178, 180); g.quadraticCurveTo(182, 122, 236, 116); g.quadraticCurveTo(370, 102, 504, 116); g.quadraticCurveTo(558, 122, 562, 180); g.lineTo(574, 400); g.lineTo(580, 720); g.closePath(); hole(); }, 'evenodd');
+  g.strokeStyle = '#060607'; g.lineWidth = 15; g.beginPath(); box(HOOD.x - HOOD.half - 7, HOOD.y - HOOD.tall - 7, HOOD.half * 2 + 14, HOOD.tall * 2 + 14, 50); g.stroke();
+  // rear panel: buttons and screws
+  fill(G(0, 420, 0, 690, [0, '#33353a'], [0.15, '#1d1e21'], [1, '#101113']), () => box(182, 420, 376, 275, 18));
+  g.strokeStyle = 'rgba(190,195,202,.22)'; g.lineWidth = 3; g.beginPath(); box(184, 422, 372, 271, 17); g.stroke();
+  for (const [x, up] of [[212, 1], [432, -1]]) {
+    fill(G(0, 520, 0, 592, [0, '#4a4d52'], [1, '#26282b']), () => box(x, 520, 98, 72, 8)); g.strokeStyle = '#0a0b0c'; g.lineWidth = 3; g.stroke();
+    g.strokeStyle = '#85888d'; g.beginPath(); g.moveTo(x + 49, 556 - up * 22); g.lineTo(x + 49, 556 + up * 20); g.moveTo(x + 30, 556 + up * 2); g.lineTo(x + 49, 556 + up * 22); g.lineTo(x + 68, 556 + up * 2); g.stroke();
+  }
+  fill(G(0, 440, 0, 526, [0, '#4a4d52'], [1, '#1c1d20']), () => g.arc(370, 484, 40, 0, 7)); g.strokeStyle = '#0a0b0c'; g.stroke(); g.beginPath(); g.arc(370, 484, 30, 0, 7); g.stroke();
+  for (const [x, y] of [[216, 466], [524, 466], [218, 656], [526, 656]]) { fill('#08090a', () => g.arc(x, y, 27, 0, 7)); fill(G(x - 20, y - 20, x + 20, y + 20, [0, '#5c5f64'], [1, '#222326']), () => g.arc(x, y, 21, 0, 7)); g.strokeStyle = '#050506'; g.lineWidth = 7; g.beginPath(); g.moveTo(x - 11, y); g.lineTo(x + 11, y); g.moveTo(x, y - 11); g.lineTo(x, y + 11); g.stroke(); }
+  return c;
+}
 
 // The AK's receiver cover with its rear sight block, and the PSO-1: a round tube with a rubber eyecup, range drum on top,
 // sideways drum on the right, lamp housing on the left, on a side rail.
@@ -105,7 +139,15 @@ function acogBody() {
 }
 
 // The reticle with its chevron tip at 0,0. mil = pixels per thousandth of a radian. lit = range whose mark to pick out, chevron = the PSO-1 chevron to pick out.
-export const drawReticle = (g, mil, lit = 0, scope = 'acog', chevron = -1) => scope === 'pso' ? psoReticle(g, mil, lit, chevron) : acogReticle(g, mil, lit);
+export const drawReticle = (g, mil, lit = 0, scope = 'acog', chevron = -1) => scope === 'holo' ? holoReticle(g, mil) : scope === 'pso' ? psoReticle(g, mil, lit, chevron) : acogReticle(g, mil, lit);
+// Glowing red ring, four ticks and the dot.
+function holoReticle(g, mil) {
+  const r = HOLO.ring * mil, t = HOLO.tick * mil; g.save(); g.lineCap = 'butt';
+  for (const [w, k] of [[0.95, 'rgba(255,60,40,.28)'], [0.5, '#ff2a1c']]) {
+    g.strokeStyle = k; g.lineWidth = Math.max(w > 0.6 ? 3 : 1.3, w * mil); g.beginPath(); g.arc(0, 0, r, 0, 7); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x * r, y * r); g.lineTo(x * (r + t), y * (r + t)); } g.stroke();
+  }
+  g.fillStyle = '#ff2a1c'; g.beginPath(); g.arc(0, 0, Math.max(1.1, HOLO.dot * mil), 0, 7); g.fill(); g.restore();
+}
 function acogReticle(g, mil, lit) {
   const line = Math.max(1, mil * 0.13), half = wide(300) * 500 * mil, tall = CHEVRON * mil;
   g.save(); g.strokeStyle = g.fillStyle = '#0b0c0a'; g.lineWidth = line; g.lineCap = 'butt';
@@ -153,6 +195,10 @@ export function drawExample(canvas, target, mark, dpr, scope, chevron = -1) {
   const w = canvas.clientWidth || 84, h = canvas.clientHeight || 130, { range } = mark, s = shape(mark); canvas.width = w * dpr; canvas.height = h * dpr;
   const pso = scope === 'pso', g = canvas.getContext('2d'), mil = pso ? Math.min(6.4, h / 25) : 8.2; g.scale(dpr, dpr); g.fillStyle = '#b9c69a'; g.fillRect(0, 0, w, h);
   const k = 1000 * mil / range, tw = s.w * k, th = s.h * k; g.imageSmoothingQuality = 'high';
+  if (scope === 'holo') {   // feet on the dot, or on the foot of the ring when it is too near for that
+    const m = Math.min(w, h) / 28, q = 1000 * m / range, foot = share(mark) > 1.15 ? HOLO.ring * m : 0; g.translate(w / 2, h / 2);
+    posts(g, 0, foot, s.w * q, s.clear * q); g.drawImage(target, -s.w * q / 2, foot - (s.clear + s.h) * q, s.w * q, s.h * q); return drawReticle(g, m, 0, scope);
+  }
   if (chevron >= 0) {   // the chest on one of the chevrons
     const big = h / 16, q = 1000 * big / range; g.translate(w / 2, 1.6 * big); g.drawImage(target, -s.w * q / 2, CHEVRONS[chevron] * big - (s.h - s.aim) * q, s.w * q, s.h * q);
     return drawReticle(g, big, 0, scope, chevron);
