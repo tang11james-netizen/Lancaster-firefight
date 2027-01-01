@@ -3,7 +3,7 @@
 // el up. Distances and heights are in metres.
 
 // The board: a Figure 11 style target, 19 inches wide (what the ACOG's marks are made for) and 1.14 m tall. Standing, its
-// posts put the top 1.7 m above the ground (what the PSO-1's rangefinder is made for). Crouching, it stands on the ground.
+// wooden posts put the top 1.7 m above the ground, but range is always measured from the bottom edge of the white paper.
 export const TARGET = { w: 0.4826, h: 1.14 };
 export const POSES = { stand: { high: 1.7, name: 'standing' }, crouch: { high: 1.14, name: 'crouching' } };
 // Where the muzzle is on a soldier's picture: sideways from the middle and up from the ground, metres.
@@ -12,6 +12,8 @@ export const MUZZLE = { stand: { x: 0.31, y: 0.74 }, crouch: { x: 0.29, y: 0.75 
 // as tall as their pose; their pictures are wider than the shoulders because of the elbows and the rifle.
 export const shape = ({ pose, real }) => real ? { pic: pose, w: pose === 'stand' ? 0.62 : 0.6, h: POSES[pose].high, clear: 0, aim: pose === 'stand' ? 1.2 : 0.68 }
   : { pic: 'board', w: TARGET.w, h: TARGET.h, clear: POSES[pose].high - TARGET.h, aim: POSES[pose].high - TARGET.h / 2 };
+// The height to measure for range: a soldier from the feet, the board from the bottom edge of the paper (not its posts).
+export const tall = mark => shape(mark).h;
 export const STEP = 10;
 export const LEVELS = {
   basic: { name: 'Basic', min: 100, max: 800, real: false, holo: [50, 400] },
@@ -92,23 +94,23 @@ export const place = (az, range, pose = 'stand', real = false) => ({ az, range, 
 // The PSO-1's rangefinder: a figure 1.7 m tall, standing on the lower line, touches the curve at its range. Thousandths of a
 // radian from the top chevron's tip; the places follow the picture Yusuf sent, the curve's height is exact.
 export const FINDER = { base: 23.9, x: range => -4.9 - (range - 200) / 800 * 19.8, up: range => 1.7 / range * 1000 };
-export const reading = ({ range, pose }) => range * 1.7 / POSES[pose].high;   // what the curve says: too far for anyone shorter than 1.7 m
+export const reading = mark => mark.range * 1.7 / tall(mark);   // what the curve says: too far for anything shorter than 1.7 m
 export function tellPso(mark) {
-  const r = reading(mark), low = mark.pose === 'crouch', say = (r / 100).toFixed(1).replace('.0', '');
-  if (r < 200) return 'The target is taller than the rangefinder can measure: it is nearer than 200 m.';
-  if (r > 1000) return low ? `A crouching soldier at ${mark.range} m is smaller than the 10 mark. Two thirds of 1000 is about 670, so it is further than 670 m.` : 'The target is shorter than the gap at the 10 mark, so it is further than 1000 m.';
-  return low ? `The crouching target touches the curve at about ${say}. Take off a third: ${Math.round(r / 10) * 10} becomes ${mark.range} m.` : `Stood on the lower line, the target touches the curve ${mark.range % 200 ? `between ${Math.floor(r / 200) * 2} and ${Math.ceil(r / 200) * 2}` : `at ${r / 100}`}.`;
+  const r = reading(mark), low = tall(mark) < 1.7, paper = !mark.real, say = (r / 100).toFixed(1).replace('.0', '');
+  if (r < 200) return `The ${paper ? 'paper' : 'target'} is taller than the rangefinder can measure: it is nearer than ${low ? 'about 130' : 200} m.`;
+  if (r > 1000) return low ? `${paper ? 'The white paper' : 'A crouching soldier'} at ${mark.range} m is smaller than the 10 mark. Two thirds of 1000 is about 670, so it is further than 670 m.` : 'The target is shorter than the gap at the 10 mark, so it is further than 1000 m.';
+  return low ? `${paper ? 'With its bottom edge on the lower line, the white paper' : 'The crouching target'} touches the curve at about ${say}. Take off a third: ${Math.round(r / 10) * 10} becomes ${mark.range} m.` : `Stood on the lower line, the target touches the curve ${mark.range % 200 ? `between ${Math.floor(r / 200) * 2} and ${Math.ceil(r / 200) * 2}` : `at ${r / 100}`}.`;
 }
 // The holographic sight's reticle, thousandths of a radian: a 68 minute ring and a 1 minute dot (its maker's figures); the
 // four ticks outside the ring are as long as in the picture Yusuf sent, about 11 minutes.
 export const HOLO = { ring: 68 / 2 * Math.PI / 10.8, dot: 1 / 2 * Math.PI / 10.8, tick: 11.2 * Math.PI / 10.8 };
-// The range at which a soldier is exactly as tall as the gap from the dot to the ring, and what share of it he fills.
-export const gapRange = pose => Math.round(POSES[pose].high / HOLO.ring * 100) * 10;
-export const share = ({ range, pose }) => POSES[pose].high / range * 1000 / HOLO.ring;
+// The range at which a target is exactly as tall as the gap from the dot to the ring, and what share of it it fills.
+export const gapRange = mark => Math.round(tall(mark) / HOLO.ring * 100) * 10;
+export const share = mark => tall(mark) / mark.range * 1000 / HOLO.ring;
 export function tellHolo(mark) {
-  const s = share(mark), who = `A ${POSES[mark.pose].name} target`;
+  const s = share(mark), who = mark.real ? `A ${POSES[mark.pose].name} target` : 'The white paper';
   return s > 1.15 ? `${who} at ${mark.range} m is ${s.toFixed(1)} times as tall as the gap from the dot to the ring. The whole ring is 2 gaps.`
-    : `With the feet on the dot, the target fills ${Math.round(s * 100)}% of the gap up to the ring. ${who} fills all of it at ${gapRange(mark.pose)} m.`;
+    : `With ${mark.real ? 'the feet' : 'the bottom edge of the white paper'} on the dot, the target fills ${Math.round(s * 100)}% of the gap up to the ring. ${who} fills all of it at ${gapRange(mark)} m.`;
 }
 // How long after the flash the shot's bang arrives, and the sum that gives the range.
 export const SOUND = 340;

@@ -17,7 +17,12 @@ for (const [name, level] of Object.entries(LEVELS).filter(([, l]) => !l.lesson))
 }
 // Crouching: same shoulders, and the PSO-1 reads about half as far again.
 for (const r of [200, 400, 600]) assert(Math.abs(reading(place(0, r, 'crouch')) - r * 1.5) < r * 0.01);
-assert.strictEqual(reading(place(0, 600)), 600); assert(Math.abs(shape(place(0, 600, 'crouch')).w - shape(place(0, 600, 'stand', true)).w) < 0.05);
+assert.strictEqual(reading(place(0, 600, 'stand', true)), 600);
+// The white paper is measured from its own bottom edge, 1.14 m below the top, not from the foot of its posts.
+for (const r of [200, 400, 600]) { assert(Math.abs(reading(place(0, r)) - r * 1.5) < r * 0.01); assert.strictEqual(share(place(0, r)), share(place(0, r, 'crouch'))); }
+assert(/bottom edge.* at about 6\. .*becomes 400 m/.test(tellPso(place(0, 400)))); assert(/nearer than about 130 m/.test(tellPso(place(0, 100)))); assert(/further than 670 m/.test(tellPso(place(0, 800)))); assert(/bottom edge of the white paper on the dot/.test(tellHolo(place(0, 200))));
+assert(/^Stood on the lower line/.test(tellPso(place(0, 400, 'stand', true)))); assert(/the feet on the dot/.test(tellHolo(place(0, 200, 'crouch'))));
+ assert(Math.abs(shape(place(0, 600, 'crouch')).w - shape(place(0, 600, 'stand', true)).w) < 0.05);
 for (const pose of ['stand', 'crouch']) { const s = shape(place(0, 300, pose)); assert(Math.abs(s.clear + s.h - (pose === 'stand' ? 1.7 : 1.14)) < 1e-9); }
 // The width rule the lesson teaches.
 for (const b of BARS) assert(Math.abs(wide(b) * b - TARGET.w) < 1e-9);
@@ -46,7 +51,7 @@ for (const [gun, zero, d] of [[GUNS.m4, 100, 100], [GUNS.ak, 300, 300], [GUNS.ak
 }
 assert.strictEqual(points(148, 350), 10); assert.strictEqual(points(100, 300), 9); assert.strictEqual(points(60, 240), 8); assert.strictEqual(points(150, 30), 7);
 const gr = group([{ x: 0.1, y: -0.2, score: 8 }, { x: 0.1, y: -0.1, score: 0 }]); assert.strictEqual(gr.hits, 1); near(gr.size, 0.1, 1e-9, 'group size'); assert.strictEqual(tellGroup(gr), 'The middle of your group is 15 cm low and 10 cm to the right. The shots spread over 10 cm.');
-for (let r = 100; r <= 1200; r += STEP) for (const pose of ['stand', 'crouch']) assert(!/undefined|NaN/.test(tellPso(place(0, r, pose)) + tellFlash(r)));
+for (let r = 100; r <= 1200; r += STEP) for (const pose of ['stand', 'crouch']) for (const real of [false, true]) assert(!/undefined|NaN/.test(tellPso(place(0, r, pose, real)) + tellFlash(r)));
 for (const r of [200, 400, 600, 800, 1000]) near(FINDER.up(r) * r, 1700, 1e-6, 'rangefinder curve');
 // Far shots and the hidden shooter.
 assert.deepStrictEqual(hold(GUNS.ak, 800), { zero: 800, below: 0 }); assert.strictEqual(hold(GUNS.ak, 1200).zero, 1000); assert.strictEqual(hold(GUNS.ak, 840).zero, 800);
@@ -61,8 +66,8 @@ for (const zero of [400, 1000]) for (const n of [1, 2, 3]) { const r = chevronRa
 assert.strictEqual(chevronWords(7.2), 'on the third chevron'); assert.strictEqual(chevronWords(5.9), 'between the second and third chevrons'); assert.strictEqual(chevronWords(12.4), 'just below the lowest chevron');
 // The holographic sight: the gap from dot to ring, the guide's pictures, its nearer targets, and where its bullets go.
 near(HOLO.ring, 9.89, 0.01, 'half of 68 minutes'); near(HOLO.tick * 3, HOLO.ring, 0.15, 'a tick is a third of the gap');
-assert.strictEqual(gapRange('stand'), 170); assert.strictEqual(gapRange('crouch'), 120);
-for (const [pose, r, s] of [['stand', 90, 2], ['stand', 170, 1], ['stand', 340, 1 / 2], ['stand', 510, 1 / 3], ['crouch', 60, 2], ['crouch', 120, 1], ['crouch', 230, 1 / 2], ['crouch', 350, 1 / 3]]) near(share(place(0, r, pose)) / s, 1, 0.05, `${pose} at ${r} m`);
+assert.strictEqual(gapRange(place(0, 100, 'stand', true)), 170); assert.strictEqual(gapRange(place(0, 100, 'crouch')), 120);
+for (const [pose, r, s] of [['stand', 90, 2], ['stand', 170, 1], ['stand', 340, 1 / 2], ['stand', 510, 1 / 3], ['crouch', 60, 2], ['crouch', 120, 1], ['crouch', 230, 1 / 2], ['crouch', 350, 1 / 3]]) near(share(place(0, r, pose, true)) / s, 1, 0.05, `${pose} at ${r} m`);
 for (let r = 50; r <= 600; r += STEP) for (const pose of ['stand', 'crouch']) assert(!/undefined|NaN/.test(tellHolo(place(0, r, pose)) + dotWords(GUNS.holo, r)));
 for (let r = 50; r <= 200; r += 10) assert.strictEqual(dotWords(GUNS.holo, r), 'on the middle of the chest');
 assert.strictEqual(dotWords(GUNS.holo, 300), '30 cm above the middle of the chest'); assert.strictEqual(dotWords(GUNS.holo, 400), '80 cm above the middle of the chest');

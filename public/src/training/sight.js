@@ -195,17 +195,17 @@ export function drawExample(canvas, target, mark, dpr, scope, chevron = -1) {
   const w = canvas.clientWidth || 84, h = canvas.clientHeight || 130, { range } = mark, s = shape(mark); canvas.width = w * dpr; canvas.height = h * dpr;
   const pso = scope === 'pso', g = canvas.getContext('2d'), mil = pso ? Math.min(6.4, h / 25) : 8.2; g.scale(dpr, dpr); g.fillStyle = '#b9c69a'; g.fillRect(0, 0, w, h);
   const k = 1000 * mil / range, tw = s.w * k, th = s.h * k; g.imageSmoothingQuality = 'high';
-  if (scope === 'holo') {   // feet on the dot, or on the foot of the ring when it is too near for that
+  if (scope === 'holo') {   // feet (or the paper's bottom edge) on the dot, or on the foot of the ring when it is too near for that
     const m = Math.min(w, h) / 28, q = 1000 * m / range, foot = share(mark) > 1.15 ? HOLO.ring * m : 0; g.translate(w / 2, h / 2);
-    posts(g, 0, foot, s.w * q, s.clear * q); g.drawImage(target, -s.w * q / 2, foot - (s.clear + s.h) * q, s.w * q, s.h * q); return drawReticle(g, m, 0, scope);
+    posts(g, 0, foot + s.clear * q, s.w * q, s.clear * q); g.drawImage(target, -s.w * q / 2, foot - s.h * q, s.w * q, s.h * q); return drawReticle(g, m, 0, scope);
   }
   if (chevron >= 0) {   // the chest on one of the chevrons
     const big = h / 16, q = 1000 * big / range; g.translate(w / 2, 1.6 * big); g.drawImage(target, -s.w * q / 2, CHEVRONS[chevron] * big - (s.h - s.aim) * q, s.w * q, s.h * q);
     return drawReticle(g, big, 0, scope, chevron);
   }
   if (pso) {
-    g.translate(w / 2 + 14.5 * mil, h - 26 * mil); const x = FINDER.x(reading(mark)) * mil, y = FINDER.base * mil;
-    posts(g, x, y, tw, s.clear * k); g.drawImage(target, x - tw / 2, y - (s.clear + s.h) * k, tw, th);
+    g.translate(w / 2 + 14.5 * mil, h - 26 * mil); const x = FINDER.x(reading(mark)) * mil, y = FINDER.base * mil;   // the paper's bottom edge on the line, its posts below it
+    posts(g, x, y + s.clear * k, tw, s.clear * k); g.drawImage(target, x - tw / 2, y - th, tw, th);
   } else { g.translate(w / 2, 40); g.drawImage(target, -tw / 2, holdOver(range) * 1000 * mil - th / 2, tw, th); }
   drawReticle(g, mil, pso ? reading(mark) : range, scope);
 }
