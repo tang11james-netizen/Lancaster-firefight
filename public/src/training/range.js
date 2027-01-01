@@ -15,8 +15,9 @@ export const shape = ({ pose, real }) => real ? { pic: pose, w: pose === 'stand'
 export const STEP = 10;
 export const LEVELS = {
   basic: { name: 'Basic', min: 100, max: 800, real: false, holo: [50, 400] },
-  hard: { name: 'Hard', min: 100, max: 1200, real: true, holo: [50, 600] },
-  flash: { name: 'Muzzle flash', min: 400, max: 1200, real: true, flash: true, holo: [200, 600] },
+  real: { name: 'Realistic targets', min: 100, max: 1200, real: true, holo: [50, 600] },
+  hard: { name: 'Hard', min: 400, max: 1200, real: true, flash: true, holo: [200, 600] },
+  timed: { name: 'Timed challenge', min: 100, max: 400, real: false, timed: true, holo: [50, 250] },
   chevrons: { name: 'Chevron lesson', min: 500, max: 1200, real: true, lesson: true },
 };
 
@@ -117,6 +118,11 @@ export const tellFlash = range => `The bang came ${(range / SOUND).toFixed(1)} s
 const BOXES = [[10, 120, 327, 57, 53], [9, 89, 276, 123, 152], [8, 54, 225, 192, 253]];
 export const pointsAt = far => far <= 0.1 ? 10 : far <= 0.18 ? 9 : far <= 0.28 ? 8 : 7;   // a soldier: metres from the aiming point
 export const points = (px, py) => { for (const [n, x, y, w, h] of BOXES) if (px >= x && px <= x + w && py >= y && py <= y + h) return n; return 7; };
+
+// The timed challenge: ten paper boards, thirty rounds. A hit inside the 8 box or better knocks the board down.
+export const RUN = { boards: 10, rounds: 30, score: 8 };
+export const clockText = s => `${Math.floor(s / 60)}:${(Math.floor(s * 10) % 600 / 10).toFixed(1).padStart(4, '0')}`;
+export const betterRun = (a, b) => !b || a.down > b.down || a.down === b.down && a.time < b.time;
 
 // Sums up a string of shots, each { x, y } in metres from the target's centre (y up), with score 0 for a miss.
 export function group(shots) {
