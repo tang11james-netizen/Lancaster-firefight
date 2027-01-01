@@ -37,6 +37,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 
 /* The first screen: play alone, or two players online */
 #lobby { position: fixed; inset: 0; z-index: 60; background: #3a3d31; display: flex; align-items: center; justify-content: center; }
+#lobby[hidden] { display: none; }
 #lobby .box { background: #faf8f0; border: 1px solid #8a8470; border-radius: 8px; width: min(460px, 94vw); max-height: 94vh; overflow-y: auto; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
 #lobby header { padding: 14px 18px 8px; border-bottom: 1px solid #ddd6c2; }
 #lobby header h2 { margin: 0; font-size: 20px; }
