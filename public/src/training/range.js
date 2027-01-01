@@ -6,6 +6,8 @@
 // posts put the top 1.7 m above the ground (what the PSO-1's rangefinder is made for). Crouching, it stands on the ground.
 export const TARGET = { w: 0.4826, h: 1.14 };
 export const POSES = { stand: { high: 1.7, name: 'standing' }, crouch: { high: 1.14, name: 'crouching' } };
+// Where the muzzle is on a soldier's picture: sideways from the middle and up from the ground, metres.
+export const MUZZLE = { stand: { x: 0.31, y: 0.74 }, crouch: { x: 0.29, y: 0.75 } };
 // What a target looks like: picture, size, gap under it, and the height of its aiming point above the ground. Soldiers are
 // as tall as their pose; their pictures are wider than the shoulders because of the elbows and the rifle.
 export const shape = ({ pose, real }) => real ? { pic: pose, w: pose === 'stand' ? 0.62 : 0.6, h: POSES[pose].high, clear: 0, aim: pose === 'stand' ? 1.2 : 0.68 }
@@ -13,8 +15,9 @@ export const shape = ({ pose, real }) => real ? { pic: pose, w: pose === 'stand'
 export const STEP = 50;
 export const LEVELS = {
   basic: { name: 'Basic', min: 100, max: 800, real: false },
-  hard: { name: 'Hard: realistic soldiers', min: 300, max: 1200, real: true },
-  flash: { name: 'Muzzle flash only', min: 600, max: 1200, real: true, flash: true },
+  hard: { name: 'Hard', min: 300, max: 1200, real: true },
+  flash: { name: 'Muzzle flash', min: 600, max: 1200, real: true, flash: true },
+  chevrons: { name: 'Chevron lesson', min: 500, max: 1200, real: true, lesson: true },
 };
 
 // Where each range's mark sits below the chevron's tip (thousandths of a radian): Trijicon's own figures for the 4x32 .223
@@ -70,18 +73,19 @@ export function inView(az, range) {
   return true;
 }
 
-// The next target: a range in 50 m steps, never the one just shown, standing or crouching somewhere inside the visible width.
-export function nextTarget(halfWidth, last = null, level = LEVELS.basic, random = Math.random) {
+// The next target: a range in 50 m steps, never the one just shown, standing or crouching (unless one pose is asked for) somewhere inside the visible width.
+export function nextTarget(halfWidth, last = null, level = LEVELS.basic, random = Math.random, pose = null) {
   const steps = (level.max - level.min) / STEP + 1;
   for (let tries = 0; tries < 3000; tries++) {
     const range = level.min + STEP * Math.floor(random() * steps), az = (random() * 2 - 1) * halfWidth;
     if (last && (range === last.range || Math.abs(az - last.az) < halfWidth * 0.2)) continue;
-    if (inView(az, range)) return place(az, range, random() < 0.5 ? 'crouch' : 'stand', level.real);
+    if (inView(az, range)) return place(az, range, pose || (random() < 0.5 ? 'crouch' : 'stand'), level.real);
   }
-  return place(0, level.min, 'stand', level.real);
+  return place(0, level.min, pose || 'stand', level.real);
 }
 // base: the ground under it, as an angle.
-export const place = (az, range, pose = 'stand', real = false) => ({ az, range, pose, real, base: ground(az * range, range) / range });
+// Anyone crouching is a soldier's picture, also on Basic: the board can't crouch.
+export const place = (az, range, pose = 'stand', real = false) => ({ az, range, pose, real: real || pose === 'crouch', base: ground(az * range, range) / range });
 
 // The PSO-1's rangefinder: a figure 1.7 m tall, standing on the lower line, touches the curve at its range. Thousandths of a
 // radian from the top chevron's tip; the places follow the picture Yusuf sent, the curve's height is exact.

@@ -552,9 +552,10 @@ points, and where the group landed. Each bullet leaves a tracer (red for the M4,
 **Look closer**, the wheel or a pinch enlarges the whole picture. Arrow keys move the sight finely, digits and Enter answer, F shoots.
 Targets stand or crouch, at every 50 m.
 
-Levels: **Basic** (drawn boards, 100-800 m), **Hard: realistic soldiers** (photo-like soldiers, 300-1200 m) and **Muzzle flash only**
-(600-1200 m: the soldier is hidden until the range is checked; the flash is followed by the bullet passing and then the bang,
-each after its real delay, so seconds from flash to bang times 340 is the range). The soldiers in `public/assets/training/` are
+The Target menu picks standing, crouching or both. Levels: **Basic** (100-800 m, drawn boards, a soldier when crouching), **Hard**
+(photo-like soldiers, 300-1200 m), **Muzzle flash** (600-1200 m, no Find target: the soldier fires, and the flash at the muzzle is followed by
+the bullet passing and then the bang, each after its real delay) and a **Chevron lesson** on the lower chevrons (drum left at 400 or
+1000 m, the soldier exactly at each chevron's range for the AK-47). The soldiers in `public/assets/training/` are
 invented people made with an image generator. Crouching is taken as 1.14 m tall with the same shoulder width, so the ACOG's bars work
 unchanged and a PSO-1 reading is cut by a third.
 
