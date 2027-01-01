@@ -15,14 +15,16 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const LESSON = [400, 1000].flatMap(zero => [1, 2, 3].map(n => ({ zero, n, range: chevronRange(GUNS.ak, zero, n) })));
 const chevronRow = zero => `<div class="tExamples four">${LESSON.filter(l => l.zero === zero).map(l => `<figure><canvas data-range="${l.range}" data-pose="stand" data-real="1" data-chevron="${l.n}"></canvas><figcaption>${NAMES[l.n][0].toUpperCase() + NAMES[l.n].slice(1)}<br>${l.range} m</figcaption></figure>`).join('')}</div>`;
 const HELP = {
-  acog: `<p>Drag the sight over the target and rest the board's lower edge on each bar in turn. The board is as wide as a person's shoulders (19 inches), and each bar is exactly that wide at its own range. The bar that matches it from side to side gives you the range.</p>
+  acog: `<p>Drag the sight over the target and rest the bottom edge of the white paper on each bar in turn. The paper is as wide as a person's shoulders (19 inches), and each bar is exactly that wide at its own range. The bar that matches it from side to side gives you the range.</p>
     <div class="tExamples">${[100, 200, 300, 400, 500, 600, 700, 800].map(r => `<figure><canvas data-range="${r}"></canvas><figcaption>${r} m</figcaption></figure>`).join('')}</div>
     <h3>Crouching target</h3><p>A crouching soldier is a third shorter, but the shoulders are just as wide. So use the bars in exactly the same way: match the width of the shoulders, never the height. Leave out elbows, knees and the rifle.</p>
     <div class="tExamples four">${[200, 400, 600].map(r => `<figure><canvas data-range="${r}" data-pose="crouch"></canvas><figcaption>Crouching, ${r} m</figcaption></figure>`).join('')}</div>
     <p>The bars from top to bottom are 400, 500, 600, 700 and 800 m. For 300 m, use the foot of the red chevron. To shoot, put the mark for the range on the middle of the target. Up to 200 m, use the tip of the chevron. Beyond 800 m there is no mark: shoulders half as wide as the 6 bar are 1200 m away, and the target has to sit well below the 8 bar.</p>`,
-  pso: `<p>Use the curve at the lower left. Stand the foot of the target's posts on the flat line and move sideways until the top of the helmet touches the curve. The number there is the range in hundreds of metres. It is made for a person 1.7 m tall, and the target stands exactly that high.</p>
-    <div class="tExamples four">${[200, 400, 600, 800].map(r => `<figure><canvas data-range="${r}"></canvas><figcaption>${r} m</figcaption></figure>`).join('')}</div>
-    <h3>Crouching target</h3><p>A crouching soldier is about 1.14 m tall, two thirds of 1.7 m, so the curve reads too far. Measure in the same way, then take off a third: a reading of 6 is really 400 m, and 9 is really 600 m. When the soldier is too small for the curve, compare the height with the small ticks at the top, which are one thousandth apart. One tick tall is about 1150 m when crouching. One and a half ticks tall is about 1150 m when standing.</p>
+  pso: `<p>Use the curve at the lower left. Put the bottom of the target on the flat line and move sideways until its top touches the curve. The number there is the range in hundreds of metres. It is made for a person 1.7 m tall, so for a standing soldier, with the feet on the line, it is right as it is.</p>
+    <div class="tExamples four">${[200, 400, 600, 800].map(r => `<figure><canvas data-range="${r}" data-pose="stand" data-real="1"></canvas><figcaption>${r} m</figcaption></figure>`).join('')}</div>
+    <h3>White paper target</h3><p>Put the bottom edge of the white paper on the flat line, not the foot of the wooden posts. The paper is 1.14 m tall, two thirds of 1.7 m, so the curve reads too far: take off a third. A reading of 6 is really 400 m, and 9 is really 600 m. Paper that is smaller than the 10 mark is further than about 670 m.</p>
+    <div class="tExamples four">${[200, 400, 600].map(r => `<figure><canvas data-range="${r}"></canvas><figcaption>Reads ${r * 1.5 / 100}, really ${r} m</figcaption></figure>`).join('')}</div>
+    <h3>Crouching target</h3><p>A crouching soldier is as tall as the white paper, about 1.14 m. Measure from the feet and take off a third in the same way. When the soldier is too small for the curve, compare the height with the small ticks at the top, which are one thousandth apart. One tick tall is about 1150 m when crouching. One and a half ticks tall is about 1150 m when standing.</p>
     <div class="tExamples four">${[200, 400, 600].map(r => `<figure><canvas data-range="${r}" data-pose="crouch"></canvas><figcaption>Reads ${r * 1.5 / 100}, really ${r} m</figcaption></figure>`).join('')}</div>
     <p>To shoot, set the range drum to the range and put the tip of the top chevron on the middle of the target. The scale beside the top chevron counts thousandths: one step is 10 cm at 100 m.</p>
     <h3>The lower chevrons</h3><p>A bullet keeps falling, so for a target further than the drum is set to, the barrel must point higher. Lifting the rifle until a lower chevron is on the chest does exactly that. The drum only goes up to 1000 m, so beyond it you set 1000 and use the chevrons:</p>${chevronRow(1000)}
@@ -34,6 +36,8 @@ const HELP = {
     <div class="tExamples four">${[[90, 'Fills the whole ring'],[170, 'Fills the gap'],[340, 'Half the gap'],[510, 'A third']].map(([r, t]) => `<figure><canvas data-range="${r}" data-pose="stand" data-real="1"></canvas><figcaption>${t}<br>${r} m</figcaption></figure>`).join('')}</div>
     <h3>Crouching target</h3><p>A crouching soldier is a third shorter, so the same picture means a third nearer. The gap is full at 120 m, half full at 230 m and a third full at 350 m.</p>
     <div class="tExamples four">${[[60, 'Fills the whole ring'],[120, 'Fills the gap'],[230, 'Half the gap'],[350, 'A third']].map(([r, t]) => `<figure><canvas data-range="${r}" data-pose="crouch" data-real="1"></canvas><figcaption>${t}<br>${r} m</figcaption></figure>`).join('')}</div>
+    <h3>White paper target</h3><p>Put the dot on the bottom edge of the white paper, not on the foot of the wooden posts. The paper is as tall as a crouching soldier, so the numbers are the same: the gap is full at 120 m, half full at 230 m and a third full at 350 m.</p>
+    <div class="tExamples four">${[[60, 'Fills the whole ring'],[120, 'Fills the gap'],[230, 'Half the gap'],[350, 'A third']].map(([r, t]) => `<figure><canvas data-range="${r}"></canvas><figcaption>${t}<br>${r} m</figcaption></figure>`).join('')}</div>
     <p>The short ticks outside the ring are a third of the gap long, so use one as your ruler for "a third".</p>
     <h3>Shooting</h3><p>The sight is set for 50 m, and the bullet then stays within a few centimetres of the dot out to 200 m: put the dot on the middle of the chest. At 300 m hold 30 cm higher, on the face. At 400 m hold 80 cm above the chest. Use Look closer for small targets: it enlarges everything, like leaning in to the screen. With this sight, targets are 50 to 400 m away on Basic, 50 to 600 m on Realistic targets, 200 to 600 m on Hard and 50 to 250 m in the Timed challenge.</p>`,
 };
@@ -155,6 +159,7 @@ export function openTraining(onExit) {
     $('[data-do=find]').disabled = firing() || timed() && !(run && !run.over && run.since > 10); $('.tFire').disabled = !ready || !left || timed() && (!run || run.over || !run.guess); $('.tPose').disabled = timed(); if (timed()) clockFace(); $('.tFire small').textContent = left ? `${left} left` : 'empty';
   }
   const press = k => { if (answer || !ready || run?.guess) return; if (k === 'del') guess = guess.slice(0, -1); else if (guess.length < 4 && (guess || k !== '0')) guess += k; show(); };
+  const foot = () => mark.base + shape(mark).clear / mark.range;   // where measuring starts: the feet, or the bottom edge of the paper
   const middle = () => mark.base + shape(mark).aim / mark.range, firing = () => !!LEVELS[level].flash && !answer && !!mark;
   function check() {
     if (answer || !ready || !(+guess > 0)) return;
@@ -174,14 +179,14 @@ export function openTraining(onExit) {
     const add = (tag, text) => { const n = document.createElement(tag); n.textContent = text; box.append(n); };
     add('strong', `True range: ${mark.range} m`); add('span', `${answer.grade}. You said ${+guess} m${answer.miss ? `, ${answer.where}` : ''}.`);
     if (LEVELS[level].flash) add('span', tellFlash(mark.range));
-    if (holo()) {   // the feet on the dot, or on the foot of the ring when it is too near for that
+    if (holo()) {   // the feet or the paper's bottom edge on the dot, or on the foot of the ring when it is too near for that
       add('span', `${tellHolo(mark)} To shoot, put the dot ${dotWords(gun, mark.range)}.`); quiet(); lower(false);
-      goal = limit({ az: mark.az, el: mark.base + (share(mark) > 1.15 ? HOLO.ring / 1000 : 0) }); zoomTo(Math.max(zoom, mark.range > 250 ? 3.5 : CLOSE)); show(); draw(); return;
+      goal = limit({ az: mark.az, el: foot() + (share(mark) > 1.15 ? HOLO.ring / 1000 : 0) }); zoomTo(Math.max(zoom, mark.range > 250 ? 3.5 : CLOSE)); show(); draw(); return;
     }
     const h = hold(gun, mark.range), r = reading(mark), finder = pso() && r >= 200 && r <= 1000 && !LEVELS[level].flash, down = (h.below * 1000).toFixed(0);
     add('span', `${finder || !LEVELS[level].flash ? (pso() ? tellPso(mark) : tell(mark.range)) + ' ' : ''}${pso() ? `The drum is now set to ${h.zero} m.${h.below ? ` To shoot, put the chest ${chevronWords(h.below * 1000)}${finder ? '' : ', as shown'}.` : ''}` : mark.range > 800 ? `To shoot, hold the target ${down} thousandths below the tip, as shown.` : ''}`);
     quiet(); lower(false); if (pso()) drum = h.zero;
-    goal = finder ? { az: mark.az - FINDER.x(r) / 1000, el: mark.base + FINDER.base / 1000 }
+    goal = finder ? { az: mark.az - FINDER.x(r) / 1000, el: foot() + FINDER.base / 1000 }
       : { az: mark.az, el: middle() + (pso() || mark.range > 800 ? h.below : holdOver(mark.range)) };   // the rangefinder or the right mark on the target
     zoomTo(pso() ? Math.max(1.7, Math.min(zoom, 2)) : Math.max(zoom, mark.range < 200 ? 1 : mark.range > 1000 ? 1.8 : 2.4)); show(); draw();
   }

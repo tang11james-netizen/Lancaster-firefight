@@ -560,15 +560,16 @@ the bullet passing and then the bang, each after its real delay) and a **Timed c
 set for 50 m; figures from the maker's manual and FAQ). Ranging with it: feet on the dot, and a standing soldier reaches the ring at
 170 m, a crouching one at 120 m; half the gap is twice as far. Its targets are nearer (50-400, 50-600 and 200-600 m). The soldiers in `public/assets/training/` are
 invented people made with an image generator. Crouching is taken as 1.14 m tall with the same shoulder width, so the ACOG's bars work
-unchanged and a PSO-1 reading is cut by a third.
+unchanged and a PSO-1 reading is cut by a third. The white paper boards are measured from the bottom edge of the paper, not the foot of
+their posts: also 1.14 m, so the same rule (and the holographic sight's crouching figures) applies to them.
 
 Code: `public/src/training/` (`range.js` ground, marks and scoring; `ballistics.js` the rifles and bullet flight; `scene.js` paints
 the landscape; `sight.js` draws the target, sights and results card; `training.js` the screen). All of it is drawn in code.
 
 - Both sights are 4x: the picture in the lens is four times the size of the ground beside it.
 - ACOG: bar positions are Trijicon's figures for the 4x32 .223 chevron reticle, zeroed at 100 m. Each bar is as wide as the
-  target (19 inches) at its range. PSO-1: 1-thousandth side scale, chevrons for 1100-1300 m, rangefinder for 1.7 m (the
-  target's height on its posts) and a range drum in 50 m steps, taken as made for 7.62x39.
+  target (19 inches) at its range. PSO-1: 1-thousandth side scale, chevrons for 1100-1300 m, rangefinder for 1.7 m (a
+  standing soldier) and a range drum in 50 m steps, taken as made for 7.62x39.
 - Bullets: G7 drag, gravity, still air at 15 °C. M855 905 m/s, G7 0.151. 57-N-231 718 m/s, G7 0.152. Spread is rifle,
   service ammunition and firer together: AK from the Soviet semi-automatic R50 table, M4 about 4 minutes of angle for five shots.
 - `npm run test:training` compares the flight with the published AK speeds and with Trijicon's marks.
