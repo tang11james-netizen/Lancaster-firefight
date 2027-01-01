@@ -79,3 +79,12 @@
 @media (max-width:600px) { #training .tRun.on { justify-content:space-between; } }
 @media (max-height:500px) and (orientation:landscape) { #training .tRun.on { flex-direction:row; gap:6px; } #training .tRun.on strong { font-size:15px; } #training .tRun.on span { font-size:12px; } }
 @media (max-height:500px) and (orientation:landscape) { #training .running #tLabel { display:none; } #training .running .tField, #training .running output { width:100%; } #training .tRun.on button { padding:4px 8px; } }
+/* Desert launcher arcade */
+#training.arcade { background:#2a1850; } #training.arcade .tDock { min-height:88px; }
+#training.arcade .tTop button, #training.arcade .tHear { background:#2a1850e6; } #training.arcade .tHear { max-width:calc(100% - 24px); box-sizing:border-box; white-space:normal; width:max-content; text-align:center; }
+#training.arcade .tKeys button:not(.go) { background:#432a78; border-color:#7f63bd; } #training.arcade .tFire { background:#d9480f; }
+#training.arcade i { display:inline-block; width:12px; height:12px; margin-right:6px; border-radius:50%; border:1px solid #2a1850; }
+#training .aScore { padding:8px 14px; border-radius:8px; background:#2a1850e6; font-variant-numeric:tabular-nums; }
+#training.arcade .tGuide ul { margin:0 0 14px; padding:0; list-style:none; } #training.arcade .tGuide li { margin-bottom:4px; }
+@media (max-width:600px) { #training .aScore { font-size:14px; padding:6px 10px; } }
+@media (max-height:500px) and (orientation:landscape) { #training.arcade .tTop, #training.arcade .tTop .tTools { flex-wrap:nowrap; gap:6px; } #training.arcade .tTop button { padding:6px 9px; font-size:14px; white-space:nowrap; } #training.arcade .tTop .tTools small { display:none; } }
