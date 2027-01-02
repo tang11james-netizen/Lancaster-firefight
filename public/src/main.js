@@ -83,7 +83,6 @@ function lobby() {
         <button id="lbPractice">Practise attacking (no opponent)</button>
         <button id="lbTraining">Training: M4 and AK-47</button>
         <button id="lbArcade">Arcade: desert launcher</button>
-        <button id="lbProto">Prototype Range: gadgets and challenges</button>
         <div class="row lvl">Computer: ${['easy', 'normal', 'hard'].map(l => `<button data-level="${l}" class="${aiLevel() === l ? 'on' : ''}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div>
         <h3>Online teams · up to 4 per side</h3>
         <button id="lbHost">Host a team game</button>
@@ -97,11 +96,6 @@ function lobby() {
         const b = $('lbArcade'); b.disabled = true;
         try { const { openLauncher } = await import('./training/launcher.js'); el.hidden = true; window.arcade = openLauncher(() => { el.hidden = false; b.disabled = false; b.focus(); }); }
         catch (e) { console.error(e); el.hidden = false; home('The arcade game could not be loaded. Check the connection and try again.'); }
-      };
-      $('lbProto').onclick = async () => {
-        const b = $('lbProto'); b.disabled = true;
-        try { const { openPrototypeRange } = await import('./training/prototype-range.js'); el.hidden = true; window.prototypeRange = openPrototypeRange(() => { el.hidden = false; b.disabled = false; b.focus(); }); }
-        catch (e) { console.error(e); el.hidden = false; home('The Prototype Range could not be loaded. Check the connection and try again.'); }
       };
       $('lbTraining').onclick = async () => {
         const b = $('lbTraining'); b.disabled = true;

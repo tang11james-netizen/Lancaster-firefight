@@ -582,20 +582,6 @@ The 2.7× glass and simple 1× rings share the same scoring rules.
 
 - Code: `public/src/training/arcade.js` (rules), `arcade-art.js` (pictures), `launcher.js` (screen). Checks: `node scripts/arcade-test.mjs`.
 
-## Prototype Range
-
-A score game on the training grassland and the arcade desert. Everything in it is invented: gadgets, sights, how shots
-fly, and distances ("strides"). Keep it that way: no real weapons, sights or ballistics, and nothing from other games.
-
-- Four gadgets, each with its own sight and a five-step lesson: Pulsar (wind dots), Curler (swings left, then right),
-  Floater (wind petals, wide burst) and Thunderjar (hold to charge, match the ring to the target).
-- Six challenges of up to three stars. Stars unlock gadgets (0, 2, 5, 8) and challenges (0, 1, 3, 5, 7, 10). Free range has no clock.
-- Weather: clear, breeze, fog, storm. Wind has six directions and 0 to 3 bars. Points: 10 in the middle, 7 elsewhere, 5 for a
-  near miss; 1.5 times from 40 strides, double from 60, triple for gold; up to 5 more for hits in a row.
-- Progress is kept on the device (`lancaster-prototype-v1`).
-- Code in `public/src/training/`: `prototype.js` (rules), `prototype-art.js` (pictures), `prototype-range.js` (screen).
-  Checks: `node scripts/prototype-test.mjs`.
-
 ## The map area
 
 The River Lune bounds the map on the north and west, the M6 on the east, and the south edge is just
