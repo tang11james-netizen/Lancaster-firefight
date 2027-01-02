@@ -410,3 +410,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #scenarioBar .roles { display: flex; gap: 4px; } #scenarioBar.coach .roles button:disabled { opacity: .45; cursor: default; }
 #scenarioBar.coach .roles button.on { color: #fff !important; background: #b3361f; border-color: #e0705a; } #scenarioBar.coach .roles .assault.on { background: #2f6b45; border-color: #8fd6a6; }
 #scenarioBar.coach .roles button.next { outline: 3px solid #ffd23a; outline-offset: 1px; }
+
+/* Before the drill starts: the plan as a picture. */
+.plan-pic { order: 4; flex-basis: 100%; } .plan-pic svg { display: block; width: 100%; max-width: 480px; max-height: 44vh; margin: 2px auto; }
+#scenarioBar.coach.intro { max-width: min(560px, calc(100vw - 20px)); }
