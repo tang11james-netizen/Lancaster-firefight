@@ -554,7 +554,7 @@ async function start() {
   // while placing a fire mission: who would watch the rounds land there (checked a few times a second)
   let spotCache = { t: 0, x: NaN, y: NaN, name: null };
   const spotterAt = (x, y) => { const now = performance.now(); if (now - spotCache.t > 150 || Math.hypot(x - spotCache.x, y - spotCache.y) > 3) { const sp = spotterFor(st_(), terrain, TEAM, x, y); spotCache = { t: now, x, y, name: sp ? sp.name : null }; } return spotCache.name; };
-  const focusMarks = () => focusAll().filter(f => !f.zone).map(f => mode.scenario ? { ...f, c: null } : f).concat(missions()).filter(f => f.sel || R.cam.zoom >= PIN_ZOOM);   // zoomed out: only the selected group's
+  const focusMarks = () => st_().scenario?.guide ? [] : focusAll().filter(f => !f.zone).map(f => mode.scenario ? { ...f, c: null } : f).concat(missions()).filter(f => f.sel || R.cam.zoom >= PIN_ZOOM);   // zoomed out: only the selected group's
   const focusAll = () => myGroups().filter(([, g]) => g.focus).map(([key, g, sq]) => ({ ...g.focus, key, c: squadCentre(st_(), g), sel: selGroups.has(key) || selGroups.has(String(sq.id)) }))
     .concat(mySquads().filter(sq => sq.focus && sq.teams && sq.teams.length && !sq.teams.some(t => t.focus)).map(sq => ({ ...sq.focus, key: String(sq.id), c: squadCentre(st_(), sq), sel: selGroups.has(String(sq.id)) })));
   let focusPlace = null, focusDrag = null;   // 'watch' | 'suppress' while choosing where; {x, y, r} while dragging the radius
@@ -945,7 +945,8 @@ async function start() {
   }
   if (inScenario) { document.body.append($('focusHint')); $('watchBtn').textContent = TOUCH ? 'Ambush' : 'Ambush (T)'; $('focusCtl').firstChild.textContent = 'Orders: '; }
   const scenarioBar = mode.scenario ? setupScenarioBar(SCENARIOS[mode.scenario], mode.scenario, send, k => { selectKey(k); syncSel(); updatePanel(); }, k => selGroups.has(k)) : null;
-  if (mode.scenario && SCENARIOS[mode.scenario].steps) { document.body.classList.add('lesson'); grid = false; }
+  if (mode.scenario && SCENARIOS[mode.scenario].steps) { document.body.classList.add('lesson'); }
+  if (mode.scenario) grid = false;
   function fieldControls(st, sel) {
     const foot = sel.filter(u => u.alive && u.hammer && !u.mounted && u.kind !== 'crew');
     $('fieldCtl').hidden = !foot.length;

@@ -87,12 +87,19 @@ const lesson = (seed, aiLevel = 'normal') => { const map = SCENARIOS.assault.map
 for (const [seed, lvl, base, attack] of [[1, 'easy', '1A', '1B'], [2, 'normal', '1A', '1B'], [3, 'hard', '1A', '1B'], [4, 'normal', '1B', '1A']]) {
   const g = lesson(seed, lvl), { s } = g, S = s.scenario, E = LESSON.enemy; g.go({ type: 'beginScenario' }); step(s, g.ctx); assert.equal(S.step, 1);
   g.go({ type: 'focus', groups: [base], mode: 'suppress', x: E.x, y: E.y, r: 12 }); g.run(() => S.step === 3, 60); assert.equal(S.step, 3);
-  g.go({ type: 'squadMove', groups: [attack], x: LESSON.flank.x, y: LESSON.flank.y }); let open = 0; g.run(() => { open += /in the open/.test(S.tip); return S.step === 4; }, 220); assert.equal(S.step, 4); assert.equal(open, 0, 'it goes through the trees');
+  g.go({ type: 'role', groups: [attack], role: 'assault' }); g.go({ type: 'squadMove', groups: [attack], x: LESSON.flank.x, y: LESSON.flank.y }); let open = 0; g.run(() => { open += /in the open/.test(S.tip); return S.step === 4; }, 220); assert.equal(S.step, 4); assert.equal(open, 0, 'it goes through the trees');
   assert(s.units.every(u => u.alive)); g.go({ type: 'squadMove', groups: [attack], x: LESSON.through.x, y: LESSON.through.y }); g.run(() => S.step === 5, 320); assert.equal(S.step, 5);
   g.go({ type: 'squadMove', groups: [base], x: E.x, y: E.y }); g.run(null, 500); assert.equal(s.winner, 'blue', s.winReason); assert(men(s, 'blue').filter(u => u.alive).length >= 7);
   console.log('lesson', lvl, base, Math.round(s.time) + ' s', s.winReason); }
+// Pin and Assault: either team can be told either, one team each, and the lesson waits for both orders
+{ const g = lesson(6), { s } = g, S = s.scenario, f = k => groupOf(s, k).focus?.mode; g.go({ type: 'role', groups: ['1B'], role: 'pin' }); assert.deepEqual(S.roles, {}, 'not before Start'); g.go({ type: 'beginScenario' });
+  g.go({ type: 'role', groups: ['1B'], role: 'pin' }); assert(f('1B') === 'suppress' && S.base === 'B' && S.assault === 'A'); g.run(() => S.step === 3, 60); assert.equal(S.step, 3);
+  g.go({ type: 'squadMove', groups: ['1A'], x: LESSON.flank.x, y: LESSON.flank.y }); g.run(null, 200); assert(S.step === 3 && !S.ready, 'in place, but not told to assault');
+  g.go({ type: 'role', groups: ['1A'], role: 'assault' }); g.run(() => S.step === 4, 205); assert.equal(S.step, 4);
+  g.go({ type: 'role', groups: ['1A'], role: 'pin' }); assert.deepEqual(S.roles, { A: 'pin' }); assert(f('1A') === 'suppress' && !f('1B') && S.base === 'A' && S.step === 3, 'they change places');
+  g.go({ type: 'role', groups: ['1A'], role: 'assault' }); assert(!f('1A')); g.run(null, s.time + 1); assert.match(S.tip, /Nobody is pinning/); }
 // A team's route can be bent: it walks through the player's point, and the lesson leaves that route alone
 { const g = lesson(5), { s } = g, E = LESSON.enemy; g.go({ type: 'beginScenario' }); g.go({ type: 'focus', groups: ['1A'], mode: 'suppress', x: E.x, y: E.y, r: 12 }); g.run(() => s.scenario.step === 3, 60);
-  const via = [[97, 140], [140, 150]]; g.go({ type: 'squadMove', groups: ['1B'], x: LESSON.flank.x, y: LESSON.flank.y, via }); assert.deepEqual(groupOf(s, '1B').via, via);
+  const via = [[97, 140], [140, 150]]; g.go({ type: 'role', groups: ['1B'], role: 'assault' }); g.go({ type: 'squadMove', groups: ['1B'], x: LESSON.flank.x, y: LESSON.flank.y, via }); assert.deepEqual(groupOf(s, '1B').via, via);
   const lead = s.units.find(u => u.order?.lead && u.fireteam === 'B'); let near = 99; g.run(() => { near = Math.min(near, Math.hypot(lead.x - 140, lead.y - 150)); return s.scenario.step === 4; }, 260); assert.equal(s.scenario.step, 4); assert(near < 2, `passed ${near} m from the point`); }
 console.log('scenario tests passed');
