@@ -606,8 +606,10 @@ and never hits its own side. The two riflemen hold their position until they are
 The steps follow published squad drills (FM 7-8 Battle Drill 1A, the US Marine rifle squad and the British section attack):
 a base of fire wins the firefight; the assault team goes by a covered way to an *assault position* on the flank and forms a
 line; the pinning team's grenadier puts **Smoke** between it and the enemy; the base of fire shifts; the assault team *rushes
-in pairs*, half running while half stay down and fire, and throws grenades inside 35 m; then the base of fire comes up, the
+in pairs*, half running past the other half while they stay down and fire (told to **Hurry**, all run at once), and throws grenades inside 35 m; then the base of fire comes up, the
 squad faces outward and reports its men and ammunition. Distances and times are ours, set for this small map.
+The formation and the Sneak / Normal / Hurry buttons work as in the big battles, except that men hurry 1.5 times
+and walk 1.3 times faster (`LESSON.run`, `LESSON.walk`). Ambush has no move buttons.
 
 **How shooting looks** (every mode, `public/src/tracers.js`): each round is a short bright streak that flies from a muzzle
 flash to a puff of dirt, with its shadow on the ground. Both scenario maps share the night look (`look: 'night'`).

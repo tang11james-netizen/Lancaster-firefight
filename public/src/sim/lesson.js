@@ -7,9 +7,10 @@
 // This file watches what happens, moves on to the next step and says what to do. Numbers are my picks.
 import { pointInPoly, inPrep } from './invasion.js';
 import { applyCommand, groupOf, WEAPONS, SMOKE, isPinned, smokeBlocks } from './game.js';
+import { findPath } from './terrain.js';
 
 export const LESSON = {
-  hurry: 1, spot: 35,
+  hurry: 1, spot: 35, run: 1.5, walk: 1.3,   // men hurry and walk this much faster than in the big battles, so that the way round isn't a long wait
   w: 270, h: 176,
   enemy: { x: 177, y: 58, r: 12 },      // the two riflemen, at the edge of the trees
   flank: { x: 168, y: 120, r: 13 },     // where the assault team forms up: the edge of the trees, on the enemy's side
@@ -99,13 +100,20 @@ export function lessonCommand(s, c, ctx) {
   if (c.type === 'role' && c.role === 'shift') { if (c.team === 'blue' && S.step < 7 && c.groups?.[0] === '1' + S.base) shiftFire(s, ctx); return true; }
   if (c.type === 'role') { if (c.team === 'blue') for (const g of (c.groups || []).slice(0, 1)) setRole(s, ctx, String(g).slice(1), c.role); return true; }
   if (c.type === 'squadMove' && (S.step === 4 || S.step === 5) && !S.shift && Math.hypot(c.x - LESSON.flank.x, c.y - LESSON.flank.y) > LESSON.flank.r && c.groups?.some(g => g !== '1' + S.base)) { S.nag = s.time + 5; return true; }   // not into its own side's fire
-  if (c.type === 'squadMove' && (S.step === 3 || S.step === 7)) c.mode = 'hurry'; else if (c.type === 'squadMove') c.mode = 'normal';   // quick through cover and once it is over; steady in the assault
-  if (c.type === 'squadMove' && S.step >= 3 && S.step <= 6 && c.groups?.length === 1 && c.groups[0] === '1' + S.assault) Object.assign(c, { formation: 'line', spacing: 5, facing: Math.atan2(LESSON.enemy.y - F.y, LESSON.enemy.x - F.x) });   // on line, facing him
+  if (c.type === 'formation') S.formed = true;   // the player has chosen: leave it alone
   if (c.type === 'squadMove' && S.step <= 3 && c.groups?.length === 1 && c.groups[0] === '1' + S.assault && !c.via?.length && Math.hypot(c.x - F.x, c.y - F.y) < F.r + 6) {
     const men = menOf(s, S.assault), x = men.reduce((a, u) => a + u.x, 0) / men.length, y = men.reduce((a, u) => a + u.y, 0) / men.length;
     c.via = PATH.slice(0, -1).filter(p => p[0] > x - 2 && Math.hypot(p[0] - x, p[1] - y) > 6);
   }
   return false;
+}
+// In the assault every man has his own lane beside the leader's route, so that one pair can run past the other.
+function lanes(s, ctx, g, men) {
+  for (const u of men) { const o = u.order; if (!o || o.follow == null) continue;
+    const lead = men.find(v => v.id === o.follow), pts = (g.via || []).filter(p => lead?.path.some(q => q[0] === p[0] && q[1] === p[1])), all = [[lead?.x ?? u.x, lead?.y ?? u.y], ...pts, [o.x, o.y]]; let path = [], x = u.x, y = u.y;
+    pts.forEach(([px, py], i) => { const h = Math.atan2(all[i + 2][1] - all[i][1], all[i + 2][0] - all[i][0]), tx = px - Math.sin(h) * o.off[1], ty = py + Math.cos(h) * o.off[1], leg = findPath(ctx.terrain, x, y, tx, ty, []); if (leg) { path.push(...leg); x = tx; y = ty; } });
+    const end = findPath(ctx.terrain, x, y, o.x, o.y, []); if (!end) continue;
+    o.follow = null; o.pace = 1; u.path = path.concat(end); }
 }
 export function stepLesson(s, ctx) {
   const S = s.scenario, L = LESSON, E = L.enemy; if (inPrep(s)) return;
@@ -115,8 +123,10 @@ export function stepLesson(s, ctx) {
   // While the enemy is pinned the assault team keeps moving through the odd stray shot; when he isn't, it stops and takes cover.
   if (S.step >= 3 && S.heads >= L.pinned && S.roles[S.assault] === 'assault') for (const u of menOf(s, S.assault)) { delete u.groupHit; u.replyUntil = 0; u.nextReaction = s.time + 2; }
   // The assault goes in by pairs: half the team rushes for a few seconds while the other half stays down and fires.
-  { const men = menOf(s, S.assault), on = S.step === 6 && men.length > 1 && men.some(u => u.path.length); if (on) S.rush ??= s.time; else S.rush = null;
-    for (const u of s.units) if (u.team === 'blue') { if (on && men.includes(u)) { u.rest = men.indexOf(u) % 2 !== Math.floor((s.time - S.rush) / L.rush) % 2; if (u.rest && u.targetId == null) u.facing = Math.atan2(E.y - u.y, E.x - u.x); } else if (u.rest) delete u.rest; } }
+  // Told to hurry, they all run at once: quicker, but nobody is covering them.
+  { const g = team(s, S.assault), men = menOf(s, S.assault); if (S.step === 6) lanes(s, ctx, g, men);
+    const on = S.step === 6 && men.length > 1 && (g.mode || 'normal') !== 'hurry' && men.some(u => u.path.length); if (on) S.rush ??= s.time; else S.rush = null;
+    for (const u of s.units) if (u.team === 'blue') { if (on && men.includes(u)) { u.rest = men.indexOf(u) % 2 !== Math.floor((s.time - S.rush) / L.rush) % 2; if (u.rest && u.targetId == null) u.facing = Math.atan2(E.y - u.y, E.x - u.x); u.dash = !u.rest && g.mode !== 'sneak'; } else if (u.rest != null) { delete u.rest; delete u.dash; } } }
   if (s.tick % 10) return;
   S.heads = foes.length ? Math.min(1, foes.reduce((a, u) => a + u.sup, 0) / foes.length / 65) : 1;
   const next = n => { S.step = n; S.good = 0; S.tip = ''; };
@@ -130,7 +140,9 @@ export function stepLesson(s, ctx) {
   const base = menOf(s, S.base), attack = menOf(s, S.assault), B = team(s, S.base).name, A = team(s, S.assault).name;
   S.names = [B, A];
   if (S.step === 2) { S.good = S.heads >= L.pinned ? S.good + 0.5 : 0; if (S.good >= L.steady) next(3); }
-  else if (S.step === 3 && S.roles[S.assault] === 'assault' && inRing(attack, L.flank) && !attack.some(u => u.path.length)) next(4);
+  else if (S.step === 3 && S.roles[S.assault] === 'assault' && inRing(attack, L.flank) && !attack.some(u => u.path.length)) {
+    next(4); if (!S.formed) applyCommand(s, ctx, { type: 'squadMove', team: 'blue', groups: ['1' + S.assault], x: L.flank.x, y: L.flank.y, facing: Math.atan2(E.y - L.flank.y, E.x - L.flank.x), formation: 'line', spacing: 5 });   // on line, facing him
+  }
   else if (S.step === 4 && S.smoked != null && (smokeBlocks(s, L.flank.x, L.flank.y, E.x, E.y) || s.time - S.smoked > L.screen.wait)) next(5);
   else if (S.step === 5 && S.shift) next(6);
   else if (S.step === 7 && S.secure == null && inRing(base, { ...E, r: E.r + 6 })) { S.secure = s.time; say(s, 'All-round security: every man takes a sector'); }
@@ -169,9 +181,9 @@ export const LESSON_STEPS = [
   ['Under fire', () => 'Your squad is on a road at night when two riflemen open fire from the trees 80 m away. Past 35 m, shooting only pins men who stay still, but anyone moving in the open can be killed. To beat them, one team fires while the other moves in close.'],
   ['Return fire', (b, a, tap) => `${tap} Alpha or Bravo, then press Pin. That team keeps the enemy's heads down with its fire.`],
   ['Win the firefight', b => `${b} is firing. Wait until the enemy is pinned. If you move too early, they shoot back.`],
-  ['Go round the side', (b, a, tap, hold, S) => S.ready ? `Leave ${b} firing. ${tap} ${a}, then ${hold} the yellow circle. It goes through the trees, out of sight. Drag the dots to change its path.` : `The enemy is pinned. ${tap} ${a}, then press Assault to tell it that it is about to attack.`],
+  ['Go round the side', (b, a, tap, hold, S) => S.ready ? `Leave ${b} firing. ${tap} ${a}, then ${hold} the yellow circle. It goes through the trees, out of sight. Drag the dots to change its path, and press Hurry to make it run.` : `The enemy is pinned. ${tap} ${a}, then press Assault to tell it that it is about to attack.`],
   ['Smoke', (b, a, tap) => `${a} is in its assault position, the last cover before the enemy. ${tap} ${b}, then press Smoke. It hides ${a} while it crosses the last stretch.`],
   ['Shift fire', (b, a, tap) => `${tap} ${b}, then press Shift fire. It aims past the enemy, away from ${a}, so it can keep firing while ${a} goes in.`],
-  ['Assault', (b, a, tap, hold) => `${tap} ${a}, then ${hold} the yellow circle to go straight through the enemy. It rushes in pairs: one pair runs while the other fires, then grenades inside 35 m.`],
+  ['Assault', (b, a, tap, hold) => `${tap} ${a}, then ${hold} the yellow circle to go straight through the enemy. It rushes in pairs, one firing while the other runs, then throws grenades. Hurry sends everyone at once, with nobody covering.`],
   ['Hold the ground', (b, a, tap, hold) => `The position is yours. ${tap} ${b}, then ${hold} the yellow circle to bring it up. Then the squad faces outward and reports its men and ammunition.`],
 ];

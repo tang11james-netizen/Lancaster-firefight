@@ -376,7 +376,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 .scenario #topbar :is(#funds, #ordersBtn, #logiBtn, #clock), .phone.scenario #topbar #ordersBtn { display: none; }
 #scenarioBar { position: fixed; z-index: 6; top: calc(var(--bar, 44px) + 10px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(880px, calc(100vw - 20px)); box-sizing: border-box;
   display: flex; align-items: center; gap: 12px; padding: 8px 12px; font-size: 14px; line-height: 1.35; background: #faf8f0; color: #24302a; border: 1px solid #8a8470; border-radius: 8px; }
-.scenario :is(#moveCtl, #smokeBtn, #smokeLeft, #fieldCtl) { display: none; }
+.scenario:not(.lesson) #moveCtl, .scenario :is(#smokeBtn, #smokeLeft, #fieldCtl) { display: none; }
 #fireFirst { display: flex; align-items: center; gap: 4px; white-space: nowrap; } #fireFirst[hidden] { display: none; }
 #scenarioBar #fireFirst button { padding: 4px 9px; } #scenarioBar #fireFirst button.on { background: #24302a; color: #fff; }
 #scenarioBar #fireNow { background: #b3261a; border-color: #7d1a12; color: #fff; font-weight: 700; padding: 6px 24px; }
@@ -391,8 +391,8 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 /* Scenarios on a phone: keep the map in view. The squad panel is only its buttons, the brief folds away while a squad is
    selected, and everything clears off while a kill zone is being drawn. */
 .phone.scenario #panel :is(.u, .ud, small) { display: none; }
-.phone.scenario #panel :is(#formCtl, #teamCtl, #focusCtl) { font-size: 0; display: flex; gap: 4px; margin-top: 4px; } .phone.scenario #panel :is(#formCtl, #teamCtl, #focusCtl)[hidden] { display: none; }
-.phone.scenario #panel :is(#formCtl, #teamCtl, #focusCtl) button { flex: 1 1 auto; font-size: 12px; padding: 2px 5px; }
+.phone.scenario #panel :is(#formCtl, #teamCtl, #focusCtl, #moveCtl) { font-size: 0; display: flex; gap: 4px; margin-top: 4px; } .phone.scenario #panel :is(#formCtl, #teamCtl, #focusCtl, #moveCtl)[hidden] { display: none; }
+.phone.scenario #panel :is(#formCtl, #teamCtl, #focusCtl, #moveCtl) button { flex: 1 1 auto; font-size: 12px; padding: 2px 5px; }
 .phone.scenario.picked #scenarioBar.plan :is(span, #fireFirst) { display: none; }
 .phone.scenario.placing #panel, .scenario.placing #scenarioBar { display: none; }
 .scenario #focusHint { width: max-content; max-width: calc(100vw - 20px); box-sizing: border-box; }
@@ -402,7 +402,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #scenarioBar.coach :is([hidden]) { display: none; }
 #scenarioBar .teams { display: flex; gap: 4px; } #scenarioBar .teams button.on { background: #24302a; color: #fff; }
 #scenarioBar .meter { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; } #scenarioBar .meter i { width: 90px; height: 10px; border-radius: 5px; background: #d8d3c2; overflow: hidden; } #scenarioBar .meter u { display: block; height: 100%; background: #c98a1b; } #scenarioBar .meter.ok u { background: #2f7d4a; }
-.lesson :is(#watchBtn, #teamCtl, #formCtl, #focusCtl), .lesson #panel :is(.u, .ud, small), .phone.scenario.lesson #panel :is(#teamCtl, #formCtl, #focusCtl) { display: none; }   /* the strip has the team buttons; keep the map clear */
+.lesson :is(#watchBtn, #teamCtl, #focusCtl), .lesson #panel :is(.u, .ud, small), .phone.scenario.lesson #panel :is(#teamCtl, #focusCtl) { display: none; }   /* the strip has the team buttons; keep the map clear */
 #scenarioBar { background: #0d1a15; color: #ece8dc; border-color: #33463c; } #scenarioBar button:not(.go, #fireNow) { color: #24302a; } #scenarioBar #fireFirst button.on { background: #d9a934; border-color: #d9a934; color: #14130c; } #scenarioBar.coach .teams button.on { background: #d9a934; border-color: #d9a934; color: #14130c; }
 #scenarioBar.coach em { color: #ff9d86; } #scenarioBar.coach .meter i { background: #33463c; } #scenarioBar.over b { color: #8fd6a6; } #scenarioBar.lost b { color: #ff9d86; }
 
