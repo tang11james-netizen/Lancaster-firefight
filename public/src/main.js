@@ -83,7 +83,7 @@ function lobby() {
         <button class="go" id="lbAttack">Attack the computer</button>
         <button id="lbScenarios">Scenarios: small battles</button>
         <button id="lbPractice">Practise attacking (no opponent)</button>
-        <button id="lbTraining">Training: M4 and AK-47</button>
+        <button id="lbTraining">Training</button>
         <button id="lbArcade">Arcade: desert launcher</button>
         <div class="row lvl">Computer: ${['easy', 'normal', 'hard'].map(l => `<button data-level="${l}" class="${aiLevel() === l ? 'on' : ''}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div>
         <h3>Online teams · up to 4 per side</h3>
