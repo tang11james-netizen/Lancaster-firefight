@@ -185,7 +185,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       return { level: c.level, major: Math.abs(c.level % (interval * 5)) < 1e-6, p, labels }; });
   }
   // Scenario forests (Jan 2): darker ground and trees, each tree with its own shade and shadow, and a dirt road.
-  const FOREST = map.look === 'night' ? { ground: '#2c4137', floor: '#1b2e27', shade: 'rgba(4,10,10,.55)', canopy: ['#1b382e', '#204034', '#18322a', '#254639'], rim: '#0e211b', over: 'rgba(28,60,48,.55)' } : map.look === 'forest' ? { ground: '#4d6a4a', floor: '#2f4a37', shade: 'rgba(12,26,20,.5)', canopy: ['#2c5640', '#33614a', '#264b39', '#3a6a4e'], rim: '#1b3628', over: 'rgba(38,78,56,.62)' } : null;
+  const FOREST = map.look === 'night' ? { night: true, ground: '#142820', floor: '#10221b', shade: 'rgba(3,9,8,.6)', canopy: ['#1a3629', '#1f3d2e', '#173024', '#244434'], rim: '#07120e', over: 'rgba(28,60,48,.55)', road: '#46423a' } : map.look === 'forest' ? { ground: '#4d6a4a', floor: '#2f4a37', shade: 'rgba(12,26,20,.5)', canopy: ['#2c5640', '#33614a', '#264b39', '#3a6a4e'], rim: '#1b3628', over: 'rgba(38,78,56,.62)' } : null;
   function drawForest() {
     const lists = FOREST.canopy.map(() => new Path2D()), dark = new Path2D(), light = new Path2D();
     for (const t of treeList) {
@@ -252,7 +252,7 @@ export function makeRenderer(canvas, map, assets = {}) {
 
   function drawWorld(view) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = COLOURS.offmap; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = FOREST?.night ? '#070d0a' : COLOURS.offmap; ctx.fillRect(0, 0, canvas.width, canvas.height);
     const s = cam.zoom * devicePixelRatio;
     ctx.setTransform(s, 0, 0, s, (-cam.x * cam.zoom + canvas.clientWidth / 2) * devicePixelRatio, (-cam.y * cam.zoom + canvas.clientHeight / 2) * devicePixelRatio);
     const [vx0, vy0] = screenToWorld(0, 0), [vx1, vy1] = screenToWorld(canvas.clientWidth, canvas.clientHeight);
@@ -261,7 +261,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     const b = map.bounds; ctx.save(); ctx.beginPath(); ctx.rect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY); ctx.clip();   // nothing is drawn outside the generated area
     ctx.fillStyle = pat.grass || COLOURS.ground; ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
     if (pat.grass) { ctx.fillStyle = 'rgba(190,200,150,.5)'; ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY); }
-    if (FOREST) { ctx.fillStyle = FOREST.ground; ctx.globalAlpha = 0.82; ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY); ctx.globalAlpha = 1; }
+    if (FOREST) { ctx.fillStyle = FOREST.ground; ctx.globalAlpha = FOREST.night ? 0.93 : 0.82; ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY); ctx.globalAlpha = 1; }
     // Land use: biggest first so small areas sit on top. Fields get textures with a random furrow direction.
     for (const q of P.areas) {
       if (!visibleBB(q.bb, vb)) continue; const a = q.o, st = AREA_STYLE[a.kind]; if (!st) continue;
@@ -290,10 +290,10 @@ export function makeRenderer(canvas, map, assets = {}) {
     for (const { o: r, p } of roads) if (r.sidewalk) { ctx.strokeStyle = '#cdc7b5'; ctx.lineWidth = r.width + (r.sidewalk === 2 ? 3.6 : 1.8); ctx.stroke(p); }
     // Main roads (tertiary and up) never get thinner than ~1.6 px on screen, so zoomed out they still read as unbroken lines.
     const major = r => roadRank(r.kind) >= 3, minMajor = 1.6 / z;
-    ctx.strokeStyle = COLOURS.roadEdge; for (const { o: r, p } of roads) { ctx.lineWidth = major(r) ? Math.max(r.width + 0.7, minMajor + 0.8 / z) : r.width + 0.7; ctx.stroke(p); }
+    ctx.strokeStyle = FOREST?.night ? '#23261f' : COLOURS.roadEdge; for (const { o: r, p } of roads) { ctx.lineWidth = major(r) ? Math.max(r.width + 0.7, minMajor + 0.8 / z) : r.width + 0.7; ctx.stroke(p); }
     for (const { o: r, p } of roads) {
       const tex = r.foot ? pat.paving : pat.tarmac;
-      ctx.strokeStyle = roadCol(r.kind); ctx.lineWidth = major(r) ? Math.max(r.width, minMajor) : r.width; ctx.stroke(p);
+      ctx.strokeStyle = FOREST?.road || roadCol(r.kind); ctx.lineWidth = major(r) ? Math.max(r.width, minMajor) : r.width; ctx.stroke(p);
       if (r.kind === 'dirt') {   // wheel ruts either side of a grassy middle
         for (const side of [-1, 1]) { ctx.strokeStyle = 'rgba(66,50,34,.45)'; ctx.lineWidth = 1; ctx.stroke(path(offsetChain(r.line, side * 1.1))); }
         continue; }
@@ -465,6 +465,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     drawJobs(view.jobs || [], view.drawLine);
     drawPlans(state,view.planning,team,view.logistics);
     drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team));
+    if (FOREST?.night) drawNight();
     if (view.grid) drawGrid();
     // Shots.
     for (const e of state.effects) {
@@ -573,7 +574,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     // Under cover: a unit on the ground under a bridge deck, or under trees, is drawn first and the deck or the
     // canopy is drawn again over it (see-through), so it is plain to see that it is underneath; then everyone else.
     const shown = state.units.filter(u => !u.mounted && !u.casualty &&
-      !(room?.building!=null && u.building===room.building && u.floor!==room.floor) && (u.team === team || visible.has(u.id) || (seenDead && seenDead.has(u.id))));
+      !(room?.building!=null && u.building===room.building && u.floor!==room.floor) && (u.team === team || visible.has(u.id) || (u.alive && state.scenario?.guide) || (seenDead && seenDead.has(u.id))));
     const poses = new Map(), gestures = [];
     if (cam.zoom >= 3) for (const gun of shown) {
       if (gun.wpn !== 'l118' || !gun.alive || gun.deploy !== 'ready') continue;
@@ -619,7 +620,8 @@ export function makeRenderer(canvas, map, assets = {}) {
     }
     const unitR = u => u.kind === 'tank' ? TANK_LEN * 0.6 : u.kind === 'truck' || u.kind === 'gun' ? 5 : r;
     const cover = new Map();
-    for (const u of shown) { if (u.layer || (u.building != null) || u.heli) continue;
+    const plain = !!state.scenario?.guide;   // a lesson: clear dots and diamonds, nobody hidden under a tree
+    for (const u of shown) { if (plain || u.layer || (u.building != null) || u.heli) continue;
       if (underBridge(u.x, u.y)) cover.set(u.id, 'bridge'); else if (treesNear(u.x, u.y, 0).length) cover.set(u.id, 'tree'); }
     const under = shown.filter(u => cover.has(u.id)), over = shown.filter(u => !cover.has(u.id)).sort((a, b) => (a.alt || 0) - (b.alt || 0));   // helicopters in the air over everything
     for (const u of under) drawUnit(u);
@@ -658,11 +660,11 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (u.kind === 'truck') { drawTruck(u, sel, state.units.filter(p => p.alive && p.ride === u.id && !p.carried).length); return; }
       if (u.mounted) return;   // riding in a truck
       ctx.globalAlpha = u.alive ? 1 : 0.6;
-      ctx.fillStyle = u.alive ? COLOURS[u.team] : '#6b6b6b'; ctx.strokeStyle = sel ? '#ffd23a' : '#f4f2ea'; ctx.lineWidth = sel ? r * 0.4 : r * 0.25;
-      ctx.beginPath(); if (u.building != null) ctx.rect(u.x - r, u.y - r, 2 * r, 2 * r); else ctx.arc(u.x, u.y, r, 0, 7); ctx.fill(); ctx.stroke();
-      if (u.alive) { const f = u.facing || 0; ctx.strokeStyle = '#f4f2ea'; ctx.lineWidth = r * 0.28; ctx.beginPath(); ctx.moveTo(u.x + Math.cos(f) * r * 0.75, u.y + Math.sin(f) * r * 0.75); ctx.lineTo(u.x + Math.cos(f) * r * 1.6, u.y + Math.sin(f) * r * 1.6); ctx.stroke(); }
+      ctx.fillStyle = !u.alive ? '#6b6b6b' : plain ? u.role === 'Squad Leader' ? '#e5b43c' : u.team === 'blue' ? '#5caaf3' : '#f0583c' : COLOURS[u.team]; ctx.strokeStyle = sel ? '#ffd23a' : plain ? '#07120e' : '#f4f2ea'; ctx.lineWidth = sel ? r * 0.4 : r * 0.25;
+      ctx.beginPath(); if (plain && u.team === 'red') { ctx.moveTo(u.x, u.y - r * 1.2); ctx.lineTo(u.x + r * 1.2, u.y); ctx.lineTo(u.x, u.y + r * 1.2); ctx.lineTo(u.x - r * 1.2, u.y); ctx.closePath(); } else if (u.building != null) ctx.rect(u.x - r, u.y - r, 2 * r, 2 * r); else ctx.arc(u.x, u.y, r, 0, 7); ctx.fill(); ctx.stroke();
+      if (u.alive && plain) {} else if (u.alive) { const f = u.facing || 0; ctx.strokeStyle = '#f4f2ea'; ctx.lineWidth = r * 0.28; ctx.beginPath(); ctx.moveTo(u.x + Math.cos(f) * r * 0.75, u.y + Math.sin(f) * r * 0.75); ctx.lineTo(u.x + Math.cos(f) * r * 1.6, u.y + Math.sin(f) * r * 1.6); ctx.stroke(); }
       else { ctx.strokeStyle = '#111'; ctx.lineWidth = r * 0.3; ctx.beginPath(); ctx.moveTo(u.x - r * 0.6, u.y - r * 0.6); ctx.lineTo(u.x + r * 0.6, u.y + r * 0.6); ctx.moveTo(u.x + r * 0.6, u.y - r * 0.6); ctx.lineTo(u.x - r * 0.6, u.y + r * 0.6); ctx.stroke(); }
-      if (u.building == null && u.alive && (u.fireteam || u.tag) && r * cam.zoom >= 5) { ctx.fillStyle = '#fff'; ctx.font = `bold ${r * 1.05}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(u.fireteam || u.tag, u.x, u.y + r * 0.06); }
+      if (u.building == null && u.alive && !plain && (u.fireteam || u.tag) && r * cam.zoom >= 5) { ctx.fillStyle = '#fff'; ctx.font = `bold ${r * 1.05}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(u.fireteam || u.tag, u.x, u.y + r * 0.06); }
       if (u.building != null && u.alive) { ctx.fillStyle = '#fff'; ctx.font = `bold ${r * 1.2}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(u.stairsLeft > 0 ? '↕' : String(u.floor), u.x, u.y + r * 0.08); }
       if (u.alive && u.medic && u.building!=null) {
         ctx.fillStyle='#fbf7ec'; ctx.fillRect(u.x-0.7*r,u.y-0.7*r,1.4*r,1.4*r);
@@ -1295,8 +1297,14 @@ export function makeRenderer(canvas, map, assets = {}) {
       let y = top - 4 * k; for (const [t, f] of lines.reverse()) { ctx.font = f; ctx.strokeText(t, o.x, y); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(t, o.x, y); y -= parseFloat(f.match(/([\d.]+)px/)[1]) * 1.15; }
     }
   }
+  // Night ground: faint squares, and darkness closing in at the top and bottom of the map.
+  function drawNight() {
+    const B = map.bounds; ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.lineWidth = 1 / cam.zoom; ctx.beginPath();
+    for (let x = B.minX + 15; x < B.maxX; x += 20) { ctx.moveTo(x, B.minY); ctx.lineTo(x, B.maxY); } for (let y = B.minY + 10; y < B.maxY; y += 20) { ctx.moveTo(B.minX, y); ctx.lineTo(B.maxX, y); } ctx.stroke();
+    for (const [y0, y1] of [[B.minY, B.minY + 34], [B.maxY, B.maxY - 44]]) { const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, 'rgba(2,5,4,.85)'); g.addColorStop(1, 'rgba(2,5,4,0)'); ctx.fillStyle = g; ctx.fillRect(B.minX, Math.min(y0, y1), B.maxX - B.minX, Math.abs(y1 - y0)); }
+  }
   // A lesson's marks: what to shoot at (red), where to go and which way (yellow), how close is close enough to kill, and who is who.
-  const KILL_RANGE = SMOKE.range, SHORT = { 'Squad Leader': 'SL', 'Team Leader': 'TL', 'Automatic Rifleman': 'AR', Grenadier: 'GR', Rifleman: 'RM', 'Rifleman (marksman)': 'DM', 'Machine gunner': 'MG' };
+  const KILL_RANGE = SMOKE.range, SHORT = { 'Squad Leader': 'SL', 'Team Leader': 'TL', 'Automatic Rifleman': 'AR', Grenadier: 'GR', Rifleman: 'RM', 'Rifleman (marksman)': 'RM', 'Machine gunner': 'MG' };
   function drawGuide(state, visible) {
     const S = state.scenario; if (!S?.guide) return;
     const k = 1 / cam.zoom; ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
@@ -1313,8 +1321,23 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.fillStyle = `rgba(${col},.13)`; ctx.strokeStyle = `rgba(${col},${pulse})`; ctx.lineWidth = 2.5 * k; ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, 7); ctx.fill(); ctx.stroke();
       if (go) words(g.label, g.x, g.y + (g.y > S.guide[0].y ? 1 : -1) * (g.r + 10 * k), '#ffe08a'); else if (S.step !== 4) words(g.label, g.x, g.y - g.r - 10 * k, '#ffb3a3');
     }
-    const r = Math.max(0.9, 6 * k);
-    for (const u of state.units) if (u.alive && SHORT[u.role] && (u.team === 'blue' || visible.has(u.id))) words(SHORT[u.role], u.x + (u.team === 'blue' ? -1 : 1) * (r + 10 * k), u.y, u.team === 'blue' ? '#d6e8ff' : '#ffc2b5', 10);
+    const r = Math.max(0.9, 6 * k), men = state.units.filter(u => u.alive && u.team === 'blue' && SHORT[u.role]);
+    // a filled tag on the left of a man: you, and the enemy
+    const tag = (t, x, y, bg, col) => { ctx.font = `bold ${11 * k}px system-ui`; const w = ctx.measureText(t).width + 12 * k, h = 18 * k, x1 = x - r - 3 * k - w; ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x1, y - h / 2, w, h, 3 * k); ctx.fill(); ctx.fillStyle = col; ctx.fillText(t, x1 + w / 2, y + 0.5 * k); };
+    // each fire team: a bracket down its left side with its name
+    for (const q of state.squads) if (q.team === 'blue') for (const t of q.teams || []) {
+      const m = men.filter(u => t.unitIds.includes(u.id) && u.role !== 'Squad Leader'); if (!m.length) continue;
+      const x = Math.min(...m.map(u => u.x)) - r - 30 * k, y0 = Math.min(...m.map(u => u.y)) - r - 5 * k, y1 = Math.max(...m.map(u => u.y)) + r + 5 * k;
+      ctx.strokeStyle = '#5b9fe0'; ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.moveTo(x + 6 * k, y0); ctx.lineTo(x, y0); ctx.lineTo(x, y1); ctx.lineTo(x + 6 * k, y1); ctx.stroke();
+      words(t.name.toUpperCase(), x - 30 * k, (y0 + y1) / 2, '#6fb2f2', 13);
+    }
+    for (const u of men) {
+      if (u.role === 'Squad Leader') { tag('YOU (SL)', u.x, u.y, '#d9a934', '#14130c'); continue; }
+      const mates = men.filter(o => o !== u && o.fireteam === u.fireteam), right = mates.length && u.x > mates.reduce((a, o) => a + o.x, 0) / mates.length;
+      words(SHORT[u.role], u.x + (right ? 1 : -1) * (r + 11 * k), u.y, '#fff', 10);
+    }
+    for (const u of state.units) if (u.alive && u.team === 'red') tag(u.role.toUpperCase(), u.x, u.y, '#a8281c', '#fff');
+    if (S.step === 0) words('ROAD · NIGHT', (map.bounds.minX + map.bounds.maxX) / 2, map.bounds.maxY - 26, '#f4f1e8', 34);
     ctx.restore();
   }
   // A scenario's closed ground (the convoy's end of the road): dark wash, dashed edge.

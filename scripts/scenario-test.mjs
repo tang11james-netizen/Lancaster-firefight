@@ -91,4 +91,8 @@ for (const [seed, lvl, base, attack] of [[1, 'easy', '1A', '1B'], [2, 'normal', 
   assert(s.units.every(u => u.alive)); g.go({ type: 'squadMove', groups: [attack], x: LESSON.through.x, y: LESSON.through.y }); g.run(() => S.step === 5, 320); assert.equal(S.step, 5);
   g.go({ type: 'squadMove', groups: [base], x: E.x, y: E.y }); g.run(null, 500); assert.equal(s.winner, 'blue', s.winReason); assert(men(s, 'blue').filter(u => u.alive).length >= 7);
   console.log('lesson', lvl, base, Math.round(s.time) + ' s', s.winReason); }
+// A team's route can be bent: it walks through the player's point, and the lesson leaves that route alone
+{ const g = lesson(5), { s } = g, E = LESSON.enemy; g.go({ type: 'beginScenario' }); g.go({ type: 'focus', groups: ['1A'], mode: 'suppress', x: E.x, y: E.y, r: 12 }); g.run(() => s.scenario.step === 3, 60);
+  const via = [[97, 140], [140, 150]]; g.go({ type: 'squadMove', groups: ['1B'], x: LESSON.flank.x, y: LESSON.flank.y, via }); assert.deepEqual(groupOf(s, '1B').via, via);
+  const lead = s.units.find(u => u.order?.lead && u.fireteam === 'B'); let near = 99; g.run(() => { near = Math.min(near, Math.hypot(lead.x - 140, lead.y - 150)); return s.scenario.step === 4; }, 260); assert.equal(s.scenario.step, 4); assert(near < 2, `passed ${near} m from the point`); }
 console.log('scenario tests passed');

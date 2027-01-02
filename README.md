@@ -597,6 +597,12 @@ The bar at the top says what to do, shows how far the enemy is pinned and points
 where. Either team can be the one that fires. The assault team only keeps moving freely while the enemy is pinned. It is in
 `public/src/sim/lesson.js` (numbers in `LESSON`, words in `LESSON_STEPS`).
 
+The lesson map is a straight road at night with the squad staggered along it and two riflemen at the far tree line.
+
+**Bending a route** (every mode): while a selected squad or team is moving, its route shows as a line of dots, as it does
+for vehicles. Drag a dot to pull the route through that point, drag a white point to move it, or tap it to take it out. A
+route nobody can walk turns red and the old orders stand.
+
 **Ambush**: a road through a forest (250 x 400 m). You have a rifle squad and an RPG-7 squad, and three
 minutes to place them (men walk faster while you set up; **Start now** skips the rest). Then a convoy drives
 down the road: two technicals, then a truck full of soldiers. Trees hide men who keep still.
