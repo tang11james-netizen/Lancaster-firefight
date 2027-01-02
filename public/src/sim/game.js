@@ -1029,6 +1029,11 @@ function orderGroup(state, ctx, key, g, mem, x, y, facing, floorCmd, via = [], f
   return true;
 }
 
+function nearestRoad(map, x, y) {
+  let best = [x, y], bd = Infinity;
+  for (const r of map.roads) for (let i = 1; i < r.line.length; i++) { const [ax, ay] = r.line[i - 1], dx = r.line[i][0] - ax, dy = r.line[i][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(ax + dx * t - x, ay + dy * t - y); if (d < bd) { bd = d; best = [ax + dx * t, ay + dy * t]; } }
+  return best;
+}
 // --- Commands: the only way a client changes the game. Validated here (server-side later). ---
 export function applyCommand(state, ctx, cmd, assaultId=null) {
   const { map, terrain } = ctx;
@@ -1307,6 +1312,8 @@ export function applyCommand(state, ctx, cmd, assaultId=null) {
         const going = mem.some(u => u.order && u.order.group === key) && Number.isFinite(g.x);
         x = going ? g.x : c[0]; y = going ? g.y : c[1]; facing = g.facing ?? 0;
       }
+      const setUp = state.scenario && inPrep(state) && scenarioRules(state).instant;
+      if (setUp && !Number.isFinite(facing)) { const z = g.focus || state.squads.find(q => q.id === parseInt(key, 10))?.focus, [rx, ry] = z ? [z.x, z.y] : nearestRoad(map, x, y); if (Math.hypot(rx - x, ry - y) > 1) facing = Math.atan2(ry - y, rx - x); }   // an ambush faces its kill zone, or else the road
       if (!Number.isFinite(facing)) facing = Math.hypot(x - c[0], y - c[1]) < 2 ? g.facing ?? 0 : Math.atan2(y - c[1], x - c[0]);
       const prev = [g.facing, g.x, g.y];
       g.facing = facing; g.x = x; g.y = y;
@@ -1314,6 +1321,8 @@ export function applyCommand(state, ctx, cmd, assaultId=null) {
       const sq = state.squads.find(q => q.id === parseInt(key, 10));
       if (g === sq) for (const t of sq.teams || []) { t.x = t.y = null; } else { sq.x = sq.y = null; }
       if (orderGroup(state, ctx, key, g, mem, x, y, facing, cmd.floor, via, cmd.fanOut) === false) [g.facing, g.x, g.y] = prev;
+      else if (setUp) for (const u of mem) { const o = u.order; if (!o) continue;   // setting an ambush: it is prepared already, so they are simply there
+        Object.assign(u, { x: o.x, y: o.y, building: o.building, floor: o.floor || 0, layer: 0, facing: o.face, order: null, path: [], stairsLeft: 0 }); }
     }
     return;
   }
@@ -1724,6 +1733,7 @@ function regroup(state, terrain, old, key) {
   return true;
 }
 
+const WHEEL = 0.5;   // radians a second that a man's place swings round as his formation turns
 function followStep(state, ctx, u, o) {
   const { terrain } = ctx;
   const L = state.units.find(v => v.id === o.follow);
@@ -1736,7 +1746,7 @@ function followStep(state, ctx, u, o) {
   if (!lo || !L.path.length) return toFinal();
   if (u.path.length && (state.tick + u.id) % 6) return;
   if (L.path.length<6 && pathLength(L,L.path)<5) return toFinal();
-  const h = headingOf(L), fx = Math.cos(h), fy = Math.sin(h);
+  let h = headingOf(L);
   if (lo.laneTick !== state.tick) {   // the leader's ground, worked out once per tick for the whole group
     const mem = state.units.filter(v => v.alive && v.order?.follow === L.id);
     const lateral=mem.map(v=>v.order.off[1]);
@@ -1754,11 +1764,25 @@ function followStep(state, ctx, u, o) {
   const lane=lo.lane, rank=o.rank, two=lane.mode==='two';
   const back=lane.mode==='open' ? -o.off[0] : two ? Math.ceil(rank/2)*3 : rank*2.5;
   const lat=lane.mode==='open' ? o.off[1]*lane.scale : two ? (rank%2 ? lane.left : lane.right) : lane.lat;
-  const [bx,by]=behindLeader(L,back,h);
+  let [bx,by]=behindLeader(L,back,h);
+  // Scenarios (Jan 2, Yusuf: "the movement of troops needs to be right"): the formation wheels round a corner like men do.
+  // Each man turns where the leader turned, not all at once when he does, and the front rank swings round gradually.
+  if (state.scenario) { const want=back>1 ? (([ax,ay],[cx,cy]) => Math.atan2(ay-cy,ax-cx))(behindLeader(L,Math.max(0,back-3),h),behindLeader(L,back+3,h)) : h;
+    const turn=Math.atan2(Math.sin(want-(o.h ?? want)),Math.cos(want-(o.h ?? want))), most=WHEEL*Math.min(20,state.tick-(o.hTick ?? state.tick))*TICK;
+    h=o.h=(o.h ?? want)+Math.max(-most,Math.min(most,turn)); o.hTick=state.tick; }
+  const fx=Math.cos(h), fy=Math.sin(h);
   let dx,dy,path;
   // Jan 2 (Yusuf): a place that is now behind him (the formation was widened on the march) is no reason to walk back.
   // He keeps going forward, slower than the leader, while he moves out to his side, and his place catches up with him.
   const sx=bx-fy*lat-u.x, sy=by+fx*lat-u.y, ahead=-(sx*fx+sy*fy), out=sy*fx-sx*fy;
+  // In his place, or nearly: he walks on beside the leader at the leader's pace, a little faster or slower to stay level,
+  // instead of stopping and starting each time he reaches the spot.
+  if (state.scenario && Math.abs(ahead)<1.5 && Math.abs(out)<1.5) {
+    const px=bx-fy*lat+fx*2.5, py=by+fx*lat+fy*2.5;
+    path=passable(terrain,px,py) && findPath(terrain,u.x,u.y,px,py,[u.building,L.building],{startLayer:u.layer,raw:true,...thr});
+    if (path && pathLength(u,path)<=Math.hypot(px-u.x,py-u.y)*1.3+1) { o.gap=Math.hypot(ahead,out); o.pace=Math.max(.3,Math.min(1.25,(lo.pace || .95)*(1-ahead*.35)+Math.abs(out)*.1)); u.path=path; return; }
+    path=null;
+  }
   if (ahead>.25) {
     const on=ahead>1.5 ? .5 : .8, side=Math.sign(out)*Math.min(.8,Math.abs(out)/2), px=u.x+(fx*on-fy*side)*4, py=u.y+(fy*on+fx*side)*4;
     path=passable(terrain,px,py) && findPath(terrain,u.x,u.y,px,py,[u.building,L.building],{startLayer:u.layer,raw:true,...thr});
@@ -1891,7 +1915,7 @@ export function step(state, ctx, dt = TICK) {
             const end = u.path[u.path.length - 1], p = findPath(terrain, u.x, u.y, end[0], end[1], [u.building, o.building], { startLayer: 0, team: u.team });
             if (p && p.length && !(p[0][0] === px && p[0][1] === py)) { u.path = p; continue; }
             u.path = []; if (o.follow == null) u.order = null; continue; } }
-        const s = SPEED / slow * hill * crawl * wired * bagged * (o.pace || 1) * MOVE_MODES[u.dash ? 'hurry' : o.mode || 'normal'].speed * (state.scenario ? prep ? scenarioRules(state).hurry : (u.dash || o.mode === 'hurry' ? scenarioRules(state).run : o.mode !== 'sneak' && scenarioRules(state).walk) || 1 : 1) * dt;
+        const s = SPEED / slow * hill * crawl * wired * bagged * (o.pace || 1) * MOVE_MODES[u.dash ? 'hurry' : o.mode || 'normal'].speed * (state.scenario ? (u.dash || o.mode === 'hurry' ? scenarioRules(state).run : o.mode !== 'sneak' && scenarioRules(state).walk) || 1 : 1) * dt;
         if (d <= s) { u.x = px; u.y = py; u.path.shift(); u.layer = pl || 0; } else { u.x += dx / d * s; u.y += dy / d * s; }
         if (u.layer && !pl) u.layer = groundLayer(terrain, u.x, u.y, 1);   // stepping off the end of a bridge: on the ground once off the deck
         u.facing = Math.atan2(dy, dx);

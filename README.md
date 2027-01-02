@@ -612,6 +612,9 @@ squad faces outward and reports its men and ammunition. Distances and times are 
 The formation and the Sneak / Normal / Hurry buttons work as in the big battles, except that men hurry 1.5 times
 and walk 1.3 times faster (`LESSON.run`, `LESSON.walk`). Ambush has no move buttons.
 
+**How men walk** (both scenarios, `followStep` in `game.js`): each man turns a corner where the leader turned it, the formation
+swings round gradually (`WHEEL`), and men in their places keep the leader's pace instead of stopping and starting.
+
 **How shooting looks** (every mode, `public/src/tracers.js`): each round is a short bright streak that flies from a muzzle
 flash to a puff of dirt, with its shadow on the ground. Both scenario maps share the night look (`look: 'night'`).
 
@@ -622,7 +625,7 @@ for vehicles. Drag a dot to pull the route through that point, drag a white poin
 route nobody can walk turns red and the old orders stand.
 
 **Ambush**: a road through a forest (250 x 400 m). You have a rifle squad and an RPG-7 squad, and three
-minutes to place them (men walk faster while you set up; **Start now** skips the rest). Then a convoy drives
+minutes to place them (moved, turned or re-formed squads are in their new places at once, facing the kill zone or the road, as the ambush is taken as prepared; **Start now** skips the rest). Then a convoy drives
 down the road: two technicals, then a truck full of soldiers. Trees hide men who keep still.
 
 Select a squad, press **Ambush** and drag out its **kill zone**, a rectangle, on the road. Drag its middle to move it and a

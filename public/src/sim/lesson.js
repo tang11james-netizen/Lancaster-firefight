@@ -10,7 +10,7 @@ import { applyCommand, groupOf, WEAPONS, SMOKE, isPinned, smokeBlocks } from './
 import { findPath } from './terrain.js';
 
 export const LESSON = {
-  hurry: 1, spot: 35, run: 1.5, walk: 1.3,   // men hurry and walk this much faster than in the big battles, so that the way round isn't a long wait
+  spot: 35, run: 1.5, walk: 1.3,   // men hurry and walk this much faster than in the big battles, so that the way round isn't a long wait
   w: 270, h: 176,
   enemy: { x: 177, y: 58, r: 12 },      // the two riflemen, at the edge of the trees
   flank: { x: 168, y: 120, r: 13 },     // where the assault team forms up: the edge of the trees, on the enemy's side
