@@ -9,6 +9,7 @@ import { inPrep, pointInPoly } from './invasion.js';
 import { freshIntel } from './intel.js';
 import { MOVE_COST } from './terrain.js';
 import { level } from './npc.js';
+import { LESSON, LESSON_STEPS, lessonMap, setupLesson, lessonCommand, stepLesson } from './lesson.js';
 
 const BBOX = { south: 54, west: -2.8, north: 54.004, east: -2.796 };   // only so the shared code has a projection: this place is made up
 export const AMBUSH = {
@@ -18,7 +19,7 @@ export const AMBUSH = {
   start: 72,            // the convoy's end of the road: the player can't go north of this
   speed: 7, close: 4, gap: { easy: 20, normal: 26, hard: 38 },   // convoy speed (m/s), speed when bunched up, and the spacing it keeps (harder: more spread out)
   hear: 300,            // a shot this close warns the convoy
-  spot: 35,             // how near a man lying still in the trees has to be before he is noticed (until he fires)
+  spot: 35, hidden: 15, // how near a man lying still in the trees has to be before he is noticed (until he fires); before the ambush is sprung he can lie this close, inside killing range
   exit: 22,             // a vehicle this near the end of the road has got away
   quiet: 30,            // seconds without contact before surviving technicals drive on
   rush: 4, fast: 11,    // ambushed: the technicals speed up for this long before they stop and fight
@@ -211,12 +212,19 @@ export const SCENARIOS = {
   ambush: {
     name: 'Ambush', setup: setupAmbush, command: ambushCommand, step: stepAmbush, map: ambushMap, rules: AMBUSH,
     about: 'A road through a forest. Place your rifle squad and RPG-7 team, then stop the convoy before it gets through.',
-    brief: 'Place your two squads. Select one, press Ambush and drag out its kill zone on the road. Nobody shoots until you press Fire.',
+    brief: 'Place your two squads. Select one, press Ambush and drag out its kill zone on the road. Your shots only kill within 35 m (the pale area round them), so get them close to the road. Nobody shoots until you press Fire.',
     squads: [[null, 'Everyone'], [1, 'Rifle squad'], [2, 'RPG-7 squad']],   // who can be told to shoot first
     view: { x: 138, y: 212, w: 190, h: 300 },
   },
+  assault: {
+    name: 'How to assault', setup: setupLesson, command: lessonCommand, step: stepLesson, map: () => lessonMap(forest, BBOX), rules: LESSON,
+    about: 'A lesson: your squad is shot at from across a field. Learn to pin the enemy with one team and assault with the other.',
+    steps: LESSON_STEPS, teams: [['1A', 'Alpha'], ['1B', 'Bravo']],
+    view: { x: 104, y: 88, w: 170, h: 180 },
+  },
 };
 export const scenarioRules = s => s.scenario ? SCENARIOS[s.scenario.id].rules : null;
+export const scenarioSpot = s => { const R = scenarioRules(s); return s.scenario.fire === null && R.hidden || R.spot; };
 export function setupScenario(state, ctx, id, make) { state.scenario = { id }; SCENARIOS[id].setup(state, ctx, make); }
 export function scenarioStep(state, ctx) { if (!state.winner) SCENARIOS[state.scenario.id].step(state, ctx); }
 export const scenarioCommand = (state, c) => !!SCENARIOS[state.scenario.id].command?.(state, c);

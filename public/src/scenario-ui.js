@@ -6,7 +6,30 @@ const KEY = 'lancaster-scenario-again';
 export function replayAsked() {
   try { const id = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); return id; } catch { return null; }
 }
-export function setupScenarioBar(scenario, id, send) {
+// The strip for a lesson: which step this is, what to do now, how far the enemy's heads are down, and a button for each team.
+function lessonBar(scenario, id, send, pick, picked) {
+  const el = document.createElement('section'); el.id = 'scenarioBar'; el.className = 'coach'; el.setAttribute('aria-live', 'polite');
+  const make = (tag, text, cls) => { const b = document.createElement(tag); if (text) b.textContent = text; if (cls) b.className = cls; return b; };
+  const title = make('b'), text = make('span'), tip = make('em'), start = make('button', 'Start', 'go'), again = make('button', 'Play again', 'go'), menu = make('button', 'Menu');
+  const meter = make('div', 'Enemy pinned ', 'meter'), track = make('i'), fill = make('u'); track.append(fill); meter.append(track);
+  const teams = make('div', '', 'teams'), picks = scenario.teams.map(([key, label]) => { const b = make('button', label); b.onclick = () => pick(key); teams.append(b); return [b, key]; });
+  start.onclick = () => send({ type: 'beginScenario' }); menu.onclick = () => location.reload();
+  again.onclick = () => { try { sessionStorage.setItem(KEY, id); } catch {} location.reload(); };
+  el.append(title, teams, meter, start, again, menu, text, tip); document.body.append(el);
+  const put = (node, value) => { if (node.textContent !== value) node.textContent = value; }, last = scenario.steps.length - 1, how = matchMedia('(pointer: coarse)').matches ? ['Tap', 'touch and hold'] : ['Click', 'right-click'];
+  return st => {
+    const S = st.scenario, won = st.winner === 'blue', [head, words] = scenario.steps[S.step];
+    el.classList.toggle('over', !!st.winner); el.classList.toggle('lost', !!st.winner && !won);
+    start.hidden = S.step > 0 || !inPrep(st); again.hidden = menu.hidden = !st.winner; teams.hidden = !!st.winner || S.step === 0;
+    meter.hidden = !!st.winner || S.step < 1 || S.step > 4; fill.style.width = Math.round(S.heads * 100) + '%'; meter.classList.toggle('ok', S.heads >= scenario.rules.pinned);
+    for (const [b, key] of picks) { const on = picked(key); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+    put(title, st.winner ? (won ? 'Lesson complete' : 'Try again') : S.step ? `${S.step} of ${last} · ${head}` : `${scenario.name} · ${head}`);
+    put(text, st.winner ? st.winReason[0].toUpperCase() + st.winReason.slice(1) + '.' : words(...(S.names || ['', '']), ...how));
+    put(tip, st.winner ? '' : S.tip); tip.hidden = !tip.textContent;
+  };
+}
+export function setupScenarioBar(scenario, id, send, pick, picked) {
+  if (scenario.steps) return lessonBar(scenario, id, send, pick, picked);
   const el = document.createElement('section'); el.id = 'scenarioBar'; el.setAttribute('aria-live', 'polite');
   const title = document.createElement('b'), text = document.createElement('span'), start = document.createElement('button'), again = document.createElement('button'), menu = document.createElement('button');
   start.textContent = 'Start now'; again.textContent = 'Play again'; menu.textContent = 'Menu'; start.className = again.className = 'go';
@@ -24,6 +47,6 @@ export function setupScenarioBar(scenario, id, send) {
     start.hidden = !prep; again.hidden = menu.hidden = !st.winner; el.classList.toggle('over', !!st.winner); el.classList.toggle('lost', !!st.winner && !won);
     const S = st.scenario, hold = !st.winner && !S.fire; fire.hidden = prep || !hold; first.hidden = !hold; el.classList.toggle('plan', hold); for (const [b, squad] of picks) { b.classList.toggle('on', S.first === squad); b.setAttribute('aria-pressed', S.first === squad); }
     put(title, st.winner ? (won ? 'Victory' : 'Defeat') : prep ? `${scenario.name} · Prep ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : scenario.name);
-    put(text, st.winner ? st.winReason[0].toUpperCase() + st.winReason.slice(1) + '.' : prep ? scenario.brief : hold ? 'The convoy is coming down the road. Your squads hold their fire until you press Fire.' : S.fire.seen && st.time - S.fire.at < 8 ? 'They saw you and fired first. Every squad is firing back.' : S.phase === 'fight' ? 'The convoy has stopped. Finish it off.' : 'Your squads are firing.');
+    put(text, st.winner ? st.winReason[0].toUpperCase() + st.winReason.slice(1) + '.' : prep ? scenario.brief : hold ? 'The convoy is coming down the road. Your squads hold their fire until you press Fire.' : S.fire.seen && st.time - S.fire.at < 8 ? 'They saw you and fired first. Every squad is firing back.' : S.phase === 'fight' ? 'The convoy has stopped. Pin them with one squad and move the other within 35 m to finish it.' : 'Your squads are firing.');
   };
 }

@@ -139,6 +139,7 @@ function dispatchMedics(s,t,smoke,patients) {
 }
 function rescue(s,t,p) {
   const c=p.casualty;
+  if(s.scenario) return;   // no medics there, so nobody to reach him in time: no countdown (Yusuf, Jan 2)
   if(c.phase==='down' && s.time+1e-7>=c.until) {
     release(s,p);delete p.casualty;
     say(s,p.team,p.name+' bled out');return;

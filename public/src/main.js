@@ -536,7 +536,7 @@ async function start() {
     return { x: c[0], y: c[1], r: 45, a: Math.atan2(men.reduce((n, u) => n + Math.sin(u.facing), 0), men.reduce((n, u) => n + Math.cos(u.facing), 0)), half: Math.PI / 6, sel }; }).filter(Boolean);
   // Kill zones: drag the middle to move one, a corner to size it. Not once the shooting has started.
   const zones = () => (mode.scenario && st_().scenario.zones || []).filter(z => st_().units.some(u => u.team === TEAM && u.alive && u.focus?.zone === z.id));
-  const zoneOpen = () => !st_().scenario?.fire && !st_().winner;
+  const zoneOpen = () => !!st_().scenario?.zones && !st_().scenario.fire && !st_().winner;
   // The rectangle between a fixed corner and the pointer, kept within the allowed sizes.
   const zoneBox = (ax, ay, wx, wy) => { const Z = AMBUSH.zone, half = (a, b) => Math.max(Z.min, Math.min(Z.max, Math.abs(b - a) / 2)), hw = half(ax, wx), hh = half(ay, wy); return { x: ax + (wx < ax ? -hw : hw), y: ay + (wy < ay ? -hh : hh), hw, hh }; };
   const zoneAt = (sx, sy, rad) => { if (!zoneOpen()) return null; const [wx, wy] = R.screenToWorld(sx, sy); let best = null, bd = rad;
@@ -943,7 +943,8 @@ async function start() {
       R.cam.y = (y0 + y1) / 2 - 68 / R.cam.zoom; });   // fit it, a little below the middle so its name shows
   }
   if (inScenario) { document.body.append($('focusHint')); $('watchBtn').textContent = TOUCH ? 'Ambush' : 'Ambush (T)'; $('focusCtl').firstChild.textContent = 'Orders: '; }
-  const scenarioBar = mode.scenario ? setupScenarioBar(SCENARIOS[mode.scenario], mode.scenario, send) : null;
+  const scenarioBar = mode.scenario ? setupScenarioBar(SCENARIOS[mode.scenario], mode.scenario, send, k => { selectKey(k); syncSel(); updatePanel(); }, k => selGroups.has(k)) : null;
+  if (mode.scenario && SCENARIOS[mode.scenario].steps) document.body.classList.add('lesson');
   function fieldControls(st, sel) {
     const foot = sel.filter(u => u.alive && u.hammer && !u.mounted && u.kind !== 'crew');
     $('fieldCtl').hidden = !foot.length;
@@ -1100,7 +1101,7 @@ async function start() {
       const where = bd ? `in ${bd.name || bd.type.replace(/_/g, ' ')}, ${u.floor ? 'floor ' + u.floor : 'ground floor'}` : '';
       const doing = !u.alive ? 'dead' : u.door ? `${u.door > 0 ? 'right' : 'left'} door gun` : u.driver && st.units.find(v => v.id === u.vehicle)?.heli ? 'at the controls' : u.driver ? 'at the wheel' : u.cab ? 'in the cab' : u.ride ? `riding in ${(st.units.find(v => v.id === u.ride) || {}).name || 'a truck'}` : u.board ? 'going to the truck' : u.mounted ? 'riding in the truck' : u.broken ? 'BROKEN, fleeing' : u.stairsLeft > 0 ? 'on the stairs' : u.hiding ? 'down behind the wall' : u.ducked ? 'reloading in cover' : u.sup >= 65 ? 'pinned down' : u.path.length ? 'moving' : u.targetId ? 'firing' : u.atGun ? (u.tag === 'M' ? 'at the mortar' : 'working the gun') : 'holding';
       const pat = u.treat != null && st.units.find(v => v.id === u.treat);
-      const doing2 = u.casualty ? (u.casualty.phase==='down' ? 'Incapacitated · '+Math.max(0,Math.ceil(u.casualty.until-st.time))+' s' :
+      const doing2 = u.casualty ? (u.casualty.phase==='down' ? inScenario ? 'Down, out of the fight' : 'Incapacitated · '+Math.max(0,Math.ceil(u.casualty.until-st.time))+' s' :
         ({carry:'On stretcher',waiting:'Awaiting pickup',aboard:'Returning to base'})[u.casualty.phase])
         : u.evac ? (u.carrying?'Carrying stretcher':u.focus?.medical?'Covering medics':'Collecting casualty')
         : u.demolition ? 'Breaching HASCO wall'

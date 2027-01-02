@@ -5,7 +5,7 @@ import { CRAM, HOLE_RADIUS, SUPPLY_RADIUS, SHELTER } from './sim/field.js';
 import { BASE_RADIUS } from './sim/attack.js';
 import { gridRef } from './grid.js';
 // Top-down canvas renderer. Reads game state, never changes it.
-import { centroid, isPinned, gunSpot, GUN, ENG } from './sim/game.js';
+import { centroid, isPinned, gunSpot, GUN, ENG, SMOKE } from './sim/game.js';
 import { contourSegments } from './sim/dem.js';
 import { offsetChain } from './sim/osm.js';
 
@@ -185,7 +185,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       return { level: c.level, major: Math.abs(c.level % (interval * 5)) < 1e-6, p, labels }; });
   }
   // Scenario forests (Jan 2): darker ground and trees, each tree with its own shade and shadow, and a dirt road.
-  const FOREST = map.look === 'forest' ? { ground: '#4d6a4a', floor: '#2f4a37', shade: 'rgba(12,26,20,.5)', canopy: ['#2c5640', '#33614a', '#264b39', '#3a6a4e'], rim: '#1b3628', over: 'rgba(38,78,56,.62)' } : null;
+  const FOREST = map.look === 'night' ? { ground: '#2c4137', floor: '#1b2e27', shade: 'rgba(4,10,10,.55)', canopy: ['#1b382e', '#204034', '#18322a', '#254639'], rim: '#0e211b', over: 'rgba(28,60,48,.55)' } : map.look === 'forest' ? { ground: '#4d6a4a', floor: '#2f4a37', shade: 'rgba(12,26,20,.5)', canopy: ['#2c5640', '#33614a', '#264b39', '#3a6a4e'], rim: '#1b3628', over: 'rgba(38,78,56,.62)' } : null;
   function drawForest() {
     const lists = FOREST.canopy.map(() => new Path2D()), dark = new Path2D(), light = new Path2D();
     for (const t of treeList) {
@@ -461,7 +461,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.save();ctx.globalAlpha=.44;ctx.imageSmoothingEnabled=false;
       ctx.drawImage(layer,left,top,layer.width*step,layer.height*step);ctx.restore();
     }
-    drawInvasion(state, team); drawScenario(state); drawBases(state, team); drawCrates(state,team,room); drawBridgeSel(view.bridge); drawRally(view.rally);
+    drawInvasion(state, team); drawScenario(state, selected); drawBases(state, team); drawCrates(state,team,room); drawBridgeSel(view.bridge); drawRally(view.rally);
     drawJobs(view.jobs || [], view.drawLine);
     drawPlans(state,view.planning,team,view.logistics);
     drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team));
@@ -636,6 +636,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.setLineDash([]);
     }
     for (const u of over) drawUnit(u);
+    drawGuide(state, visible);
     for (const drawGesture of gestures) drawGesture();
     function drawUnit(u) {
       u = poses.get(u.id) || u;
@@ -1294,9 +1295,34 @@ export function makeRenderer(canvas, map, assets = {}) {
       let y = top - 4 * k; for (const [t, f] of lines.reverse()) { ctx.font = f; ctx.strokeText(t, o.x, y); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(t, o.x, y); y -= parseFloat(f.match(/([\d.]+)px/)[1]) * 1.15; }
     }
   }
+  // A lesson's marks: what to shoot at (red), where to go and which way (yellow), how close is close enough to kill, and who is who.
+  const KILL_RANGE = SMOKE.range, SHORT = { 'Squad Leader': 'SL', 'Team Leader': 'TL', 'Automatic Rifleman': 'AR', Grenadier: 'GR', Rifleman: 'RM', 'Rifleman (marksman)': 'DM', 'Machine gunner': 'MG' };
+  function drawGuide(state, visible) {
+    const S = state.scenario; if (!S?.guide) return;
+    const k = 1 / cam.zoom; ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    const words = (t, x, y, col, size = 12) => { ctx.font = `bold ${size * k}px system-ui`; ctx.lineWidth = 3.5 * k; ctx.strokeStyle = 'rgba(6,14,12,.9)'; ctx.strokeText(t, x, y); ctx.fillStyle = col; ctx.fillText(t, x, y); };
+    const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 300);
+    for (const g of S.guide) {
+      if (g.kind === 'way') {
+        ctx.strokeStyle = 'rgba(255,210,58,.85)'; ctx.lineWidth = 3 * k; ctx.setLineDash([9 * k, 7 * k]); ctx.beginPath(); g.line.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.setLineDash([]);
+        const [[ax, ay], [bx, by]] = g.line.slice(-2), a = Math.atan2(by - ay, bx - ax), L = 11 * k; ctx.fillStyle = '#ffd23a';
+        ctx.beginPath(); ctx.moveTo(bx + Math.cos(a) * L, by + Math.sin(a) * L); ctx.lineTo(bx + Math.cos(a + 2.3) * L, by + Math.sin(a + 2.3) * L); ctx.lineTo(bx + Math.cos(a - 2.3) * L, by + Math.sin(a - 2.3) * L); ctx.fill(); continue;
+      }
+      const go = g.kind === 'go', col = go ? '255,210,58' : '235,90,66';
+      if (!go && S.step > 2) { ctx.setLineDash([5 * k, 6 * k]); ctx.strokeStyle = 'rgba(245,235,215,.55)'; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.arc(g.x, g.y, KILL_RANGE, 0, 7); ctx.stroke(); ctx.setLineDash([]); words('35 m', g.x + KILL_RANGE * 0.75, g.y - KILL_RANGE * 0.75, '#f5ebd7', 11); }
+      ctx.fillStyle = `rgba(${col},.13)`; ctx.strokeStyle = `rgba(${col},${pulse})`; ctx.lineWidth = 2.5 * k; ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, 7); ctx.fill(); ctx.stroke();
+      if (go) words(g.label, g.x, g.y + (g.y > S.guide[0].y ? 1 : -1) * (g.r + 10 * k), '#ffe08a'); else if (S.step !== 4) words(g.label, g.x, g.y - g.r - 10 * k, '#ffb3a3');
+    }
+    const r = Math.max(0.9, 6 * k);
+    for (const u of state.units) if (u.alive && SHORT[u.role] && (u.team === 'blue' || visible.has(u.id))) words(SHORT[u.role], u.x + (u.team === 'blue' ? -1 : 1) * (r + 10 * k), u.y, u.team === 'blue' ? '#d6e8ff' : '#ffc2b5', 10);
+    ctx.restore();
+  }
   // A scenario's closed ground (the convoy's end of the road): dark wash, dashed edge.
-  function drawScenario(state) {
+  function drawScenario(state, selected) {
     const k = 1 / cam.zoom, B = map.bounds;
+    if (state.scenario && !state.scenario.guide) {   // where the selected men can kill: within grenade range
+      const near = state.units.filter(u => u.alive && !u.kind && selected.has(u.id)); ctx.beginPath(); for (const u of near) { ctx.moveTo(u.x + KILL_RANGE, u.y); ctx.arc(u.x, u.y, KILL_RANGE, 0, 6.2832); } ctx.fillStyle = 'rgba(250,240,205,.2)'; ctx.fill();
+    }
     for (const Z of state.scenario?.closed || []) {
       ctx.save(); ctx.beginPath(); ctx.rect(B.minX, B.minY, B.maxX - B.minX, B.maxY - B.minY); ctx.clip();
       ctx.beginPath(); Z.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();

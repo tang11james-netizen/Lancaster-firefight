@@ -340,7 +340,7 @@ export function setupOrders({server,team,map,canvas,R,send,M,plans,selKeys,endFo
     }
     for(const u of mine()) if(u.casualty) {
       const a=u.casualty;
-      const label=a.phase==='down'?clock(Math.max(0,Math.ceil(a.until-s.time))):({carry:'Stretcher',waiting:'Waiting',aboard:'To base'})[a.phase];
+      const label=a.phase==='down'?s.scenario?'Down':clock(Math.max(0,Math.ceil(a.until-s.time))):({carry:'Stretcher',waiting:'Waiting',aboard:'To base'})[a.phase];
       const span=box.querySelector('[data-life="'+u.id+'"]');if(span) span.textContent=label;
       if(a.phase==='down' || a.phase==='carry') {
         const [x,y]=R.worldToScreen(u.x,u.y);
