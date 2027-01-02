@@ -39,7 +39,7 @@ left in landscape.
 Run `npm start` on the computer. It prints a line like `On iPad / phone (same wifi): http://192.168.1.23:8080`.
 Type that address into Safari on the iPad. On Windows, click **Allow** on **Private networks** when the
 firewall asks about Node.js. Drag with one finger to pan, or pinch with two fingers to zoom.
-Tap a soldier to select, then touch and hold a destination and drag to turn the formation.
+Tap a soldier to select, then drag the band that appears to where the group should go. Drag its arrow to turn it.
 Tap empty ground to clear the selection.
 
 ## Textures (Firefight artwork, local use only)
@@ -413,12 +413,13 @@ number inside a building).
   Ctrl+A selects all.
 - Formation: **1** line, **2** column, **3** double column, **4** arrowhead (or the panel buttons).
   Changing it re-forms the group, where it stands or on the way to where it was going.
-- **Right-press where you want the group, drag the line to turn it, then let go.** While you drag you see the
-  formation's band, each man's place, an arrow for the way they will face, and any buildings they will go into
-  highlighted. A plain right-click (no drag) moves them facing the way they are travelling.
-- **The placed band stays on the map** (like Firefight's goto marker) while the group is selected: drag its middle
+- **Moving is only ever done by dragging**, in every mode; tapping, clicking or holding on the map never moves anyone. While you
+  drag you see the formation's band, each man's place, an arrow for the way they will face, and any buildings they will
+  go into highlighted. With several groups selected, dragging one band moves them all and keeps them as they stand to each
+  other. Hold the band near the edge of the view and the map scrolls along.
+- **The band is on the map** (like Firefight's goto marker) while the group is selected: drag its middle
   to move it, its arrow to turn it, either end to stretch or shorten it (that sets the spacing, 1.5 to 12 m) and swing
-  it round. The men follow each change. ([ and ] also change the spacing, and so does the mouse wheel while placing.)
+  it round. The men follow each change. ([ and ] also change the spacing.)
 - **Marching in formation** works for both sides, including fire teams. Line, column, double column
   and arrowhead turn with the route and use the selected spacing on roads and open ground.
   The leader slows for stragglers. Squads narrow their spacing when necessary, file through gaps
@@ -454,7 +455,7 @@ number inside a building).
   all. Nobody can see (or aim at) anyone through thick smoke, either way; the view zones stop at it. Suppressive fire
   into smoke still works.
 - **Tank 1 (M1A2 Abrams)** starts on the road behind the squad. Click it (or its "Tank" pin when zoomed out) and
-  right-press / drag where it should go and which way it should face, like a squad. It drives fast on roads
+  drag its marker where it should go and its arrow to face it, like a squad. It drives fast on roads
   (about 43 km/h), slowly across grass (about 14 km/h) and slower still through fences and hedges, which it flattens.
   It never goes into buildings, water or woods and only crosses road bridges (not footbridges or railway bridges);
   an order into a wood or a building stops at the nearest spot it can reach. Its marker is on the map from the start
@@ -531,12 +532,12 @@ number inside a building).
 - E / Q (or PageUp / PageDown, or the panel buttons) to go up / down a storey. Stairs take
   3 s per storey, and soldiers walk down before leaving a building.
 - X stops the selected group. Escape clears the selection.
-- Space pauses, 1×/2×/4× changes speed. WASD / arrows / middle-drag (or right-drag with nothing
-  selected) to pan, wheel to zoom.
+- Space pauses, 1×/2×/4× changes speed. WASD / arrows / middle-drag or right-drag
+  to pan, wheel to zoom.
 - The box at the bottom shows the local grid reference (two groups of three digits, in 100 m cells east and north from the map origin) and
   the ground height under the mouse.
 - iPad: tap a soldier (or a team pin) to select his section, tap him again for his fire team (or use the panel
-  buttons), tap the map to send them. Touch and hold, then drag, to place the formation and turn it. For a focus area
+  buttons), and drag the band to send them. For a focus area
   tap Watch area or Suppress area in the panel, then tap the map (drag to size it).
 - Hover a building to see its type and storey count, and whether that came from OSM.
 
@@ -624,19 +625,21 @@ The lesson map is a straight road at night with the squad staggered along it and
 for vehicles. Drag a dot to pull the route through that point, drag a white point to move it, or tap it to take it out. A
 route nobody can walk turns red and the old orders stand.
 
-**Ambush**: a road through a forest (250 x 400 m). You have a rifle squad and an RPG-7 squad, and three
-minutes to place them (moved, turned or re-formed squads are in their new places at once, facing the kill zone or the road, as the ambush is taken as prepared; **Start now** skips the rest). Then a convoy drives
-down the road: two technicals, then a truck full of soldiers. Trees hide men who keep still.
+**Ambush**: a road through a forest (250 x 400 m). A mission card comes first, with the game paused: two technicals and an
+infantry truck are heading down the road; **kill at least 80% of them and lose fewer than 10% of your own** (19 of 23, and
+at most 2 of 22). You have two rifle squads (9 and 8), one anti-tank soldier with an RPG-7, and two machine gun teams (a
+leader with a rifle and a gunner with an M240L on a tripod). Every group is moved on its own. There are three minutes to
+place them (they are in their new places at once, as the ambush is taken as prepared; **Start now** skips the rest).
 
-Select a squad, press **Ambush** and drag out its **kill zone**, a rectangle, on the road. Drag its middle to move it and a
-corner to size it, or press Ambush and tap a kill zone to have another squad share it. Nobody shoots until you press
-**Fire** (Enter), or the enemy sees you and shoots first. **Shoots first** picks the squad that starts; the other joins
-in after its first shot. Squads on opposite sides of the road can pin each other, and hit each other within 35 m.
-The pale area round a selected squad is where its shots can kill, so the best ambush lies 15 to 35 m from the road: closer
-than 15 m the convoy notices it.
+Select a group, press **Ambush** and drag out its **kill zone**, a rectangle, on the road. Drag its middle to move it and a
+corner to size it, or press Ambush and tap a kill zone to have another group share it. Nobody shoots until you **tap the kill
+zone, choose who attacks first and press Initiate attack** (Enter); the others join in after the first shot.
 
-When the convoy is hit, its soldiers get out and fight back.
-You win when the convoy is beaten, and lose if the truck gets through with soldiers aboard or both squads are out of action.
+Trees hide men who keep still until the convoy is 10 m away. If it sees anyone before you attack, it turns round and the game
+ends. Shot at, it races down the road. Bullets and hand grenades wear the truck down until it stops and its soldiers get out
+(`armour`, `stall`); a rocket destroys it. Soldiers whose nerve breaks are gone after a minute (`flee`). As in every scenario, men who
+keep still in cover can only be killed from within 35 m, so the best ambush lies 10 to 35 m from the road, with something
+further down it to catch the vehicles that run.
 
 To add another, put its map, set-up and step functions in `SCENARIOS` in `public/src/sim/scenarios.js`; the
 numbers for Ambush are in `AMBUSH` at the top of that file. `public/src/scenario-ui.js` is the bar at the top

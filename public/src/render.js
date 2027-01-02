@@ -462,7 +462,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.save();ctx.globalAlpha=.44;ctx.imageSmoothingEnabled=false;
       ctx.drawImage(layer,left,top,layer.width*step,layer.height*step);ctx.restore();
     }
-    drawInvasion(state, team); drawScenario(state, selected); drawBases(state, team); drawCrates(state,team,room); drawBridgeSel(view.bridge); drawRally(view.rally);
+    drawInvasion(state, team); drawScenario(state); drawBases(state, team); drawCrates(state,team,room); drawBridgeSel(view.bridge); drawRally(view.rally);
     drawJobs(view.jobs || [], view.drawLine);
     drawPlans(state,view.planning,team,view.logistics);
     drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team));
@@ -512,7 +512,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     // Scenarios: one plain sector per squad, and the kill zones (drag the middle to move, a corner to size).
     for (const q of view.sectors || []) { const col = q.red ? '200,50,30' : '214,228,240'; ctx.beginPath(); if (q.pts) q.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); else { ctx.moveTo(q.x, q.y); ctx.arc(q.x, q.y, q.r, q.a - q.half, q.a + q.half); } ctx.closePath();
       ctx.fillStyle = `rgba(${col},${q.sel ? 0.2 : 0.1})`; ctx.fill(); ctx.strokeStyle = `rgba(${col},${q.sel ? 0.9 : 0.45})`; ctx.lineWidth = 1.5 / cam.zoom; ctx.stroke(); }
-    for (const z of view.zones || []) { const k = 1 / cam.zoom; ctx.beginPath(); ctx.rect(z.x - z.hw, z.y - z.hh, z.hw * 2, z.hh * 2); ctx.fillStyle = 'rgba(214,120,30,.16)'; ctx.fill(); ctx.strokeStyle = '#f0a050'; ctx.lineWidth = 2.5 * k; ctx.stroke();
+    for (const z of view.zones || []) { const k = 1 / cam.zoom; ctx.beginPath(); ctx.rect(z.x - z.hw, z.y - z.hh, z.hw * 2, z.hh * 2); ctx.fillStyle = z.picked ? 'rgba(214,60,40,.28)' : 'rgba(214,120,30,.16)'; ctx.fill(); ctx.strokeStyle = z.picked ? '#ff5a3c' : '#f0a050'; ctx.lineWidth = (z.picked ? 4 : 2.5) * k; ctx.stroke();
       ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(20,30,20,.75)'; ctx.fillStyle = '#ffe3c2'; const ty = z.y - Math.min(z.hh * 0.55, 24 * k + 6); ctx.strokeText('KILL ZONE', z.x, ty); ctx.fillText('KILL ZONE', z.x, ty);
       if (z.edit) for (const [i, j] of [[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.beginPath(); ctx.arc(z.x + i * z.hw, z.y + j * z.hh, 7 * k, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#c86a14'; ctx.lineWidth = 2.5 * k; ctx.stroke(); } }
     // Focus areas: watch (ambush) in blue, suppress in red, with a line from the team.
@@ -545,11 +545,12 @@ export function makeRenderer(canvas, map, assets = {}) {
         ctx.fillRect(-hl, -hw, 2 * hl, 2 * hw); ctx.strokeRect(-hl, -hw, 2 * hl, 2 * hw); ctx.restore();
       } else {
       ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = `rgba(70,140,235,${0.38 * a})`; ctx.lineWidth = Math.max(2.6, Math.min(m.spacing * 1.1, 6), 16 * k);
-      ctx.beginPath(); ctx.moveTo(...m.ends[1]); if (m.formation === 'arrow' || m.formation === 'double') m.band.forEach(p => ctx.lineTo(...p)); ctx.lineTo(...m.ends[0]); ctx.stroke();
+      if (!m.ends.length) { ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x, m.y); ctx.stroke(); } else {   // one man on his own: nothing to stretch
+      ctx.beginPath(); ctx.moveTo(...m.ends[1]); if (m.formation === 'arrow' || m.formation === 'double') m.band.forEach(p => ctx.lineTo(...p)); ctx.lineTo(...m.ends[0]); ctx.stroke(); }
       ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = k; ctx.setLineDash([3 * k, 3 * k]);
       m.targets.forEach(([tx, ty], i) => { const [sx, sy] = m.slots[i]; if (Math.hypot(tx - sx, ty - sy) > 0.5) { ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(tx, ty); ctx.stroke(); } });
       ctx.setLineDash([]);
-      ctx.strokeStyle = '#ffd23a'; ctx.fillStyle = 'rgba(255,210,58,.4)'; ctx.lineWidth = 1.5 * k;
+      const white = state.scenario && !state.scenario.guide; ctx.strokeStyle = white ? '#fff' : '#ffd23a'; ctx.fillStyle = white ? 'rgba(255,255,255,.3)' : 'rgba(255,210,58,.4)'; ctx.lineWidth = 1.5 * k;   // Ambush: no golden circles (Yusuf, Jan 2)
       for (const [x, y] of m.targets) { ctx.beginPath(); ctx.arc(x, y, Math.max(0.7, 4 * k), 0, 7); ctx.fill(); ctx.stroke(); }
       }
       // handles
@@ -656,7 +657,12 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (u.kind === 'truck') { drawTruck(u, sel, state.units.filter(p => p.alive && p.ride === u.id && !p.carried).length); return; }
       if (u.mounted) return;   // riding in a truck
       ctx.globalAlpha = u.alive ? 1 : 0.6;
-      ctx.fillStyle = !u.alive ? '#6b6b6b' : plain ? u.role === 'Squad Leader' ? '#e5b43c' : u.team === 'blue' ? '#5caaf3' : '#f0583c' : COLOURS[u.team]; ctx.strokeStyle = sel ? '#ffd23a' : plain ? '#07120e' : '#f4f2ea'; ctx.lineWidth = sel ? r * 0.4 : r * 0.25;
+      if (u.tripod && u.alive) {   // his machine gun: on its stand once he has stopped, carried while he moves
+        const f = u.facing || 0, at = (a, d) => [u.x + Math.cos(f + a) * d * r, u.y + Math.sin(f + a) * d * r], [gx, gy] = at(0, 1.7), still = !u.path.length;
+        ctx.strokeStyle = '#d8dee0'; ctx.lineCap = 'round'; ctx.lineWidth = r * 0.22; ctx.beginPath(); if (still) for (const [a, d] of [[0.5, 2.3], [-0.5, 2.3], [0, 1]]) { ctx.moveTo(gx, gy); ctx.lineTo(...at(a, d)); } ctx.stroke();
+        ctx.lineWidth = r * 0.42; ctx.beginPath(); ctx.moveTo(...at(0, 1)); ctx.lineTo(...at(0, 3)); ctx.stroke(); ctx.lineCap = 'butt';
+      }
+      ctx.fillStyle = !u.alive ? '#6b6b6b' : plain ? u.role === 'Squad Leader' ? state.scenario.guide ? '#e5b43c' : '#cfe6fb' : u.team === 'blue' ? '#5caaf3' : '#f0583c' : COLOURS[u.team]; ctx.strokeStyle = sel ? plain && !state.scenario.guide ? '#fff' : '#ffd23a' : plain ? '#07120e' : '#f4f2ea'; ctx.lineWidth = sel ? r * 0.4 : r * 0.25;
       ctx.beginPath(); if (plain && u.team === 'red') { ctx.moveTo(u.x, u.y - r * 1.2); ctx.lineTo(u.x + r * 1.2, u.y); ctx.lineTo(u.x, u.y + r * 1.2); ctx.lineTo(u.x - r * 1.2, u.y); ctx.closePath(); } else if (u.building != null) ctx.rect(u.x - r, u.y - r, 2 * r, 2 * r); else ctx.arc(u.x, u.y, r, 0, 7); ctx.fill(); ctx.stroke();
       if (u.alive && plain) {} else if (u.alive) { const f = u.facing || 0; ctx.strokeStyle = '#f4f2ea'; ctx.lineWidth = r * 0.28; ctx.beginPath(); ctx.moveTo(u.x + Math.cos(f) * r * 0.75, u.y + Math.sin(f) * r * 0.75); ctx.lineTo(u.x + Math.cos(f) * r * 1.6, u.y + Math.sin(f) * r * 1.6); ctx.stroke(); }
       else { ctx.strokeStyle = '#111'; ctx.lineWidth = r * 0.3; ctx.beginPath(); ctx.moveTo(u.x - r * 0.6, u.y - r * 0.6); ctx.lineTo(u.x + r * 0.6, u.y + r * 0.6); ctx.moveTo(u.x + r * 0.6, u.y - r * 0.6); ctx.lineTo(u.x - r * 0.6, u.y + r * 0.6); ctx.stroke(); }
@@ -1301,7 +1307,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     for (const [y0, y1] of [[B.minY, B.minY + 34], [B.maxY, B.maxY - 44]]) { const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, 'rgba(2,5,4,.85)'); g.addColorStop(1, 'rgba(2,5,4,0)'); ctx.fillStyle = g; ctx.fillRect(B.minX, Math.min(y0, y1), B.maxX - B.minX, Math.abs(y1 - y0)); }
   }
   // A lesson's marks: what to shoot at (red), where to go and which way (yellow), how close is close enough to kill, and who is who.
-  const KILL_RANGE = SMOKE.range, SHORT = { 'Squad Leader': 'SL', 'Team Leader': 'TL', 'Automatic Rifleman': 'AR', Grenadier: 'GR', Rifleman: 'RM', 'Rifleman (marksman)': 'RM', 'Machine gunner': 'MG' };
+  const KILL_RANGE = SMOKE.range, SHORT = { 'Squad Leader': 'SL', 'Team Leader': 'TL', 'Automatic Rifleman': 'AR', Grenadier: 'GR', Rifleman: 'RM', 'Rifleman (marksman)': 'RM', 'Machine gunner': 'MG', 'Machine Gunner': 'MG', 'Gun Team Leader': 'TL', 'Anti-tank Soldier': 'AT' };
   function drawGuide(state, visible) {
     const S = state.scenario; if (!S) return;
     const k = 1 / cam.zoom; ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
@@ -1325,12 +1331,12 @@ export function makeRenderer(canvas, map, assets = {}) {
     const tag = (t, x, y, bg, col) => { ctx.font = `bold ${11 * k}px system-ui`; const w = ctx.measureText(t).width + 12 * k, h = 18 * k, x1 = x - r - 3 * k - w; ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x1, y - h / 2, w, h, 3 * k); ctx.fill(); ctx.fillStyle = col; ctx.fillText(t, x1 + w / 2, y + 0.5 * k); };
     // each fire team: a bracket down its left side with its name
     const roomy = S.guide || cam.zoom >= 4.5;   // (zoomed out there is only room for the squads' names)
-    for (const q of state.squads) if (q.team === 'blue') for (const t of roomy ? q.teams || [] : [q]) {
+    for (const q of state.squads) if (q.team === 'blue') for (const t of roomy && q.teams?.length ? q.teams : [q]) {
       const m = men.filter(u => t.unitIds.includes(u.id) && (t === q || u.role !== 'Squad Leader')); if (!m.length) continue;
       const f = m.find(u => u.focus)?.focus, side = !S.guide && f && f.x < m[0].x ? 1 : -1;   // on the side away from where they are to shoot
       const x = (side < 0 ? Math.min : Math.max)(...m.map(u => u.x)) + side * (r + (roomy ? 30 : 8) * k), y0 = Math.min(...m.map(u => u.y)) - r - 5 * k, y1 = Math.max(...m.map(u => u.y)) + r + 5 * k;
       ctx.strokeStyle = '#5b9fe0'; ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.moveTo(x - side * 6 * k, y0); ctx.lineTo(x, y0); ctx.lineTo(x, y1); ctx.lineTo(x - side * 6 * k, y1); ctx.stroke();
-      const role = S.roles?.[t.key]; ctx.textAlign = side < 0 ? 'right' : 'left'; words(t.name.toUpperCase(), x + side * 6 * k, (y0 + y1) / 2 - (role ? 8 * k : 0), '#6fb2f2', 13);
+      const role = S.roles?.[t.key]; ctx.textAlign = side < 0 ? 'right' : 'left'; words(t.name.toUpperCase().replace('MACHINE GUN', 'MG').replace('ANTI-TANK SOLDIER', 'ANTI-TANK'), x + side * 6 * k, (y0 + y1) / 2 - (role ? 8 * k : 0), '#6fb2f2', 13);
       if (role) words(role === 'pin' ? S.shift ? 'SHIFTED' : 'PINNING' : 'ASSAULT', x - 6 * k, (y0 + y1) / 2 + 8 * k, role === 'pin' ? '#ff9d86' : '#ffd23a', 11); ctx.textAlign = 'center';
     }
     for (const u of roomy ? men : []) {
@@ -1343,11 +1349,8 @@ export function makeRenderer(canvas, map, assets = {}) {
     ctx.restore();
   }
   // A scenario's closed ground (the convoy's end of the road): dark wash, dashed edge.
-  function drawScenario(state, selected) {
+  function drawScenario(state) {
     const k = 1 / cam.zoom, B = map.bounds;
-    if (state.scenario && !state.scenario.guide) {   // where the selected men can kill: within grenade range
-      const near = state.units.filter(u => u.alive && !u.kind && selected.has(u.id)); ctx.beginPath(); for (const u of near) { ctx.moveTo(u.x + KILL_RANGE, u.y); ctx.arc(u.x, u.y, KILL_RANGE, 0, 6.2832); } ctx.fillStyle = 'rgba(250,240,205,.2)'; ctx.fill();
-    }
     for (const Z of state.scenario?.closed || []) {
       ctx.save(); ctx.beginPath(); ctx.rect(B.minX, B.minY, B.maxX - B.minX, B.maxY - B.minY); ctx.clip();
       ctx.beginPath(); Z.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
