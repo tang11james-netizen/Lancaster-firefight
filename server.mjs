@@ -11,16 +11,7 @@ import { WebSocketServer } from 'ws';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 const port = Number(process.env.PORT ?? 8080);
-const PASSWORD = process.env.GAME_PASSWORD || '';
-const TOKEN = PASSWORD ? crypto.createHash('sha256').update('lancaster-firefight:' + PASSWORD).digest('hex').slice(0, 32) : '';
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg' };
-
-const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(c => c.trim().split('=')).filter(p => p.length === 2));
-const allowed = req => !PASSWORD || cookies(req).lf_auth === TOKEN;
-const loginPage = bad => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lancaster Firefight</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#2b2d24;color:#f4f2ea;font:17px system-ui,sans-serif}form{background:#3a3d31;padding:28px;border-radius:10px;display:grid;gap:12px;width:min(90vw,340px)}
-input,button{font:inherit;padding:12px;border-radius:6px;border:1px solid #777}button{background:#c8a64a;border:0;font-weight:600}p{margin:0;color:#f0a080}</style></head>
-<body><form method="post" action="/login"><b>Lancaster Firefight</b><label>Password<br><input type="password" name="pw" autofocus style="width:100%;box-sizing:border-box"></label>${bad ? '<p>Wrong password, try again.</p>' : ''}<button>Play</button></form></body></html>`;
 
 const ZIP = new Set(['.json', '.js', '.html', '.css', '.svg']), gz = new Map();
 const pathOf = req => { try { return decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return null; } };   // null: a malformed address
@@ -28,16 +19,6 @@ const server = http.createServer(async (req, res) => {
   let urlPath = pathOf(req);
   if (urlPath === null) { res.writeHead(400).end('Bad address'); return; }
   if (urlPath === '/healthz') { res.writeHead(200).end('ok'); return; }
-  if (PASSWORD && urlPath === '/login' && req.method === 'POST') {
-    let body = ''; req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
-    req.on('end', () => {
-      const pw = new URLSearchParams(body).get('pw') || '';
-      if (pw === PASSWORD) res.writeHead(303, { Location: '/', 'Set-Cookie': `lf_auth=${TOKEN}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}` }).end();
-      else res.writeHead(401, { 'Content-Type': 'text/html' }).end(loginPage(true));
-    });
-    return;
-  }
-  if (!allowed(req)) { res.writeHead(urlPath === '/' || urlPath.endsWith('.html') ? 200 : 401, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' }).end(loginPage(false)); return; }
   if (urlPath.endsWith('/')) urlPath += 'index.html';
   const file = normalize(join(root, urlPath)); // works with / or \\ separators (Windows)
   if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
@@ -62,7 +43,7 @@ const tell = (ws, m) => { if (ws && ws.readyState === 1) ws.send(typeof m === 's
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4 << 20, perMessageDeflate: { threshold: 512 } });
 server.on('upgrade', (req, socket, head) => {
   const path = pathOf(req);
-  if (path !== '/play' || !allowed(req)) { socket.destroy(); return; }
+  if (path !== '/play') { socket.destroy(); return; }
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
 });
 const sides = ['blue', 'red'];
@@ -164,7 +145,7 @@ setInterval(() => { for (const ws of wss.clients) { if (!ws.isAlive) { ws.termin
 
 server.listen(port, '0.0.0.0', () => {
   const port = server.address().port;
-  console.log(`Lancaster Firefight running.${PASSWORD ? ' (password protected)' : ''}\n  On this computer:  http://localhost:${port}`);
+  console.log(`Lancaster Firefight running.\n  On this computer:  http://localhost:${port}`);
   const lan = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address);
   for (const a of lan) console.log(`  On iPad / phone (same wifi):  http://${a}:${port}`);
   if (!lan.length) console.log('  (no wifi/network address found, so other devices cannot connect)');
