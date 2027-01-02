@@ -13,7 +13,7 @@ import { syncTraps, syncBarriers, wireCell, BAG_COST, trapCell, T, CELL, DECK_HE
 
 import { DEFENDER_LIMIT, OBJECTIVE_LIMIT, deploymentSize, defenderCount, objectiveRoom, fitsDrop, enforceCapacity } from './capacity.js';
 import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js';
-import { setupScenario, scenarioStep, scenarioRules, scenarioCommand, holdsFire, ambushBonus } from './scenarios.js';
+import { setupScenario, scenarioStep, scenarioRules, scenarioSpot, scenarioCommand, holdsFire, ambushBonus } from './scenarios.js';
 import { attacking, openingDeployment, captured, baseAt, roadPin, supplySites, closest } from './attack.js';
 import { inZone as inObjective } from './zones.js';
 import { dropArea } from './areas.js';
@@ -179,7 +179,7 @@ function burstAt(state, ctx, u, bx, by, B, alive, what) {
   for (const o of alive) {
     if (!o.alive || isVehicle(o) || o.mounted || aloft(o)) continue; const dist = Math.hypot(o.x - bx, o.y - by); if (dist > B.sup) continue;
     o.sup = Math.min(100, o.sup + 50 * (1 - dist / B.sup) * (o.building != null ? 0.4 : 1));
-    if (o.building != null || dist >= B.wound) continue;
+    if (o.building != null || dist >= B.wound || !canKill(state, u, o)) continue;
     const dmg = (dist < B.kill ? 90 : 35) * (1 - dist / B.wound) * (1 - coverAt(ctx.terrain, o.x, o.y) * 0.5);
     o.hp -= dmg; o.morale -= 10;
     if (o.hp <= 0) { o.alive = false; o.hp = 0; o.order = null; o.path = []; state.log.push({ team: o.team, t: state.time, msg: `${o.name} was killed in an explosion` });
@@ -287,7 +287,7 @@ export function notices(state, u, e, d) {
   if (state.time - e.lastShot < SHOT_MEMORY && d < Math.min(SHOT_HEAR, shotReveal(state, e))) return true;
   if (d < noiseOf(e)) return true;                                          // heard him moving
   // a vehicle is a big target: seen 2.4 times as far; through a Javelin's sight (the CLU) 8 times (Dec 17)
-  if (state.scenario && !isVehicle(e) && !e.path.length && (e.conc || 0) >= 0.4 && d > scenarioRules(state).spot) return false;   // lying still in the trees
+  if (state.scenario && !isVehicle(e) && !e.path.length && (e.conc || 0) >= 0.4 && d > scenarioSpot(state)) return false;   // lying still in the trees
   const big = isVehicle(e) && !u.kind ? (u.at?.kind === 'javelin' ? 8 : 2.4) : 1;
   const hid = isVehicle(e) ? 0 : (e.conc || 0) * (e.path.length ? 0.3 : 0.7);   // a still man in a hedge or at a window is hard to pick out
   if (!inFront(u, e.x, e.y)) return false;
@@ -1847,7 +1847,7 @@ export function step(state, ctx, dt = TICK) {
       } u.sup = 0; u.order = null; u.path = []; u.building = null; continue; }   // riding in the truck
     // Suppression fades; morale recovers when the unit is calm, drains when it is under fire.
     u.sup = Math.max(0, u.sup - (u.building != null ? 9 : 6) * (1-0.4*(u.pressure||0)) * dt);
-    if (u.sup > 55) u.morale -= (u.sup - 55) * 0.06 * dt; else if (u.sup < 20) u.morale = Math.min(100, u.morale + 1.2 * dt);
+    if (u.sup > 55) { const m = u.morale - (u.sup - 55) * 0.06 * dt; if (!state.scenario || m > BROKEN_AT + 5) u.morale = m; } else if (u.sup < 20) u.morale = Math.min(100, u.morale + 1.2 * dt);
     if (!u.broken && !u.shelter && u.morale < BROKEN_AT && !holdsFixedPost(state,u)) { u.broken = true; u.targetId = null; state.log.push({ team: u.team, t: state.time, msg: `${u.name} has broken and is fleeing` }); startFlee(state, ctx, u); }
     else if (u.broken && u.morale > RALLY_AT) { u.broken = false; u.order = null; u.path = []; state.log.push({ team: u.team, t: state.time, msg: `${u.name} has rallied` }); }
     else if (u.broken && !u.path.length && u.sup > 25) startFlee(state, ctx, u);
@@ -2084,6 +2084,9 @@ export function step(state, ctx, dt = TICK) {
   if (left.length === 1) { state.winner = left[0]; if (state.invasion) state.winReason = `the ${state.sides && state.sides[left[0] === 'blue' ? 'red' : 'blue'] ? state.sides[left[0] === 'blue' ? 'red' : 'blue'].role + 's' : 'enemy'} have no one left and no money for more`; }
 }
 
+// Scenarios (Yusuf, Jan 2): fire alone can't kill, only manoeuvre can. Beyond hand grenade range bullets, grenades and
+// rockets only keep men's heads down, for both sides (vehicles can still be knocked out); closer than that they kill.
+export const canKill = (state, from, o) => !state.scenario || Math.hypot(from.x - o.x, from.y - o.y) <= SMOKE.range;
 // One shot (or burst) at a target: hit chance from range, movement, facing, focus, suppression and cover.
 function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   const { terrain } = ctx;
@@ -2111,7 +2114,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   if (tgt.path.length) p *= 0.7;
   // Both sides can miss even when several bonuses stack.
   if (!u.kind) p*=0.8*(1-0.38*(u.pressure||0));
-  const hit = rng(state) < Math.min(0.72,p);
+  const hit = rng(state) < Math.min(0.72,p) && (isVehicle(tgt) || canKill(state,u,tgt));
   const bx = tgt.x + (hit ? 0 : (rng(state) - 0.5) * 6), by = tgt.y + (hit ? 0 : (rng(state) - 0.5) * 6);
   state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit, team: u.team, src: u.door ? u.vehicle : u.id, snd: W.snd, ttl: 0.15 });
   u.lastImpact={x:bx,y:by}; tgt.shotAt = state.time; if (state.scenario && !hit) strayRounds(state, ctx, u, W, bx, by, alive);
@@ -2370,7 +2373,7 @@ function atBurst(state, ctx, u, A, tgt, hit, bx, by, alive, name) {
     let dmg = 0;
     if (inside && dist < A.wound) dmg = (dist < A.kill ? 110 : 45) * near * (1 - dist / (A.wound * 1.5));
     else if (!inside && o.building == null && dist < A.wound) dmg = (dist < A.kill ? 90 : 35) * (1 - dist / A.wound) * (1 - coverAt(ctx.terrain, o.x, o.y) * 0.5);
-    if (dmg > 0) { o.hp -= dmg; o.morale -= 10;
+    if (dmg > 0 && canKill(state, u, o)) { o.hp -= dmg; o.morale -= 10;
       if (o.hp <= 0) { o.alive = false; o.hp = 0; o.order = null; o.path = []; if (o.team !== u.team) u.morale = Math.min(100, u.morale + 4); state.log.push({ team: o.team, t: state.time, msg: `${o.name} was killed` });
         for (const q of alive) if (q.alive && q.team === o.team && Math.hypot(q.x - o.x, q.y - o.y) < 15) q.morale -= 14; } }
   }
@@ -2418,7 +2421,7 @@ function strayRounds(state, ctx, u, W, bx, by, alive) {
     if (!lineOfSight(ctx.terrain, bx, by, 1.2, o.x, o.y, 1.2).clear) continue;
     const open = 1 - coverAt(ctx.terrain, o.x, o.y);
     o.sup = Math.min(100, o.sup + W.sup * STRAY.sup * (0.6 + 0.4 * open)); o.ownFire = state.time;
-    if (side > STRAY.width || rng(state) >= (W.burst > 3 ? STRAY.burst : STRAY.hit) * open * (isPinned(o) || o.prone || o.crouching ? 0.65 : 1)) continue;
+    if (side > STRAY.width || !canKill(state, u, o) || rng(state) >= (W.burst > 3 ? STRAY.burst : STRAY.hit) * open * (isPinned(o) || o.prone || o.crouching ? 0.65 : 1)) continue;
     state.log.push({ team: u.team, t: state.time, msg: `${o.name} was hit by your own side's fire` }); shotCasualty(state, o, u); return;
   }
 }
@@ -2478,7 +2481,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
     if (state.ai?.team===o.team && !(o.contact?.until>state.time)) notifySquad(state,alive,o,u);
     else contact(state,o,u);
     if (memory || !canSee(ctx.terrain,u,o,state)) continue;
-    if (dd < 1.2 && !o.ducked && rng(state) < (shelteredShot(state,o,u) ? 0.05 : 0.15)) {
+    if (dd < 1.2 && !o.ducked && (isVehicle(o) || canKill(state, u, o)) && rng(state) < (shelteredShot(state,o,u) ? 0.05 : 0.15)) {
       if(!isVehicle(o)) {shotCasualty(state,o,u);continue;}
       o.hp -= W.dmg; o.morale -= 6;
       if (o.hp <= 0) { o.alive = false; o.hp = 0; o.order = null; o.path = []; lostVehicle(state, o); state.log.push({ team: o.team, t: state.time, msg: `${o.name} was killed` }); } }

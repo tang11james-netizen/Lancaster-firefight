@@ -587,6 +587,16 @@ The 2.7× glass and simple 1× rings share the same scoring rules.
 **Scenarios** on the first screen lists small one-player battles on their own small maps, using the same
 soldiers, weapons and AI as Invasion. Pick Easy, Normal or Hard there too.
 
+**Fire pins, manoeuvre kills.** In every scenario a bullet, grenade or rocket fired from beyond hand grenade range (35 m)
+only suppresses soldiers, on both sides, and suppression alone never makes them run. Within 35 m they can be hit. Vehicles
+can be knocked out at any range (`canKill` in `game.js`). Men who go down are out of the fight: there are no medics in the
+scenarios, so no countdown either.
+
+**How to assault** is a lesson in five steps: return fire, win the firefight, go round the side, assault, hold the ground.
+The bar at the top says what to do, shows how far the enemy is pinned and points out mistakes; the circles on the map show
+where. Either team can be the one that fires. The assault team only keeps moving freely while the enemy is pinned. It is in
+`public/src/sim/lesson.js` (numbers in `LESSON`, words in `LESSON_STEPS`).
+
 **Ambush**: a road through a forest (250 x 400 m). You have a rifle squad and an RPG-7 squad, and three
 minutes to place them (men walk faster while you set up; **Start now** skips the rest). Then a convoy drives
 down the road: two technicals, then a truck full of soldiers. Trees hide men who keep still.
@@ -594,7 +604,9 @@ down the road: two technicals, then a truck full of soldiers. Trees hide men who
 Select a squad, press **Ambush** and drag out its **kill zone**, a rectangle, on the road. Drag its middle to move it and a
 corner to size it, or press Ambush and tap a kill zone to have another squad share it. Nobody shoots until you press
 **Fire** (Enter), or the enemy sees you and shoots first. **Shoots first** picks the squad that starts; the other joins
-in after its first shot. Squads on opposite sides of the road can pin and hit each other.
+in after its first shot. Squads on opposite sides of the road can pin each other, and hit each other within 35 m.
+The pale area round a selected squad is where its shots can kill, so the best ambush lies 15 to 35 m from the road: closer
+than 15 m the convoy notices it.
 
 When the convoy is hit, its soldiers get out and fight back.
 You win when the convoy is beaten, and lose if the truck gets through with soldiers aboard or both squads are out of action.
