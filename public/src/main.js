@@ -36,15 +36,14 @@ const MAP_FORMAT = 7;   // bump when osmToGameMap's output changes
 async function loadMap() {
   const status = m => ($('loading').textContent = m);
   // 1) snapshot made by `npm run fetch-map`, 2) browser cache, 3) live Overpass queries (several, ~1-3 minutes).
-  // Dec 17: a failed or cut-off load of the saved map (the server restarting after an update, a wifi blip, an expired
-  // password cookie) used to fall through to downloading the whole map from OpenStreetMap. Now it tries again, and
+  // Dec 17: a failed or cut-off load of the saved map (the server restarting after an update, a wifi
+  // blip) used to fall through to downloading the whole map from OpenStreetMap. Now it tries again, and
   // only downloads when the server really has no saved map (404).
   let missing = false;
   for (let tries = 0; tries < 6; tries++) {
     try {
       status(tries ? `The map didn't load (the server may be restarting after an update). Trying again (${tries + 1} of 6)…` : 'Loading Lancaster map…');
       const r = await fetch('data/lancaster.json', { cache: 'no-cache' });
-      if (r.status === 401) { location.reload(); await new Promise(() => {}); }   // signed out: the page asks for the password again
       if (r.status === 404) { missing = true; break; }
       if (r.ok) { const m = await r.json(); if (m.format === MAP_FORMAT) return m; missing = true; break; }   // an older saved map: rebuilt below
     } catch {}

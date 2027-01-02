@@ -815,7 +815,7 @@ Higher floors see over hedges and low buildings and get a little more range.
 ## Code layout
 
 ```
-server.mjs                 file server + online rooms (up to four players per team), optional password
+server.mjs                 file server + online rooms (up to four players per team)
 scripts/fetch-map.mjs      download + convert OSM data to public/data/lancaster.json
 public/src/sim/osm.js      Overpass query, lat/lon -> metres projection, OSM -> game map
 public/src/sim/detail.js   gardens and fences, terrace splitting, doors and windows, railway fences
@@ -892,8 +892,7 @@ If the host loses the connection, the room waits ten minutes for automatic recon
 
 Run `npm run test:rooms` to exercise room capacity, team routing and reconnections on a local port.
 
-Online hosting: `server.mjs` uses `PORT` and, if `GAME_PASSWORD` is set, asks every visitor for that
-password once (cookie for a year; also guards the WebSocket). `render.yaml` describes the free Render
+Online hosting: `server.mjs` uses `PORT`; there is no password. `render.yaml` describes the free Render
 web service. `/healthz` answers ok.
 
 ## Faster load (Dec 12)

@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import WebSocket from 'ws';
 
 const processHandle=spawn(process.execPath,[fileURLToPath(new URL('../server.mjs',import.meta.url))],
-  { env:{...process.env, PORT:'0', GAME_PASSWORD:''}, stdio:['ignore','pipe','inherit'] });
+  { env:{...process.env, PORT:'0'}, stdio:['ignore','pipe','inherit'] });
 const sockets=[];
 let url;
 const send=(socket,m)=>socket.send(JSON.stringify(m));

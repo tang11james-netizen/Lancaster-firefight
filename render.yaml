@@ -7,6 +7,3 @@ services:
     buildCommand: npm install
     startCommand: node server.mjs
     healthCheckPath: /healthz
-    envVars:
-      - key: GAME_PASSWORD
-        sync: false   # Render asks for it when the service is created
