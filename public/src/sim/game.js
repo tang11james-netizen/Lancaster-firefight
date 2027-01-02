@@ -1891,7 +1891,7 @@ export function step(state, ctx, dt = TICK) {
             const end = u.path[u.path.length - 1], p = findPath(terrain, u.x, u.y, end[0], end[1], [u.building, o.building], { startLayer: 0, team: u.team });
             if (p && p.length && !(p[0][0] === px && p[0][1] === py)) { u.path = p; continue; }
             u.path = []; if (o.follow == null) u.order = null; continue; } }
-        const s = SPEED / slow * hill * crawl * wired * bagged * (o.pace || 1) * MOVE_MODES[o.mode || 'normal'].speed * (prep && state.scenario ? scenarioRules(state).hurry : 1) * dt;
+        const s = SPEED / slow * hill * crawl * wired * bagged * (o.pace || 1) * MOVE_MODES[u.dash ? 'hurry' : o.mode || 'normal'].speed * (state.scenario ? prep ? scenarioRules(state).hurry : (u.dash || o.mode === 'hurry' ? scenarioRules(state).run : o.mode !== 'sneak' && scenarioRules(state).walk) || 1 : 1) * dt;
         if (d <= s) { u.x = px; u.y = py; u.path.shift(); u.layer = pl || 0; } else { u.x += dx / d * s; u.y += dy / d * s; }
         if (u.layer && !pl) u.layer = groundLayer(terrain, u.x, u.y, 1);   // stepping off the end of a bridge: on the ground once off the deck
         u.facing = Math.atan2(dy, dx);

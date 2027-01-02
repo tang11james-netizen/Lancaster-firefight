@@ -614,7 +614,7 @@ async function start() {
     if (focusPlace === 'supply') { send({ type: 'supply', groups: selKeys(), ammo: supplyAmmo, x, y }); endFocus(); updatePanel(); return; }
     if (focusPlace === 'fire') { send({ type: 'fireMission', groups: selKeys(), x, y, r, rounds: artyRounds, ammo: artyAmmo }); endFocus(); updatePanel(); return; } if (focusPlace === 'smoke') send({ type: 'smoke', groups: selKeys(), x, y, r: r <= 5 ? 0 : r }); else send({ type: 'focus', groups: selKeys(), mode: focusPlace, x, y, r }); endFocus(); updatePanel(); };
   const clearFocus = () => { if (selGroups.size) send({ type: 'focus', groups: selKeys(), mode: null }); endFocus(); updatePanel(); };
-  const setMode = mode => { if (!selGroups.size || inScenario) return; send({ type: 'pace', groups: selKeys(), mode }); updatePanel(); };
+  const setMode = mode => { if (!selGroups.size || inScenario && !st_().scenario.guide) return; send({ type: 'pace', groups: selKeys(), mode }); updatePanel(); };
   // Grid reference (km east / north of the map's south-west corner, as on the grid) and ground height under a point.
   const showCursor = (wx, wy) => { const B = map.bounds; if (wx < B.minX || wx > B.maxX || wy < B.minY || wy > B.maxY) { $('cursorInfo').textContent = 'Off the map'; return; }
     const G = map.grid || { x0: B.minX, y0: B.maxY }, e = (wx - G.x0) / 1000, n = (G.y0 - wy) / 1000, h = terrain.hasDem ? terrain.groundAt(wx, wy) : null;

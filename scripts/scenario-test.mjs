@@ -91,7 +91,8 @@ for (const [seed, lvl, base, attack] of [[1, 'easy', '1A', '1B'], [2, 'normal', 
   g.go({ type: 'role', groups: [attack], role: 'assault' }); g.go({ type: 'squadMove', groups: [attack], x: LESSON.flank.x, y: LESSON.flank.y }); let open = 0; g.run(() => { open += /in the open/.test(S.tip); return S.step === 4; }, 220); assert.equal(S.step, 4); assert.equal(open, 0, 'it goes through the trees');
   assert(s.units.every(u => u.alive)); const foes = men(s, 'red'), spot = foes.map(u => [u.x, u.y]), go = () => g.go({ type: 'squadMove', groups: [attack], x: LESSON.through.x, y: LESSON.through.y });
   // smoke, then shift fire first: until then the assault is held back. The fire then stays ahead of the assault team and off the enemy's near side
-  go(); g.run(null, s.time + 1); assert(S.step === 4 && /Use smoke, then Shift fire/.test(S.tip) && groupOf(s, attack).unitIds.every(id => !s.units.find(u => u.id === id).path.length));
+  const still = () => groupOf(s, attack).unitIds.every(id => !s.units.find(u => u.id === id).path.length); g.run(still, s.time + 15);   // first they shake out on line
+  go(); g.run(null, s.time + 1); assert(S.step === 4 && /Use smoke, then Shift fire/.test(S.tip) && still());
   const line = groupOf(s, attack); assert.equal(line.formation, 'line', 'on line in the assault position');
   g.go({ type: 'role', groups: [attack], role: 'smoke' }); assert(!s.smoke?.length, 'only the pinning team'); g.go({ type: 'role', groups: [base], role: 'smoke' }); assert(s.smoke.length > 0); g.run(() => S.step === 5, s.time + 15); assert.equal(S.step, 5);
   assert(smokeBlocks(s, LESSON.flank.x, LESSON.flank.y, E.x, E.y), 'the smoke hides the assault team');
@@ -111,6 +112,14 @@ for (const [seed, lvl, base, attack] of [[1, 'easy', '1A', '1B'], [2, 'normal', 
   g.go({ type: 'role', groups: ['1A'], role: 'assault' }); g.run(() => S.step === 4, 205); assert.equal(S.step, 4);
   g.go({ type: 'role', groups: ['1A'], role: 'pin' }); assert.deepEqual(S.roles, { A: 'pin' }); assert(f('1A') === 'suppress' && !f('1B') && S.base === 'A' && S.step === 3, 'they change places');
   g.go({ type: 'role', groups: ['1A'], role: 'assault' }); assert(!f('1A')); g.run(null, s.time + 1); assert.match(S.tip, /Nobody is pinning/); }
+// Formation and pace are the player's: a chosen formation is kept, hurrying is faster, and a hurried assault runs all at once
+{ const took = {}; for (const mode of ['normal', 'hurry']) { const g = lesson(8), { s } = g, S = s.scenario, F = LESSON.flank, B = () => groupOf(s, '1B'), men4 = () => B().unitIds.map(id => s.units.find(u => u.id === id)), pick = (role, k) => g.go({ type: 'role', groups: [k], role });
+    g.go({ type: 'beginScenario' }); pick('pin', '1A'); g.run(() => S.step === 3, 60); pick('assault', '1B'); g.go({ type: 'pace', groups: ['1B'], mode }); g.go({ type: 'formation', groups: ['1B'], formation: 'column' }); const t = s.time;
+    g.go({ type: 'squadMove', groups: ['1B'], x: F.x, y: F.y }); g.run(() => S.step === 4, 260); assert.equal(S.step, 4); took[mode] = s.time - t; assert(B().formation === 'column' && B().mode === mode);
+    pick('smoke', '1A'); g.run(() => S.step === 5, s.time + 15); pick('shift', '1A'); g.run(() => S.step === 6, s.time + 1); g.go({ type: 'squadMove', groups: ['1B'], x: LESSON.through.x, y: LESSON.through.y }); let rest = 0, passed = 0, first = null;
+    g.run(() => { rest += men4().some(u => u.rest); const a = men4().filter(u => u.alive).sort((m, n) => m.y - n.y)[0]; if (first && a.id !== first) passed++; first = a.id; return S.step === 7; }, s.time + 150);
+    assert(S.step === 7 && B().formation === 'column'); assert(mode === 'hurry' ? rest === 0 : rest > 100 && passed >= 2, `${mode}: ${rest} ${passed}`); }
+  console.log('way round, seconds:', took); assert(took.hurry < took.normal * 0.7); }
 // A team's route can be bent: it walks through the player's point, and the lesson leaves that route alone
 { const g = lesson(5), { s } = g, E = LESSON.enemy; g.go({ type: 'beginScenario' }); g.go({ type: 'focus', groups: ['1A'], mode: 'suppress', x: E.x, y: E.y, r: 12 }); g.run(() => s.scenario.step === 3, 60);
   const via = [[97, 140], [140, 150]]; g.go({ type: 'role', groups: ['1B'], role: 'assault' }); g.go({ type: 'squadMove', groups: ['1B'], x: LESSON.flank.x, y: LESSON.flank.y, via }); assert.deepEqual(groupOf(s, '1B').via, via);
