@@ -588,17 +588,26 @@ The 2.7× glass and simple 1× rings share the same scoring rules.
 soldiers, weapons and AI as Invasion. Pick Easy, Normal or Hard there too.
 
 **Fire pins, manoeuvre kills.** In every scenario a bullet, grenade or rocket fired from beyond hand grenade range (35 m)
-only suppresses soldiers, on both sides, and suppression alone never makes them run. Within 35 m they can be hit. Vehicles
+only suppresses soldiers who stay where they are, on both sides, and suppression alone never makes them run. Within 35 m they
+can be hit, and so can anyone moving without cover or concealment, at any range. Vehicles
 can be knocked out at any range (`canKill` in `game.js`). Men who go down are out of the fight: there are no medics in the
 scenarios, so no countdown either.
 
-**How to assault** is a lesson in five steps: return fire, win the firefight, go round the side, assault, hold the ground.
+**How to assault** is a lesson in seven steps: return fire, win the firefight, go round the side, smoke, shift fire, assault, hold the ground.
 The bar at the top says what to do, shows how far the enemy is pinned and points out mistakes; the circles on the map show
 where. Either team can be the one that fires. The assault team only keeps moving freely while the enemy is pinned. It is in
 `public/src/sim/lesson.js` (numbers in `LESSON`, words in `LESSON_STEPS`).
 
 Pick Alpha or Bravo, then press **Pin** (that team fires on the enemy to keep his heads down) or **Assault** (that team is
 about to attack). Either team can be given either job, one team each; the lesson waits for both orders.
+**Shift fire** moves the pinning team's aim past the enemy and keeps it just ahead of the assault team, so it never stops
+and never hits its own side. The two riflemen hold their position until they are killed.
+
+The steps follow published squad drills (FM 7-8 Battle Drill 1A, the US Marine rifle squad and the British section attack):
+a base of fire wins the firefight; the assault team goes by a covered way to an *assault position* on the flank and forms a
+line; the pinning team's grenadier puts **Smoke** between it and the enemy; the base of fire shifts; the assault team *rushes
+in pairs*, half running while half stay down and fire, and throws grenades inside 35 m; then the base of fire comes up, the
+squad faces outward and reports its men and ammunition. Distances and times are ours, set for this small map.
 
 **How shooting looks** (every mode, `public/src/tracers.js`): each round is a short bright streak that flies from a muzzle
 flash to a puff of dirt, with its shadow on the ground. Both scenario maps share the night look (`look: 'night'`).

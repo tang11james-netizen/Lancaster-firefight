@@ -14,7 +14,7 @@ function lessonBar(scenario, id, send, pick, picked) {
   const meter = make('div', 'Enemy pinned ', 'meter'), track = make('i'), fill = make('u'); track.append(fill); meter.append(track);
   const teams = make('div', '', 'teams'), picks = scenario.teams.map(([key, label]) => { const b = make('button', label); b.onclick = () => pick(key); teams.append(b); return [b, key]; });
   // what the chosen team is told to do
-  const mine = () => scenario.teams.find(([key]) => picked(key))?.[0], jobs = [['pin', 'Pin'], ['assault', 'Assault']].map(([role, label]) => { const b = make('button', label, role); b.onclick = () => { const key = mine(); if (key) send({ type: 'role', groups: [key], role }); }; return [b, role]; });
+  const mine = () => scenario.teams.find(([key]) => picked(key))?.[0], jobs = [['pin', 'Pin'], ['assault', 'Assault'], ['smoke', 'Smoke'], ['shift', 'Shift fire']].map(([role, label]) => { const b = make('button', label, role); b.onclick = () => { const key = mine(); if (key) send({ type: 'role', groups: [key], role }); }; return [b, role]; });
   const roles = make('div', '', 'roles'); roles.append(...jobs.map(j => j[0]));
   start.onclick = () => send({ type: 'beginScenario' }); menu.onclick = () => location.reload();
   again.onclick = () => { try { sessionStorage.setItem(KEY, id); } catch {} location.reload(); };
@@ -24,10 +24,10 @@ function lessonBar(scenario, id, send, pick, picked) {
     const S = st.scenario, won = st.winner === 'blue', [head, words] = scenario.steps[S.step];
     el.classList.toggle('over', !!st.winner); el.classList.toggle('lost', !!st.winner && !won);
     start.hidden = S.step > 0 || !inPrep(st); again.hidden = menu.hidden = !st.winner; teams.hidden = !!st.winner || S.step === 0;
-    meter.hidden = !!st.winner || S.step < 1 || S.step > 4; fill.style.width = Math.round(S.heads * 100) + '%'; meter.classList.toggle('ok', S.heads >= scenario.rules.pinned);
+    meter.hidden = !!st.winner || S.step < 1 || S.step > 6; fill.style.width = Math.round(S.heads * 100) + '%'; meter.classList.toggle('ok', S.heads >= scenario.rules.pinned);
     for (const [b, key] of picks) { const on = picked(key); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
-    roles.hidden = teams.hidden; const key = mine(), want = S.step === 1 ? 'pin' : S.step === 3 && !S.ready && key?.slice(1) === S.assault ? 'assault' : '';
-    for (const [b, role] of jobs) { const on = !!key && S.roles[key.slice(1)] === role; b.disabled = !key; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.classList.toggle('next', !!key && want === role); }
+    roles.hidden = teams.hidden || S.step > 6; const key = mine(), want = S.step === 1 ? 'pin' : S.step === 3 && !S.ready && key?.slice(1) === S.assault ? 'assault' : key?.slice(1) !== S.base ? '' : S.step === 4 && S.smoked == null ? 'smoke' : S.step === 5 && !S.shift ? 'shift' : '';
+    for (const [b, role] of jobs) { const job = key && S.roles[key.slice(1)], on = role === 'smoke' ? false : role === 'shift' ? job === 'pin' && !!S.shift : !!key && job === role && !(role === 'pin' && S.shift); b.disabled = !key || ((role === 'shift' || role === 'smoke') && (job !== 'pin' || S.step < (role === 'smoke' ? 3 : 4))); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.classList.toggle('next', !!key && want === role); }
     put(title, st.winner ? (won ? 'Lesson complete' : 'Try again') : S.step ? `${S.step} of ${last} · ${head}` : `${scenario.name} · ${head}`);
     put(text, st.winner ? st.winReason[0].toUpperCase() + st.winReason.slice(1) + '.' : words(...(S.names || ['', '']), ...how, S));
     put(tip, st.winner ? '' : S.tip); tip.hidden = !tip.textContent;

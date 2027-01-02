@@ -212,7 +212,7 @@ export const SCENARIOS = {
   ambush: {
     name: 'Ambush', setup: setupAmbush, command: ambushCommand, step: stepAmbush, map: ambushMap, rules: AMBUSH,
     about: 'A road through a forest. Place your rifle squad and RPG-7 team, then stop the convoy before it gets through.',
-    brief: 'Place your two squads. Select one, press Ambush and drag out its kill zone on the road. Your shots only kill within 35 m (the pale area round them), so get them close to the road. Nobody shoots until you press Fire.',
+    brief: 'Place your two squads. Select one, press Ambush and drag out its kill zone on the road. Within 35 m (the pale area) your shots kill. Farther off they only kill men moving in the open, so get close to the road. Nobody shoots until you press Fire.',
     squads: [[null, 'Everyone'], [1, 'Rifle squad'], [2, 'RPG-7 squad']],   // who can be told to shoot first
     view: { x: 138, y: 212, w: 190, h: 300 },
   },

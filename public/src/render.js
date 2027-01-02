@@ -1313,10 +1313,12 @@ export function makeRenderer(canvas, map, assets = {}) {
         const [[ax, ay], [bx, by]] = g.line.slice(-2), a = Math.atan2(by - ay, bx - ax), L = 11 * k; ctx.fillStyle = '#ffd23a';
         ctx.beginPath(); ctx.moveTo(bx + Math.cos(a) * L, by + Math.sin(a) * L); ctx.lineTo(bx + Math.cos(a + 2.3) * L, by + Math.sin(a + 2.3) * L); ctx.lineTo(bx + Math.cos(a - 2.3) * L, by + Math.sin(a - 2.3) * L); ctx.fill(); continue;
       }
+      if (g.kind === 'smoke') { ctx.fillStyle = 'rgba(225,228,224,.16)'; ctx.strokeStyle = `rgba(235,238,232,${pulse})`; ctx.lineWidth = 2 * k; ctx.setLineDash([5 * k, 4 * k]); ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); words(g.label, g.x, g.y, '#eef0ea', 11); continue; }
+      if (g.kind === 'shift') { ctx.setLineDash([5 * k, 4 * k]); ctx.strokeStyle = '#ff9d86'; ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.textAlign = 'left'; words(g.label, g.x + g.r + 6 * k, g.y, '#ff9d86', 11); ctx.textAlign = 'center'; continue; }
       const go = g.kind === 'go', col = go ? '255,210,58' : '235,90,66';
       if (!go && S.step > 2) { ctx.setLineDash([5 * k, 6 * k]); ctx.strokeStyle = 'rgba(245,235,215,.55)'; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.arc(g.x, g.y, KILL_RANGE, 0, 7); ctx.stroke(); ctx.setLineDash([]); words('35 m', g.x + KILL_RANGE * 0.75, g.y - KILL_RANGE * 0.75, '#f5ebd7', 11); }
       ctx.fillStyle = `rgba(${col},.13)`; ctx.strokeStyle = `rgba(${col},${pulse})`; ctx.lineWidth = 2.5 * k; ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, 7); ctx.fill(); ctx.stroke();
-      if (go) words(g.label, g.x, g.y + (g.y > S.guide[0].y ? 1 : -1) * (g.r + 10 * k), '#ffe08a'); else if (S.step !== 4) words(g.label, g.x, g.y - g.r - 10 * k, '#ffb3a3');
+      if (go) words(g.label, g.x, g.y + (g.y > S.guide[0].y ? 1 : -1) * (g.r + 10 * k), '#ffe08a'); else if (S.step !== 6 && !S.shift) words(g.label, g.x, g.y - g.r - 10 * k, '#ffb3a3');
     }
     const r = Math.max(0.9, 6 * k), men = state.units.filter(u => u.alive && u.team === 'blue' && SHORT[u.role]);
     // a filled tag on the left of a man: you, and the enemy
@@ -1329,7 +1331,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       const x = (side < 0 ? Math.min : Math.max)(...m.map(u => u.x)) + side * (r + (roomy ? 30 : 8) * k), y0 = Math.min(...m.map(u => u.y)) - r - 5 * k, y1 = Math.max(...m.map(u => u.y)) + r + 5 * k;
       ctx.strokeStyle = '#5b9fe0'; ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.moveTo(x - side * 6 * k, y0); ctx.lineTo(x, y0); ctx.lineTo(x, y1); ctx.lineTo(x - side * 6 * k, y1); ctx.stroke();
       const role = S.roles?.[t.key]; ctx.textAlign = side < 0 ? 'right' : 'left'; words(t.name.toUpperCase(), x + side * 6 * k, (y0 + y1) / 2 - (role ? 8 * k : 0), '#6fb2f2', 13);
-      if (role) words(role === 'pin' ? 'PINNING' : 'ASSAULT', x - 6 * k, (y0 + y1) / 2 + 8 * k, role === 'pin' ? '#ff9d86' : '#ffd23a', 11); ctx.textAlign = 'center';
+      if (role) words(role === 'pin' ? S.shift ? 'SHIFTED' : 'PINNING' : 'ASSAULT', x - 6 * k, (y0 + y1) / 2 + 8 * k, role === 'pin' ? '#ff9d86' : '#ffd23a', 11); ctx.textAlign = 'center';
     }
     for (const u of roomy ? men : []) {
       if (S.guide && u.role === 'Squad Leader') { tag('YOU (SL)', u.x, u.y, '#d9a934', '#14130c'); continue; }
