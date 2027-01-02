@@ -44,9 +44,9 @@ export function sightIndex(map,profiles,toCell,w,h) {
     b.id=id;
     put(b,x0,y0,x1,y1);
   });
-  for (const {x,y,r} of map.trees) {
-    const radius=r>0?r:1.5;
-    put({x,y,r:radius},x-radius,y-radius,x+radius,y+radius);
+  for (const {x,y,r,trunk,h} of map.trees) {
+    const radius=trunk || (r>0?r:1.5);   // scenario forests: only the trunk and low branches block the view
+    put({x,y,r:radius,h:h||TREE_HEIGHT},x-radius,y-radius,x+radius,y+radius);
   }
   return index;
 }
@@ -72,12 +72,12 @@ function crosses(ray,b,lo,hi,ignore) {
   const {x,y,dx,dy}=ray;
   if (b.r) {
     const vx=x-b.x,vy=y-b.y,l2=dx*dx+dy*dy;
-    if (!l2) return vx*vx+vy*vy<=b.r*b.r && blocked(ray,lo,hi,TREE_HEIGHT);
+    if (!l2) return vx*vx+vy*vy<=b.r*b.r && blocked(ray,lo,hi,b.h);
     const centre=-(vx*dx+vy*dy)/l2;
     const disc=b.r*b.r*l2-(vx*dy-vy*dx)**2;
     if (disc<=0) return false;
     const half=Math.sqrt(disc)/l2, a=Math.max(lo,centre-half), end=Math.min(hi,centre+half);
-    return a<end && blocked(ray,a,end,TREE_HEIGHT);
+    return a<end && blocked(ray,a,end,b.h);
   }
   if (ignore.includes(b.id)) return false;
   const poly=b.poly,cuts=[lo,hi];

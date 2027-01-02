@@ -582,6 +582,21 @@ The 2.7× glass and simple 1× rings share the same scoring rules.
 
 - Code: `public/src/training/arcade.js` (rules), `arcade-art.js` (pictures), `launcher.js` (screen). Checks: `node scripts/arcade-test.mjs`.
 
+## Scenarios: small battles
+
+**Scenarios** on the first screen lists small one-player battles on their own small maps, using the same
+soldiers, weapons and AI as Invasion. Pick Easy, Normal or Hard there too.
+
+**Ambush**: a road through a forest (250 x 400 m). You have a rifle squad and an RPG-7 squad, and three
+minutes to place them (men walk faster while you set up; **Start now** skips the rest). Then a convoy drives
+down the road: two technicals, then a truck full of soldiers. Trees hide men who keep still. **Watch area**
+makes a squad hold its fire until the enemy is inside the area. When the convoy is hit, its soldiers get out and fight back.
+You win when the convoy is beaten, and lose if the truck gets through with soldiers aboard or both squads are out of action.
+
+To add another, put its map, set-up and step functions in `SCENARIOS` in `public/src/sim/scenarios.js`; the
+numbers for Ambush are in `AMBUSH` at the top of that file. `public/src/scenario-ui.js` is the bar at the top
+of the screen, and `npm run test:scenarios` is the check.
+
 ## The map area
 
 The River Lune bounds the map on the north and west, the M6 on the east, and the south edge is just

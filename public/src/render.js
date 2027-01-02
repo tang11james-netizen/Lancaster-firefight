@@ -16,7 +16,7 @@ const COLOURS = {
   ground: '#aebf8d', water: '#8fb5d6', roadEdge: '#8f8a7c', hedge: '#3f7a2c', tree: 'rgba(46,107,46,.75)', treeEdge: '#24521f',
   blue: '#2a5cb8', red: '#c0392b', offmap: '#56605c', farSide: '#cdcabf', garden: '#9dbd78', fence: '#86623d',
   window: '#a9cfe6', door: '#5a3a22', roller: '#7c8287',
-  road: { motorway: '#7e8aa6', trunk: '#d0995a', primary: '#d9b66a', secondary: '#dcc58b', default: '#a8a8a2', footway: '#cfc9b8' },
+  road: { motorway: '#7e8aa6', trunk: '#d0995a', primary: '#d9b66a', secondary: '#dcc58b', dirt: '#7b6447', default: '#a8a8a2', footway: '#cfc9b8' },
 };
 // Land-use fills. Towns are paved (concrete), industry is darker, green only where OSM says green.
 export const AREA_STYLE = {
@@ -144,7 +144,7 @@ export function makeRenderer(canvas, map, assets = {}) {
   const treeList = map.trees.map(t => ({ x: t.x, y: t.y, r: t.r }));
   { const B = map.bounds, S = 7;
     const rnd = (a, b, c) => { let h = Math.imul(a | 0, 73856093) ^ Math.imul(b | 0, 19349663) ^ Math.imul(c, 83492791); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-    for (const w of map.woods) {
+    for (const w of map.woods) { if (w.open) continue;   // (its trees are all in map.trees)
       const [x0, y0, x1, y1] = bbox(w.poly), P0 = w.poly, n = P0.length;
       for (let y = Math.max(y0, B.minY); y < Math.min(y1, B.maxY); y += S) {
         const xs = []; for (let i = 0, j = n - 1; i < n; j = i++) { const [xi, yi] = P0[i], [xj, yj] = P0[j]; if ((yi > y) !== (yj > y)) xs.push((xj - xi) * (y - yi) / (yj - yi) + xi); }
@@ -183,6 +183,19 @@ export function makeRenderer(canvas, map, assets = {}) {
     contours = contourSegments(dem, interval).map(c => { const p = new Path2D(); for (const [x1, y1, x2, y2] of c.segs) { p.moveTo(x1, y1); p.lineTo(x2, y2); }
       const labels = c.segs.filter((_, i) => i % 40 === 20).map(([x1, y1, x2, y2]) => [(x1 + x2) / 2, (y1 + y2) / 2]);
       return { level: c.level, major: Math.abs(c.level % (interval * 5)) < 1e-6, p, labels }; });
+  }
+  // Scenario forests (Jan 2): darker ground and trees, each tree with its own shade and shadow, and a dirt road.
+  const FOREST = map.look === 'forest' ? { ground: '#4d6a4a', floor: '#2f4a37', shade: 'rgba(12,26,20,.5)', canopy: ['#2c5640', '#33614a', '#264b39', '#3a6a4e'], rim: '#1b3628', over: 'rgba(38,78,56,.62)' } : null;
+  function drawForest() {
+    const lists = FOREST.canopy.map(() => new Path2D()), dark = new Path2D(), light = new Path2D();
+    for (const t of treeList) {
+      if (t.x < vb[0] || t.x > vb[2] || t.y < vb[1] || t.y > vb[3]) continue;
+      const put = (p, x, y, r) => { p.moveTo(x + r, y); p.arc(x, y, r, 0, 6.2832); };
+      put(dark, t.x + 0.9, t.y + 1.1, t.r + 0.3); put(lists[Math.floor(t.x * 7 + t.y * 13) % lists.length], t.x, t.y, t.r); put(light, t.x - t.r * 0.25, t.y - t.r * 0.28, t.r * 0.5);
+    }
+    ctx.fillStyle = FOREST.shade; ctx.fill(dark);
+    ctx.strokeStyle = FOREST.rim; ctx.lineWidth = 0.35; lists.forEach((p, i) => { ctx.fillStyle = FOREST.canopy[i]; ctx.fill(p); ctx.stroke(p); });
+    ctx.fillStyle = 'rgba(150,190,140,.13)'; ctx.fill(light);
   }
   const roadCol = k => { k = k.replace(/_link$/, ''); return COLOURS.road[k] || (FOOT.has(k) ? COLOURS.road.footway : COLOURS.road.default); };   // a slip road has its main road's colour
 
@@ -248,6 +261,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     const b = map.bounds; ctx.save(); ctx.beginPath(); ctx.rect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY); ctx.clip();   // nothing is drawn outside the generated area
     ctx.fillStyle = pat.grass || COLOURS.ground; ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
     if (pat.grass) { ctx.fillStyle = 'rgba(190,200,150,.5)'; ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY); }
+    if (FOREST) { ctx.fillStyle = FOREST.ground; ctx.globalAlpha = 0.82; ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY); ctx.globalAlpha = 1; }
     // Land use: biggest first so small areas sit on top. Fields get textures with a random furrow direction.
     for (const q of P.areas) {
       if (!visibleBB(q.bb, vb)) continue; const a = q.o, st = AREA_STYLE[a.kind]; if (!st) continue;
@@ -257,7 +271,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       } else { ctx.fillStyle = a.kind === 'farmland' ? FIELD_FLAT[a.field % FIELD_FLAT.length] : (a.kind === 'meadow' ? ['#a9c585', '#9cbb7c', '#b4c98f'][a.field % 3] : st[0]); ctx.fill(q.p);
         if (detail && pat.paving && URBAN.has(a.kind)) { ctx.globalAlpha = a.kind === 'industrial' ? 0.5 : 0.35; ctx.fillStyle = pat.paving; ctx.fill(q.p); ctx.globalAlpha = 1; } }
     }
-    ctx.fillStyle = '#8db57a'; for (const q of P.woods) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
+    ctx.fillStyle = FOREST ? FOREST.floor : '#8db57a'; for (const q of P.woods) if (visibleBB(q.bb, vb)) ctx.fill(q.p);
     ctx.fillStyle = COLOURS.farSide; for (const p of farPaths) ctx.fill(p, 'evenodd');
     if (farImg) { const G = map.farGrid, sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.drawImage(farImg, G.x0, G.y0, G.w * G.cell, G.h * G.cell); ctx.imageSmoothingEnabled = sm; }                 // Skerton / far bank: plain
     // Hill shading (light, grey only: it never changes the map colours).
@@ -280,6 +294,9 @@ export function makeRenderer(canvas, map, assets = {}) {
     for (const { o: r, p } of roads) {
       const tex = r.foot ? pat.paving : pat.tarmac;
       ctx.strokeStyle = roadCol(r.kind); ctx.lineWidth = major(r) ? Math.max(r.width, minMajor) : r.width; ctx.stroke(p);
+      if (r.kind === 'dirt') {   // wheel ruts either side of a grassy middle
+        for (const side of [-1, 1]) { ctx.strokeStyle = 'rgba(66,50,34,.45)'; ctx.lineWidth = 1; ctx.stroke(path(offsetChain(r.line, side * 1.1))); }
+        continue; }
       if (tex && detail) { ctx.globalAlpha = r.foot ? 0.8 : 0.9; ctx.strokeStyle = tex; ctx.stroke(p); ctx.globalAlpha = 1; }
     }
     if (z > 1.6) { ctx.lineCap = 'butt'; ctx.setLineDash([2.5, 4]); ctx.strokeStyle = 'rgba(245,245,235,.8)'; ctx.lineWidth = 0.25;
@@ -341,7 +358,8 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.lineCap = 'round'; }
     // Trees on top (canopies overhang): simple round canopies, an edge line when zoomed in.
     ctx.fillStyle = COLOURS.tree; ctx.strokeStyle = COLOURS.treeEdge; ctx.lineWidth = 0.3;
-    if (z > 0.35) {
+    if (FOREST) drawForest();
+    else if (z > 0.35) {
       const blob = new Path2D(), k = fine ? 1 : 1.4;
       for (const t of treeList) {
         if (t.x < vb[0] || t.x > vb[2] || t.y < vb[1] || t.y > vb[3]) continue;
@@ -443,7 +461,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.save();ctx.globalAlpha=.44;ctx.imageSmoothingEnabled=false;
       ctx.drawImage(layer,left,top,layer.width*step,layer.height*step);ctx.restore();
     }
-    drawInvasion(state, team); drawBases(state, team); drawCrates(state,team,room); drawBridgeSel(view.bridge); drawRally(view.rally);
+    drawInvasion(state, team); drawScenario(state); drawBases(state, team); drawCrates(state,team,room); drawBridgeSel(view.bridge); drawRally(view.rally);
     drawJobs(view.jobs || [], view.drawLine);
     drawPlans(state,view.planning,team,view.logistics);
     drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team));
@@ -605,7 +623,7 @@ export function makeRenderer(canvas, map, assets = {}) {
         drawBridges(0.6, true); drawMotorways(true, 0.6); ctx.restore(); }
       const canopy = new Set(); for (const u of under) if (cover.get(u.id) === 'tree') for (const t of treesNear(u.x, u.y, unitR(u))) canopy.add(t);
       if (canopy.size) { const k = cam.zoom > 1.2 ? 1 : 1.4, blob = new Path2D(); for (const t of canopy) { blob.moveTo(t.x + t.r * k, t.y); blob.arc(t.x, t.y, t.r * k, 0, 6.2832); }
-        ctx.fillStyle = 'rgba(46,107,46,.72)'; ctx.fill(blob); ctx.strokeStyle = COLOURS.treeEdge; ctx.lineWidth = 0.3; if (cam.zoom > 1.2) ctx.stroke(blob); }
+        ctx.fillStyle = FOREST ? FOREST.over : 'rgba(46,107,46,.72)'; ctx.fill(blob); ctx.strokeStyle = COLOURS.treeEdge; ctx.lineWidth = 0.3; if (cam.zoom > 1.2) ctx.stroke(blob); }
       // a dashed ring over each of your own men underneath, so you can still find (and pick) them
       ctx.setLineDash([r * 0.5, r * 0.4]); ctx.lineWidth = Math.max(0.25, 1.2 / cam.zoom);
       for (const u of under) if (u.team === team && u.alive) { ctx.strokeStyle = selected.has(u.id) ? '#ffd23a' : 'rgba(244,242,234,.9)'; ctx.beginPath(); ctx.arc(u.x, u.y, unitR(u) * 1.15, 0, 7); ctx.stroke(); }
@@ -808,6 +826,23 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (u.sup > 10) { ctx.fillStyle = u.sup >= 65 ? '#e0662a' : '#e8b03a'; ctx.fillRect(u.x - bw / 2, by - 0.7, bw * u.sup / 100, 0.4); } }
     ctx.globalAlpha = 1;
   }
+  // A technical: a pickup with a heavy machine gun standing in the open bed.
+  function drawTechnical(u,sel) {
+    const col=u.alive ? COLOURS[u.team] : '#4a443c';
+    ctx.save();ctx.translate(u.x,u.y);ctx.rotate(u.facing||0);
+    const scale=Math.max(1,2.5/cam.zoom);ctx.scale(scale,scale);
+    ctx.fillStyle='#1f2320';for(const i of [-1.9,1.3]) for(const side of [-1,1]) ctx.fillRect(i,side*1.05-.2,.9,.4);
+    ctx.fillStyle=u.alive?'#b59a6b':'#39352e';ctx.strokeStyle=sel?'#ffd23a':col;ctx.lineWidth=.28;
+    ctx.beginPath();ctx.moveTo(-2.7,-1.05);ctx.lineTo(2.1,-1.05);ctx.lineTo(2.7,-.7);ctx.lineTo(2.7,.7);ctx.lineTo(2.1,1.05);ctx.lineTo(-2.7,1.05);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle=u.alive?'#6d5b3e':'#25221d';ctx.fillRect(-2.5,-.85,2.4,1.7);      // open bed
+    ctx.fillStyle='#2f3a40';ctx.fillRect(1,-.8,.45,1.6);ctx.fillRect(-.02,-.75,.22,1.5);   // windscreen, rear window
+    ctx.translate(-1.3,0);ctx.rotate((u.turret??u.facing??0)-(u.facing||0));
+    ctx.fillStyle='#191f20';ctx.fillRect(0,-.12,2.6,.24);
+    ctx.fillStyle='#343934';ctx.fillRect(-.3,-.35,.9,.7);
+    if(u.alive) { ctx.fillStyle=col;ctx.beginPath();ctx.arc(-.55,0,.42,0,7);ctx.fill(); }
+    ctx.restore();
+    if(u.alive && u.hp<100) { const bw=5,by=u.y-3.2; ctx.fillStyle='#300';ctx.fillRect(u.x-bw/2,by,bw,.5);ctx.fillStyle='#4c4';ctx.fillRect(u.x-bw/2,by,bw*u.hp/100,.5); }
+  }
   function drawAPC(u,sel,riders) {
     const z=cam.zoom, col=u.alive ? COLOURS[u.team] : '#59554c';
     ctx.save();ctx.translate(u.x,u.y);ctx.rotate(u.facing);
@@ -831,6 +866,7 @@ export function makeRenderer(canvas, map, assets = {}) {
   }
   // An M1083 MTV truck: cab at the front, cargo bed behind, with the pallet on it when loaded (and soldiers when carrying them).
   function drawTruck(u, sel, riders = 0) {
+    if (u.technical) return drawTechnical(u,sel);
     if (u.apc) return drawAPC(u,sel,riders);
     const col = u.alive ? COLOURS[u.team] : '#6b6b6b', z = cam.zoom, L = 7, W = 2.5;
     ctx.globalAlpha = u.alive ? 1 : 0.7;
@@ -1250,6 +1286,17 @@ export function makeRenderer(canvas, map, assets = {}) {
       if (cam.zoom > 0.6) lines.push([o.compound, `${11 * k}px system-ui`]);
       if (now && I.hold > 0) lines.push([Math.floor(I.hold/V.hold*100) + '% · ' + (I.rate > 0 ? Math.ceil((V.hold-I.hold)/I.rate) + ' s' : I.rate < 0 ? 'RECOVERING' : 'TIED'), `bold ${12 * k}px system-ui`]);
       let y = top - 4 * k; for (const [t, f] of lines.reverse()) { ctx.font = f; ctx.strokeText(t, o.x, y); ctx.fillStyle = `rgba(${col},1)`; ctx.fillText(t, o.x, y); y -= parseFloat(f.match(/([\d.]+)px/)[1]) * 1.15; }
+    }
+  }
+  // A scenario's closed ground (the convoy's end of the road): dark wash, dashed edge.
+  function drawScenario(state) {
+    const k = 1 / cam.zoom, B = map.bounds;
+    for (const Z of state.scenario?.closed || []) {
+      ctx.save(); ctx.beginPath(); ctx.rect(B.minX, B.minY, B.maxX - B.minX, B.maxY - B.minY); ctx.clip();
+      ctx.beginPath(); Z.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+      ctx.fillStyle = 'rgba(20,10,8,.42)'; ctx.fill(); ctx.setLineDash([10 * k, 7 * k]); ctx.strokeStyle = 'rgba(224,92,66,.95)'; ctx.lineWidth = 2.5 * k; ctx.stroke(); ctx.setLineDash([]);
+      const y = Math.max(...Z.map(p => p[1])) - 9 * k; ctx.font = `bold ${12 * k}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(20,10,8,.85)';
+      ctx.strokeText('ENEMY SIDE · NO ENTRY', 62, y); ctx.fillStyle = '#ffb39e'; ctx.fillText('ENEMY SIDE · NO ENTRY', 62, y); ctx.restore();
     }
   }
   // Supply bases (a ring and a flag in the side's colour) and the attackers' entry roads on the south edge (arrows).

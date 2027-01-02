@@ -13,6 +13,7 @@ import { syncTraps, syncBarriers, wireCell, BAG_COST, trapCell, T, CELL, DECK_HE
 
 import { DEFENDER_LIMIT, OBJECTIVE_LIMIT, deploymentSize, defenderCount, objectiveRoom, fitsDrop, enforceCapacity } from './capacity.js';
 import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js';
+import { setupScenario, scenarioStep, scenarioRules } from './scenarios.js';
 import { attacking, openingDeployment, captured, baseAt, roadPin, supplySites, closest } from './attack.js';
 import { inZone as inObjective } from './zones.js';
 import { dropArea } from './areas.js';
@@ -250,7 +251,7 @@ function placeBase(map, terrain, proj, def) {
     if (best) return { x: best[0], y: best[1], r: SUPPLY.baseR, name: def.name }; }
   return null;
 }
-const smallArmsProof = e => e.apc || e.kind === 'tank' || e.kind === 'gun' || e.mounted || aloft(e);   // armour, or inside it: rifles can't hurt them, nobody shoots at them (a supply truck is soft-skinned: it can be shot up)
+const smallArmsProof = e => e.apc && !e.technical || e.kind === 'tank' || e.kind === 'gun' || e.mounted || aloft(e);   // armour, or inside it: rifles can't hurt them, nobody shoots at them (a supply truck is soft-skinned: it can be shot up)
 // Who can see where the shells land (the closest friendly soldier with a clear view of the spot), or null.
 export function spotterFor(state, terrain, team, x, y) {
   let best = null, bd = Infinity; const ti = terrain.at(x, y), tb = ti >= 0 && terrain.type[ti] === T.BUILDING ? terrain.building[ti] : null;   // a house as the target: seeing the house is enough
@@ -286,6 +287,7 @@ export function notices(state, u, e, d) {
   if (state.time - e.lastShot < SHOT_MEMORY && d < Math.min(SHOT_HEAR, shotReveal(state, e))) return true;
   if (d < noiseOf(e)) return true;                                          // heard him moving
   // a vehicle is a big target: seen 2.4 times as far; through a Javelin's sight (the CLU) 8 times (Dec 17)
+  if (state.scenario && !isVehicle(e) && !e.path.length && (e.conc || 0) >= 0.4 && d > scenarioRules(state).spot) return false;   // lying still in the trees
   const big = isVehicle(e) && !u.kind ? (u.at?.kind === 'javelin' ? 8 : 2.4) : 1;
   const hid = isVehicle(e) ? 0 : (e.conc || 0) * (e.path.length ? 0.3 : 0.7);   // a still man in a hedge or at a window is hard to pick out
   if (!inFront(u, e.x, e.y)) return false;
@@ -702,9 +704,10 @@ function forces(state, map, terrain) {
   return { add, man, spawnForce };
 }
 
-export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null, muster = false, invasion = muster, prep = undefined, ai = false, aiArtillery = true, defendAI = false, aiLevel = 'normal', small = false } = {}) {
+export function createGame(map, terrain, { seed = 1234, scenario = SCENARIO, army = null, redArmy = null, muster = false, invasion = muster, prep = undefined, ai = false, aiArtillery = true, defendAI = false, aiLevel = 'normal', small = false, scenarioId = null } = {}) {
   const proj = makeProjection(map.bbox);
   const state = { version: 4, breaches: [], damage: {}, shellSpend: { blue: 0, red: 0 }, aircraft: (scenario.aircraft || []).map(a => ({ ...a })), time: 0, tick: 0, paused: false, rng: seed, nextId: 1, units: [], squads: [], effects: [], smoke: [], incoming: [], craters: [], crates: [], wire: [], mines: [], wind: 0.25 * Math.sin(seed * 12.9898), log: [], winner: null, aiLevel: ['easy', 'normal', 'hard'].includes(aiLevel) ? aiLevel : 'normal' };   // wind: the way smoke drifts (Lancaster: mostly westerly, so drifting east)
+  if (scenarioId) { setupScenario(state, { map, terrain }, scenarioId, forces(state, map, terrain)); return state; }   // a small scenario (scenarios.js)
   const deployed = !muster && isDeployed(army) ? cleanDeploy(army) : null, buy = muster ? {} : deployed ? deployTotal(deployed) : cleanArmy(army || scenario.army || DEFAULT_ARMY, DEFENDER_BUDGET); state.army = buy; if (deployed) state.deploy = deployed;
   const redBuy = redArmy ? cleanArmy(redArmy) : null; if (redBuy) state.redArmy = redBuy;   // two players: the attacker bought a force too
   // Invasion players deploy on the map. Prebuilt armies are still supported for scenarios.
@@ -1057,6 +1060,7 @@ export function applyCommand(state, ctx, cmd, assaultId=null) {
     return;
   }
   if (cmd.type === 'replaceCrew' || cmd.type === 'replaceTruck') return replaceTeam(state, ctx, cmd);
+  if (cmd.type === 'beginScenario') { if (state.scenario && inPrep(state)) { state.scenario.prep = state.time; state.paused = false; } return; }   // ready early
   if (cmd.type === 'pause') {
     if (!cmd.paused && !state.invasion?.prep && openingDeployment(state) && state.musters?.red && !state.ai && !state.units.some(u=>u.team==='red')) {
       state.log.push({ team: cmd.team, t:state.time, msg:'Waiting for the attackers to deploy on a protected road' }); return;
@@ -1354,8 +1358,8 @@ export const ridersOf = (state, v) => state.units.filter(p => p.alive && p.ride 
 export const seatsTaken = (state, v) => state.units.filter(p => p.alive && !p.carried && (p.ride === v.id || p.board === v.id || (p.mounted && v.slings?.includes(p.vehicle)))).length;
 // A mortar riding with its section (Dec 17, Yusuf) takes one crate's worth of space.
 export const tubesAboard = v => (v.tubes || []).length;
-export const rearSeats = v => v.apc ? APC.seats : v.heli ? HELI.seats : TRUCK.seats - (v.loads.length + tubesAboard(v)) * TRUCK.crateSeats;
-export const seatCap = v => v.apc ? APC.seats : v.heli ? HELI.seats : rearSeats(v) + TRUCK.front;   // everyone a truck can carry now: the back (less crates) and the cab
+export const rearSeats = v => v.technical ? 0 : v.apc ? APC.seats : v.heli ? HELI.seats : TRUCK.seats - (v.loads.length + tubesAboard(v)) * TRUCK.crateSeats;
+export const seatCap = v => v.technical ? 0 : v.apc ? APC.seats : v.heli ? HELI.seats : rearSeats(v) + TRUCK.front;   // everyone a truck can carry now: the back (less crates) and the cab
 export const rearTaken = (state, v) => v.heli ? seatsTaken(state, v) : Math.max(0, seatsTaken(state, v) - TRUCK.front);   // passengers fill the cab first
 export const freeCrates = (state, v) => v.apc ? 0 : v.heli ? crateSlots(v) - v.loads.length - tubesAboard(v) : Math.floor((rearSeats(v) - rearTaken(state, v)) / TRUCK.crateSeats);
 // cmd { type: 'board', groups: [squad or team keys], truck: unit id }: the men walk to the truck and climb in when it is
@@ -1804,14 +1808,14 @@ export function step(state, ctx, dt = TICK) {
   syncTraps(terrain,state.traps); syncBarriers(terrain, state);
   state.time += dt; state.tick++;
   // Avoid a one-tick delay at the two preparation boundaries.
-  for (const seconds of [DRONE_START,state.invasion?.prep]) if (Math.abs(state.time-seconds)<1e-8) state.time=seconds;
+  for (const seconds of [DRONE_START,state.invasion?.prep ?? state.scenario?.prep]) if (Math.abs(state.time-seconds)<1e-8) state.time=seconds;
   const prep=inPrep(state), handover=wasPreparing && !prep;
   if (handover) {
     const helpers=state.units.filter(u=>u.work?.plan && !u.eng);
     stopWork(state,helpers);
     for (const u of helpers) { u.path=[]; u.order=null; u.stairsLeft=0; }
   }
-  { const Z = state.invasion?.noPlayer || null; if (ctx.terrain._closedFor !== Z) { if (Z) closeCells(ctx.terrain, Z); else { ctx.terrain.closed = null; ctx.terrain._closedFor = null; } } }   // the no-player zone on this terrain (a reloaded or different game)
+  { const Z = state.invasion?.noPlayer || state.scenario?.closed || null; if (ctx.terrain._closedFor !== Z) { if (Z) closeCells(ctx.terrain, Z); else { ctx.terrain.closed = null; ctx.terrain._closedFor = null; } } }   // the no-player zone on this terrain (a reloaded or different game)
   if (!prep) respondTogether(state,terrain);
   rotateWatch(state,terrain,throwClear,prep ? null : throwSmoke);
   const ne = noEntryBefore(state, ctx);   // Invasion: defenders are kept out of the no-entry zone
@@ -1876,7 +1880,7 @@ export function step(state, ctx, dt = TICK) {
             const end = u.path[u.path.length - 1], p = findPath(terrain, u.x, u.y, end[0], end[1], [u.building, o.building], { startLayer: 0, team: u.team });
             if (p && p.length && !(p[0][0] === px && p[0][1] === py)) { u.path = p; continue; }
             u.path = []; if (o.follow == null) u.order = null; continue; } }
-        const s = SPEED / slow * hill * crawl * wired * bagged * (o.pace || 1) * MOVE_MODES[o.mode || 'normal'].speed * dt;
+        const s = SPEED / slow * hill * crawl * wired * bagged * (o.pace || 1) * MOVE_MODES[o.mode || 'normal'].speed * (prep && state.scenario ? scenarioRules(state).hurry : 1) * dt;
         if (d <= s) { u.x = px; u.y = py; u.path.shift(); u.layer = pl || 0; } else { u.x += dx / d * s; u.y += dy / d * s; }
         if (u.layer && !pl) u.layer = groundLayer(terrain, u.x, u.y, 1);   // stepping off the end of a bridge: on the ground once off the deck
         u.facing = Math.atan2(dy, dx);
@@ -1918,7 +1922,7 @@ export function step(state, ctx, dt = TICK) {
     if (u.collect && (u.order?.withdrawal || u.path.length || u.mounted || u.shelter)) u.collect=null;
     if (u.order?.reacting && u.path.length) { u.targetId=null; u.supActive=false; continue; }
     if (u.collect) { u.targetId=null; u.supActive=false; continue; }
-    if (prep) { if (!frozen(state,u)) reloading(state,u); continue; }
+    if (prep) { if (!frozen(state,u)) reloading(state,u); if (state.scenario && !u.kind) u.conc = Math.round(concealment(terrain, u) * 100) / 100; continue; }
     if (state.tick%5===u.id%5 && !u.mounted && (!u.kind || u.kind==='tank' || u.apc || u.kind==='crew')) {
       const old=u.sight || {}, next={};
       if (!u.broken && !u.stairsLeft && !u.shelter?.at) for (const e of alive) {
@@ -2010,7 +2014,10 @@ export function step(state, ctx, dt = TICK) {
       if (u.atCd <= 0 && !isPinned(u) && (!u.path.length || responding) && u.stairsLeft <= 0 && state.tick % 5 === u.id % 5) {
         const A = AT[u.at.kind], ok = (e, d) => d >= A.min && d <= A.max && !alive.some(f => f.team === u.team && f !== u && Math.hypot(f.x - e.x, f.y - e.y) < 12);
         let at = null, ad = Infinity;
-        for (const e of alive) { if (!e.alive || e.team === u.team || !isVehicle(e) || e.carried || e.mounted || (aloft(e) && A!==AT.rpg7)) continue; const d = Math.hypot(e.x - u.x, e.y - u.y, e.alt||0);
+        for (const e of alive) { if (!e.alive || e.team === u.team || !isVehicle(e) || e.carried || e.mounted || (aloft(e) && A!==AT.rpg7)) continue;
+          // scenarios: a gunner told to watch an area saves his rockets for it
+          if (state.scenario && u.focus?.mode === 'watch' && !inZone(u.focus, e.x, e.y) && u.sup < 25) continue;
+          const d = Math.hypot(e.x - u.x, e.y - u.y, e.alt||0);
           if (d < ad && ok(e, d) && notices(state, u, e, d) && canSee(terrain, u, e, state)) { at = e; ad = d; } }
         if (!at && tgt && tgt.building != null) { const d = Math.hypot(tgt.x - u.x, tgt.y - u.y); if (ok(tgt, d)) { at = tgt; ad = d; } }
         if (at) { fireAT(state, ctx, u, A, at, ad, alive); continue; }
@@ -2056,6 +2063,7 @@ export function step(state, ctx, dt = TICK) {
   if (!prep && state.tick%5===0) recordLosses(state);
   noEntryAfter(state, ctx, ne);
   enforceCapacity(state,ctx,ne);
+  if (state.scenario) { scenarioStep(state, ctx); return; }   // it has its own computer player and its own rules for winning
   if (state.ai) aiStep(state, ctx, dt);
   if (state.defenderAI) defenderStep(state,ctx,applyCommand);
   invasionStep(state, dt); if (state.winner) return;

@@ -22,6 +22,8 @@ import { makeTracks } from './sim/tracks.js';
 import { setupMuster } from './muster-ui.js';
 import { loadDemInBrowser } from './sim/dem.js';
 import { cropSmall } from './sim/smallmap.js';
+import { SCENARIOS } from './sim/scenarios.js';
+import { setupScenarioBar, replayAsked } from './scenario-ui.js';
 
 let TEAM = 'blue';   // the side this page plays: blue defends, red attacks (two-player games)
 const $ = id => document.getElementById(id);
@@ -80,6 +82,7 @@ function lobby() {
         <label class="cpuOption"><input type="checkbox" id="computerHE" checked> Allow attacking computer HE missions</label>
         <button class="go" id="lbSolo">Defend against the computer</button>
         <button class="go" id="lbAttack">Attack the computer</button>
+        <button id="lbScenarios">Scenarios: small battles</button>
         <button id="lbPractice">Practise attacking (no opponent)</button>
         <button id="lbTraining">Training: M4 and AK-47</button>
         <button id="lbArcade">Arcade: desert launcher</button>
@@ -92,6 +95,7 @@ function lobby() {
       $('lbSolo').onclick = () => done({ kind: 'solo', team: 'blue', aiArtillery:$('computerHE').checked, small: small() });
       $('lbAttack').onclick = () => done({kind:'solo',team:'red',defendAI:true, small: small()});
       $('lbPractice').onclick = () => done({ kind:'solo', team:'red', small: small() });
+      $('lbScenarios').onclick = scenarios;
       $('lbArcade').onclick = async () => {
         const b = $('lbArcade'); b.disabled = true;
         try { const { openLauncher } = await import('./training/launcher.js'); el.hidden = true; window.arcade = openLauncher(() => { el.hidden = false; b.disabled = false; b.focus(); }); }
@@ -105,10 +109,20 @@ function lobby() {
       const note = () => { $('mapNote').textContent = mapSize() === 'small' ? 'Small map: attackers start in Skerton, defenders at Jamea Al Kauthar. 4 objectives: the Castle or the High School, then a mosque, then the Infirmary, then the defenders\' base.' : 'Full map: 5 objectives from Standfast to the south of Lancaster.'; };
       note();
       el.querySelectorAll('[data-size]').forEach(b => b.onclick = () => { try { localStorage.setItem('lancaster-map-size', b.dataset.size); } catch {} el.querySelectorAll('[data-size]').forEach(x => x.classList.toggle('on', x === b)); note(); });
-      el.querySelectorAll('[data-level]').forEach(b => b.onclick = () => { try { localStorage.setItem('lancaster-ai-level', b.dataset.level); } catch {} el.querySelectorAll('[data-level]').forEach(x => x.classList.toggle('on', x === b)); });
+      levelButtons();
       $('lbHost').onclick = pickSide;
       $('lbJoin').onclick = join; $('lbCode').onkeydown = e => { if (e.key === 'Enter') join(); };
     };
+    const scenarios = () => {
+      show(`<header><h2>Scenarios</h2></header><div class="body">
+        <p>Small battles on small maps, one player against the computer.</p>
+        ${Object.entries(SCENARIOS).map(([id, c]) => `<button class="go" data-scenario="${id}">${esc(c.name)}</button><p class="mapNote">${esc(c.about)}</p>`).join('')}
+        <div class="row lvl">Computer: ${['easy', 'normal', 'hard'].map(l => `<button data-level="${l}" class="${aiLevel() === l ? 'on' : ''}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div>
+        <button id="lbBack">Back</button></div>`);
+      el.querySelectorAll('[data-scenario]').forEach(b => b.onclick = () => done({ kind: 'solo', team: 'blue', scenario: b.dataset.scenario }));
+      levelButtons(); $('lbBack').onclick = () => home();
+    };
+    const levelButtons = () => el.querySelectorAll('[data-level]').forEach(b => b.onclick = () => { try { localStorage.setItem('lancaster-ai-level', b.dataset.level); } catch {} el.querySelectorAll('[data-level]').forEach(x => x.classList.toggle('on', x === b)); });
     const pickSide = () => {
       const aiArtillery=$('computerHE').checked;
       const seats=(id,label)=>`<label>${label}<select id="${id}">
@@ -170,6 +184,7 @@ function lobby() {
       } catch (e) { if (!cancelled) home(e.message); }
     };
     home();
+    const again = replayAsked(); if (SCENARIOS[again]) done({ kind: 'solo', team: 'blue', scenario: again });   // Play again
   });
 }
 
@@ -179,14 +194,15 @@ async function start() {
   const mode = await lobby(); TEAM = mode.team;
   $('loading').hidden = false;
   let map;
-  try { map = await mapP; } catch (e) { $('loading').textContent = 'Could not load map: ' + e.message; return; }
+  if (mode.scenario) { map = SCENARIOS[mode.scenario].map(); document.body.classList.add('scenario'); $('attribution').hidden = true; }
+  else try { map = await mapP; } catch (e) { $('loading').textContent = 'Could not load map: ' + e.message; return; }
   if (mode.small) cropSmall(map);   // Dec 18: the small map (both players cut the same map the same way)
   console.log('Map loaded', summariseMap(map), map.warnings || '');
   if (map.warnings && map.warnings.length) $('attribution').insertAdjacentHTML('beforeend', ' · <b>Note:</b> ' + map.warnings.join('; '));
   if ((!map.boundary || !map.boundary.length) && !(map.chains && map.chains.a683)) $('attribution').insertAdjacentHTML('beforeend', ' · <b>Note:</b> the River Lune / M6 were not found, so the map is the plain rectangle');
   $('loading').textContent = 'Loading elevation data…';
-  map.dem = await loadDemInBrowser(map);
-  if (!map.dem) {
+  map.dem = mode.scenario ? null : await loadDemInBrowser(map);   // (scenario maps are flat)
+  if (!map.dem && !mode.scenario) {
     const retry=document.createElement('button');
     retry.textContent='Reload';
     retry.onclick=()=>location.reload();
@@ -194,7 +210,7 @@ async function start() {
     $('loading').append(retry);
     return;
   }
-  console.log(`Elevation ${map.dem.min.toFixed(0)}-${map.dem.max.toFixed(0)} m`);
+  if (map.dem) console.log(`Elevation ${map.dem.min.toFixed(0)}-${map.dem.max.toFixed(0)} m`);
   const terrain = buildTerrain(map);
   const ctx = { map, terrain };
   const tracks = makeTracks(ctx);   // vehicle track marks on grass (drawn only, not part of the shared game state)
@@ -214,7 +230,7 @@ async function start() {
   } else {
     wait('Deploying…'); await new Promise(r => setTimeout(r, 20));
     const ai=mode.kind==='solo' ? TEAM==='blue' : mode.ai;
-    const opts = { seed:Date.now() | 0, muster:true, aiLevel:aiLevel(), aiArtillery:mode.aiArtillery, defendAI:mode.defendAI, small:!!mode.small, redArmy:ai ? null : {}, ai };
+    const opts = mode.scenario ? { seed: Date.now() | 0, scenarioId: mode.scenario, aiLevel: aiLevel() } : { seed:Date.now() | 0, muster:true, aiLevel:aiLevel(), aiArtillery:mode.aiArtillery, defendAI:mode.defendAI, small:!!mode.small, redArmy:ai ? null : {}, ai };
     server = mode.kind === 'host' ? new HostServer(ctx, opts, mode.link) : new LocalServer(ctx, opts);
   }
   if (mode.link) {
@@ -237,7 +253,8 @@ async function start() {
   const drone=setupDrone(server,terrain,TEAM,R,mode.kind==='guest');
   R.resize(); addEventListener('resize', R.resize); if (!mode.link) window.game.renderer = R;
   const blue = server.state.units.filter(u => u.team === TEAM), myBase = server.state.sides && server.state.sides[TEAM] && server.state.sides[TEAM].base;
-  if (blue.length) { R.cam.x = blue.reduce((s, u) => s + u.x, 0) / blue.length + 60; R.cam.y = blue.reduce((s, u) => s + u.y, 0) / blue.length + 20; R.cam.zoom = 2.2; }
+  if (mode.scenario) { const v = SCENARIOS[mode.scenario].view; if (!focusPhone(R.cam, null, v.x, v.y, v.w, v.h)) Object.assign(R.cam, { x: v.x, y: v.y, zoom: Math.max(1.5, Math.min(innerWidth / v.w, (innerHeight - 60) / v.h)) }); }
+  else if (blue.length) { R.cam.x = blue.reduce((s, u) => s + u.x, 0) / blue.length + 60; R.cam.y = blue.reduce((s, u) => s + u.y, 0) / blue.length + 20; R.cam.zoom = 2.2; }
   else if (myBase && !focusPhone(R.cam, null, myBase.x, myBase.y, 520, 520, .55)) { const foe = Object.entries(server.state.sides || {}).find(([t]) => t !== TEAM), fb = foe && foe[1].base, d = fb ? Math.hypot(fb.x - myBase.x, fb.y - myBase.y) || 1 : 1;
     R.cam.x = myBase.x + (fb ? (fb.x - myBase.x) / d * 400 : 0); R.cam.y = myBase.y + (fb ? (fb.y - myBase.y) / d * 400 : -400); R.cam.zoom = 0.45; }   // the defender starts at the army base: show it and the roads towards the enemy
 
@@ -891,6 +908,7 @@ async function start() {
       R.cam.zoom = Math.max(0.3, Math.min(2.5, (innerHeight * 0.45) / Math.max(40, y1 - y0), (innerWidth * 0.6) / Math.max(40, x1 - x0))); R.cam.x = (x0 + x1) / 2 - (plans.active() ? $('planner').offsetWidth/2 : 0) / R.cam.zoom;
       R.cam.y = (y0 + y1) / 2 - 68 / R.cam.zoom; });   // fit it, a little below the middle so its name shows
   }
+  const scenarioBar = mode.scenario ? setupScenarioBar(SCENARIOS[mode.scenario], mode.scenario, send) : null;
   function fieldControls(st, sel) {
     const foot = sel.filter(u => u.alive && u.hammer && !u.mounted && u.kind !== 'crew');
     $('fieldCtl').hidden = !foot.length;
@@ -1109,11 +1127,11 @@ async function start() {
       jobs: mySquads().flatMap(sq => [sq, ...(sq.teams || [])]).filter(g => g.job).map(g => g.job) });
     orders.draw(st);
     playEffects(st);
-    if ((panelT -= dt) <= 0) { updatePanel(); M.update(); plans.update(); updateInvasion(st); panelT = 0.2; }
+    if ((panelT -= dt) <= 0) { updatePanel(); M.update(); plans.update(); updateInvasion(st); scenarioBar?.(st); panelT = 0.2; }
     const m = Math.floor(st.time / 60), s = Math.floor(st.time % 60);
     $('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
     $('pauseBtn').classList.toggle('paused', !!st.paused);
-    if (st.winner && $('phoneTray').contains($('status'))) {
+    if (st.winner && !mode.scenario && $('phoneTray').contains($('status'))) {
       $('status').classList.add('result');
       $('topbar').append($('status'));
     }
@@ -1124,7 +1142,7 @@ async function start() {
     requestAnimationFrame(frame);
   }
   setupPhone(M, plans, orders, showObjectives);
-  if (!server.state.invasion?.prep) send({ type: 'pause', paused: true });
+  if (!server.state.invasion?.prep && !mode.scenario) send({ type: 'pause', paused: true });
   requestAnimationFrame(frame);
 }
 // The instructions (desktop: top right; touch: under the attribution) fold down to one small button, remembered.
