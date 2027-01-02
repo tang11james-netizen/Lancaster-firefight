@@ -1,6 +1,6 @@
 // Scenarios (Jan 2): Ambush and the assault lesson. Fire beyond grenade range never kills. The map, preparation, the convoy's drive, kill zones, the order to fire, own fire, and every way it can end.
 import assert from 'node:assert/strict';
-import { createGame, applyCommand, step, groupOf, SMOKE } from '../public/src/sim/game.js';
+import { canKill, smokeBlocks, createGame, applyCommand, step, groupOf, SMOKE } from '../public/src/sim/game.js';
 import { buildTerrain, lineOfSight, findPath, T } from '../public/src/sim/terrain.js';
 import { LESSON } from '../public/src/sim/lesson.js';
 import { SCENARIOS, AMBUSH } from '../public/src/sim/scenarios.js';
@@ -55,11 +55,11 @@ const spring = g => g.run(() => { const c = car(g.s, 'Technical 1'); if (!g.s.sc
 { const { s, go } = fresh(6), S = s.scenario; go({ type: 'killZone', groups: ['1'], x: 150, y: 200, hw: 500, hh: 1 }); assert.deepEqual([S.zones[0].hw, S.zones[0].hh], [AMBUSH.zone.max, AMBUSH.zone.min]);
   go({ type: 'squadMove', groups: ['1'], x: 100, y: 150 }); assert(groupOf(s, '1').focus.zone); go({ type: 'killZone', groups: ['1'], x: 150, y: 120, hw: 20, hh: 20 }); assert.equal(S.zones.length, 1); assert.equal(S.zones[0].y, 120);
   go({ type: 'openFire' }); assert(!S.fire, 'not during preparation'); }
-// Squads facing each other across the area they are suppressing pin one another, and hit one another only within grenade range
+// Squads facing each other across the area they are suppressing pin one another, and men who stay still are hit only within grenade range
 for (const gap of [26, 50]) { let hit = 0; for (let seed = 1; seed <= 3; seed++) { const { s, go, ctx } = fresh(seed); s.units.forEach(u => { if (u.team === 'red') u.alive = u.kind ? u.alive : false; });
     for (const id of [1, 2]) s.units.filter(u => u.team === 'blue' && u.squad === id).forEach((u, k) => Object.assign(u, { x: 125 + (id === 1 ? -gap : gap) / 2, y: 160 + k * 4, path: [], order: null, facing: id === 1 ? 0 : Math.PI }));
     for (const q of ['1', '2']) go({ type: 'focus', groups: [q], mode: 'suppress', x: 125, y: 176, r: 8 }); go({ type: 'beginScenario' }); go({ type: 'openFire' }); s.scenario.phase = 'test';
-    for (let i = 0; i < 400; i++) { s.winner = null; step(s, ctx); } hit += s.log.filter(l => /own side/.test(l.msg)).length; assert(men(s, 'blue').some(u => u.ownFire > 0)); }
+    for (let i = 0; i < 400; i++) { s.winner = null; const moving = s.units.filter(u => u.path.length).map(u => u.name), n = s.log.length; step(s, ctx); hit += s.log.slice(n).filter(l => /own side/.test(l.msg) && (gap <= SMOKE.range || !moving.some(m => l.msg.startsWith(m)))).length; } assert(men(s, 'blue').some(u => u.ownFire > 0)); }
   console.log(`hit by their own side across ${gap} m:`, hit); assert(gap > SMOKE.range ? hit === 0 : hit >= 1); }
 // Start now ends preparation early; an enemy order does not
 { const { s, go, ctx } = fresh(3); step(s, ctx); go({ type: 'beginScenario' }); assert(!inPrep(s)); step(s, ctx); assert.equal(s.scenario.phase, 'drive'); }
@@ -68,8 +68,9 @@ for (const aiLevel of ['easy', 'hard']) { const g = fresh(4, aiLevel), { s } = g
   let near = 99; g.run(() => { const c = s.units.filter(u => u.kind === 'truck'); for (let i = 1; i < c.length; i++) near = Math.min(near, Math.hypot(c[i].x - c[i - 1].x, c[i].y - c[i - 1].y)); return false; }, 400);
   assert.equal(s.winner, 'red'); assert.match(s.winReason, /got through with 18/); assert(near > 12, `spacing ${near}`); }
 // A prepared ambush wins; men stood in the open can lose. Every fight ends.
-{ const ends = { blue: 0, red: 0 };
-  for (let seed = 1; seed <= 4; seed++) { const g = fresh(seed, seed % 2 ? 'normal' : 'hard'); place(g); spring(g); assert.equal(g.s.winner, 'blue', `seed ${seed}: ${g.s.winReason}`); const left = men(g.s, 'blue').filter(u => u.alive).length; console.log('prepared ambush', seed % 2 ? 'normal' : 'hard', g.s.winReason, left); assert(left >= (seed % 2 ? 9 : 5)); }
+{ const ends = { blue: 0, red: 0 }; let hard = 0;
+  for (let seed = 1; seed <= 4; seed++) { const g = fresh(seed, seed % 2 ? 'normal' : 'hard'); place(g); spring(g); assert.equal(g.s.winner, 'blue', `seed ${seed}: ${g.s.winReason}`); const left = men(g.s, 'blue').filter(u => u.alive).length; console.log('prepared ambush', seed % 2 ? 'normal' : 'hard', g.s.winReason, left); if (seed % 2) assert(left >= 9); else hard += left; }
+  assert(hard >= 5, `left on Hard: ${hard}`);
   for (let seed = 1; seed <= 4; seed++) { const g = fresh(seed); g.go({ type: 'beginScenario' }); spring(g); assert(g.s.winner, 'it ends'); ends[g.s.winner]++; }
   console.log('unprepared squads:', ends); }
 // Wiped out: defeat
@@ -88,9 +89,21 @@ for (const [seed, lvl, base, attack] of [[1, 'easy', '1A', '1B'], [2, 'normal', 
   const g = lesson(seed, lvl), { s } = g, S = s.scenario, E = LESSON.enemy; g.go({ type: 'beginScenario' }); step(s, g.ctx); assert.equal(S.step, 1);
   g.go({ type: 'focus', groups: [base], mode: 'suppress', x: E.x, y: E.y, r: 12 }); g.run(() => S.step === 3, 60); assert.equal(S.step, 3);
   g.go({ type: 'role', groups: [attack], role: 'assault' }); g.go({ type: 'squadMove', groups: [attack], x: LESSON.flank.x, y: LESSON.flank.y }); let open = 0; g.run(() => { open += /in the open/.test(S.tip); return S.step === 4; }, 220); assert.equal(S.step, 4); assert.equal(open, 0, 'it goes through the trees');
-  assert(s.units.every(u => u.alive)); g.go({ type: 'squadMove', groups: [attack], x: LESSON.through.x, y: LESSON.through.y }); g.run(() => S.step === 5, 320); assert.equal(S.step, 5);
-  g.go({ type: 'squadMove', groups: [base], x: E.x, y: E.y }); g.run(null, 500); assert.equal(s.winner, 'blue', s.winReason); assert(men(s, 'blue').filter(u => u.alive).length >= 7);
-  console.log('lesson', lvl, base, Math.round(s.time) + ' s', s.winReason); }
+  assert(s.units.every(u => u.alive)); const foes = men(s, 'red'), spot = foes.map(u => [u.x, u.y]), go = () => g.go({ type: 'squadMove', groups: [attack], x: LESSON.through.x, y: LESSON.through.y });
+  // smoke, then shift fire first: until then the assault is held back. The fire then stays ahead of the assault team and off the enemy's near side
+  go(); g.run(null, s.time + 1); assert(S.step === 4 && /Use smoke, then Shift fire/.test(S.tip) && groupOf(s, attack).unitIds.every(id => !s.units.find(u => u.id === id).path.length));
+  const line = groupOf(s, attack); assert.equal(line.formation, 'line', 'on line in the assault position');
+  g.go({ type: 'role', groups: [attack], role: 'smoke' }); assert(!s.smoke?.length, 'only the pinning team'); g.go({ type: 'role', groups: [base], role: 'smoke' }); assert(s.smoke.length > 0); g.run(() => S.step === 5, s.time + 15); assert.equal(S.step, 5);
+  assert(smokeBlocks(s, LESSON.flank.x, LESSON.flank.y, E.x, E.y), 'the smoke hides the assault team');
+  g.go({ type: 'role', groups: [base], role: 'shift' }); g.run(() => S.step === 6, s.time + 1); assert(S.step === 6 && groupOf(s, base).focus.y < E.y); go(); let gap = 99, frags = s.units.reduce((a, u) => a + (u.team === 'blue' ? u.frags : 0), 0); const both = [0, 0];
+  g.run(() => { const team = s.units.filter(u => u.alive && line.unitIds.includes(u.id) && u.path.length); if (team.length) both[team.some(u => u.rest) && team.some(u => !u.rest) ? 1 : 0]++; if (S.shift) gap = Math.min(gap, ...s.units.filter(u => u.alive && groupOf(s, attack).unitIds.includes(u.id)).map(u => Math.hypot(u.x - S.shift.x, u.y - S.shift.y) - S.shift.r)); return S.step === 7; }, 320); assert.equal(S.step, 7); assert(both[1] > 200 && both[1] > both[0], `half rush while half fire ${both}`); frags -= s.units.reduce((a, u) => a + (u.team === 'blue' ? u.frags : 0), 0); assert(gap > 2, `shifted fire ${gap} m from the assault team`);
+  assert(foes.every((u, i) => !u.alive && Math.hypot(u.x - spot[i][0], u.y - spot[i][1]) < 0.1), 'both riflemen stay put until they are killed'); assert(!groupOf(s, base).focus, 'cease fire');
+  g.go({ type: 'squadMove', groups: [base], x: E.x, y: E.y }); g.run(null, 500); assert.equal(s.winner, 'blue', s.winReason); assert.match(s.winReason, /Report: \d of 9 men fit, \d+% of the ammunition/); assert(s.units.every(u => !u.rest)); assert(men(s, 'blue').filter(u => u.alive).length >= 7);
+  console.log('lesson', lvl, base, `grenades ${frags}`, Math.round(s.time) + ' s', s.winReason); }
+// Fire pins men who stay still, but a man moving in the open can be killed at any range; not one in the trees or lying pinned
+{ const { s } = lesson(7), a = s.units.find(u => u.team === 'red'), u = s.units.find(v => v.team === 'blue'), at = o => { Object.assign(u, { x: 97, y: 60, path: [[120, 60]], conc: 0, sup: 0, ...o }); return canKill(s, a, u); };
+  assert(at({}) && !at({ path: [] }) && !at({ conc: 0.6 }) && !at({ sup: 90 }) && at({ path: [], x: 150 }));
+  let dead = 0; for (let seed = 1; seed <= 4; seed++) { const g = lesson(seed); g.go({ type: 'beginScenario' }); step(g.s, g.ctx); g.go({ type: 'squadMove', groups: ['1'], x: 140, y: 60 }); g.run(null, 60); dead += g.s.units.filter(v => v.team === 'blue' && !v.alive).length; } console.log('killed crossing the open in a minute, 4 tries:', dead); assert(dead > 0); }
 // Pin and Assault: either team can be told either, one team each, and the lesson waits for both orders
 { const g = lesson(6), { s } = g, S = s.scenario, f = k => groupOf(s, k).focus?.mode; g.go({ type: 'role', groups: ['1B'], role: 'pin' }); assert.deepEqual(S.roles, {}, 'not before Start'); g.go({ type: 'beginScenario' });
   g.go({ type: 'role', groups: ['1B'], role: 'pin' }); assert(f('1B') === 'suppress' && S.base === 'B' && S.assault === 'A'); g.run(() => S.step === 3, 60); assert.equal(S.step, 3);

@@ -1865,6 +1865,7 @@ export function step(state, ctx, dt = TICK) {
     }
     if (!prep && divert(state,terrain,u)) continue;
     if (u.path.length && replying(state,u) && !u.order?.reacting && !u.hide && u.order?.kind==='move' && !u.stairsLeft) continue;
+    if (u.rest) continue;   // his partner's turn to rush: he stays down and fires (lesson.js)
     const o = u.order;
     if (o && o.follow != null) { followStep(state, ctx, u, o); if (!u.order) continue; if (o.follow != null && !u.path.length && !(u.building != null && u.floor > 0)) continue; }   // keeping his place; nothing to walk yet
     if (o && o.lead && state.tick % 10 === u.id % 10) leadPace(state, u, o);
@@ -2005,7 +2006,7 @@ export function step(state, ctx, dt = TICK) {
     let tgt = u.targetId != null && state.units.find(e => e.id === u.targetId && e.alive && !e.mounted && e.team !== u.team);
     if (tgt && !canSee(terrain, u, tgt, state)) tgt = null;
     if (!tgt) u.targetId = null;
-    if (tgt && u.frags && u.cooldown <= 0 && !isPinned(u) && !u.path.length && inFront(u, tgt.x, tgt.y)) {
+    if (tgt && u.frags && u.cooldown <= 0 && !isPinned(u) && (!u.path.length || u.rest) && inFront(u, tgt.x, tgt.y)) {
       const d = Math.hypot(tgt.x - u.x, tgt.y - u.y);
       if (d >= 15 && d <= SMOKE.range && throwClear(terrain, u, tgt.x, tgt.y) &&
         !alive.some(f => f.alive && f.team === u.team && Math.hypot(f.x - tgt.x, f.y - tgt.y) < 15)) {
@@ -2086,7 +2087,9 @@ export function step(state, ctx, dt = TICK) {
 
 // Scenarios (Yusuf, Jan 2): fire alone can't kill, only manoeuvre can. Beyond hand grenade range bullets, grenades and
 // rockets only keep men's heads down, for both sides (vehicles can still be knocked out); closer than that they kill.
-export const canKill = (state, from, o) => !state.scenario || Math.hypot(from.x - o.x, from.y - o.y) <= SMOKE.range;
+// That holds for men who stay where they are. A man on the move with no cover or concealment can be killed at any range.
+export const exposed = o => o.path.length > 0 && !o.rest && !isPinned(o) && o.building == null && (o.conc || 0) < 0.4;
+export const canKill = (state, from, o) => !state.scenario || Math.hypot(from.x - o.x, from.y - o.y) <= SMOKE.range || exposed(o);
 // One shot (or burst) at a target: hit chance from range, movement, facing, focus, suppression and cover.
 function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   const { terrain } = ctx;
@@ -2095,7 +2098,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   if (u.kind !== 'tank' && !u.apc) u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
   let p = W.acc * (1 - d / (range * 1.2));
   if (!u.kind) p *= steadyAim(state, u) * aimMult(state, u);       // braced and still: better shots (Dec 17); difficulty
-  if (u.path.length && (u.hide || u.order?.reacting || !replying(state,u))) p *= u.kind === 'tank' ? 0.85 : MOVE_MODES[(u.order && u.order.mode) || 'normal'].aim;   // shooting on the move (hurrying: badly; a tank's gun is stabilised)
+  if (u.path.length && !u.rest && (u.hide || u.order?.reacting || !replying(state,u))) p *= u.kind === 'tank' ? 0.85 : MOVE_MODES[(u.order && u.order.mode) || 'normal'].aim;   // shooting on the move (hurrying: badly; a tank's gun is stabilised)
   const flank = !inFront(tgt, u.x, u.y);                           // hit from the side or behind: caught out
   const ambush = u.focus && u.focus.mode === 'watch' && inZone(u.focus, tgt.x, tgt.y) && (!u.focus.zone || ambushBonus(state));
   if (flank) p *= 1.35; else if (!tgt.path.length) p *= 0.85;      // facing the threat makes him harder to hit
