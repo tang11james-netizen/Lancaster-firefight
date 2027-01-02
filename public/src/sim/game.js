@@ -13,7 +13,7 @@ import { syncTraps, syncBarriers, wireCell, BAG_COST, trapCell, T, CELL, DECK_HE
 
 import { DEFENDER_LIMIT, OBJECTIVE_LIMIT, deploymentSize, defenderCount, objectiveRoom, fitsDrop, enforceCapacity } from './capacity.js';
 import { firstObjectiveSetup, setupGround, layoutAtObjective } from './setup.js';
-import { setupScenario, scenarioStep, scenarioRules } from './scenarios.js';
+import { setupScenario, scenarioStep, scenarioRules, scenarioCommand, holdsFire, ambushBonus } from './scenarios.js';
 import { attacking, openingDeployment, captured, baseAt, roadPin, supplySites, closest } from './attack.js';
 import { inZone as inObjective } from './zones.js';
 import { dropArea } from './areas.js';
@@ -1060,6 +1060,7 @@ export function applyCommand(state, ctx, cmd, assaultId=null) {
     return;
   }
   if (cmd.type === 'replaceCrew' || cmd.type === 'replaceTruck') return replaceTeam(state, ctx, cmd);
+  if (state.scenario && scenarioCommand(state, cmd)) return;
   if (cmd.type === 'beginScenario') { if (state.scenario && inPrep(state)) { state.scenario.prep = state.time; state.paused = false; } return; }   // ready early
   if (cmd.type === 'pause') {
     if (!cmd.paused && !state.invasion?.prep && openingDeployment(state) && state.musters?.red && !state.ai && !state.units.some(u=>u.team==='red')) {
@@ -1282,7 +1283,7 @@ export function applyCommand(state, ctx, cmd, assaultId=null) {
   if (cmd.type === 'squadMove' || cmd.type === 'formation' || cmd.type === 'spacing') {
     for (const [key, g] of groups) {
       if (cmd.mode && MOVE_MODES[cmd.mode]) g.mode = cmd.mode;
-      if (cmd.type === 'squadMove' && g.focus) { g.focus = null; for (const id of g.unitIds) { const u = state.units.find(v => v.id === id); if (u) u.focus = null; } }
+      if (cmd.type === 'squadMove' && g.focus && !g.focus.zone) { g.focus = null; for (const id of g.unitIds) { const u = state.units.find(v => v.id === id); if (u) u.focus = null; } }
       if (cmd.formation && FORMATIONS[cmd.formation]) g.formation = cmd.formation;
       if (Number.isFinite(cmd.spacing)) g.spacing = Math.max(MIN_SPACING, Math.min(MAX_SPACING, cmd.spacing));
       if (cmd.type === 'squadMove') { g.through = !!cmd.through; g.avoid = cleanAvoid(cmd.avoid); }
@@ -1957,6 +1958,7 @@ export function step(state, ctx, dt = TICK) {
     if (u.contact && u.contact.until<=state.time) { u.contact=null; u.pressure=0; }
     const responding=replying(state,u) && !u.hide && !u.order?.reacting;
     if (state.tick%10===u.id%10 && u.contact) updatePressure(state,u,alive);
+    if (state.scenario && holdsFire(state, u)) { u.targetId = null; u.supActive = false; continue; }   // waiting for the order to fire
     // Upper floors see (and shoot) a little further. Hills are handled by line of sight.
     const range = W.range + RANGE_PER_FLOOR * (u.building != null ? u.floor : 0);
     if (state.tick % 5 === u.id % 5) { // re-target 4x per second
@@ -1977,7 +1979,7 @@ export function step(state, ctx, dt = TICK) {
           continue;
         }
         // watching an area (ambush): hold fire for enemies outside it unless they are close or shooting at us
-        if (f && f.mode === 'watch' && !inZone(f, e.x, e.y) && d > 40 && u.sup < 25 && !threat) { if (d < hd) { hd = d; heard = e; } continue; }
+        if (f && f.mode === 'watch' && !f.zone && !inZone(f, e.x, e.y) && d > 40 && u.sup < 25 && !threat) { if (d < hd) { hd = d; heard = e; } continue; }
         const score = (threat ? 0.6 : 1)*(f && inZone(f,e.x,e.y)?d*0.5:d);      // the focus area comes first
         if (score >= bd) continue;
         if (canSee(terrain, u, e, state)) { best = e; bd = score; } else if (d < hd) { hd = d; heard = e; }
@@ -2015,10 +2017,9 @@ export function step(state, ctx, dt = TICK) {
         const A = AT[u.at.kind], ok = (e, d) => d >= A.min && d <= A.max && !alive.some(f => f.team === u.team && f !== u && Math.hypot(f.x - e.x, f.y - e.y) < 12);
         let at = null, ad = Infinity;
         for (const e of alive) { if (!e.alive || e.team === u.team || !isVehicle(e) || e.carried || e.mounted || (aloft(e) && A!==AT.rpg7)) continue;
-          // scenarios: a gunner told to watch an area saves his rockets for it
-          if (state.scenario && u.focus?.mode === 'watch' && !inZone(u.focus, e.x, e.y) && u.sup < 25) continue;
-          const d = Math.hypot(e.x - u.x, e.y - u.y, e.alt||0);
-          if (d < ad && ok(e, d) && notices(state, u, e, d) && canSee(terrain, u, e, state)) { at = e; ad = d; } }
+          const d = Math.hypot(e.x - u.x, e.y - u.y, e.alt||0), rank = u.focus?.zone && !inZone(u.focus, e.x, e.y) ? d + 1000 : d;   // vehicles in his kill zone first
+          if (rank < ad && ok(e, d) && notices(state, u, e, d) && canSee(terrain, u, e, state)) { at = e; ad = rank; } }
+        if (at) ad = Math.hypot(at.x - u.x, at.y - u.y, at.alt||0);
         if (!at && tgt && tgt.building != null) { const d = Math.hypot(tgt.x - u.x, tgt.y - u.y); if (ok(tgt, d)) { at = tgt; ad = d; } }
         if (at) { fireAT(state, ctx, u, A, at, ad, alive); continue; }
       }
@@ -2084,7 +2085,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   if (!u.kind) p *= steadyAim(state, u) * aimMult(state, u);       // braced and still: better shots (Dec 17); difficulty
   if (u.path.length && (u.hide || u.order?.reacting || !replying(state,u))) p *= u.kind === 'tank' ? 0.85 : MOVE_MODES[(u.order && u.order.mode) || 'normal'].aim;   // shooting on the move (hurrying: badly; a tank's gun is stabilised)
   const flank = !inFront(tgt, u.x, u.y);                           // hit from the side or behind: caught out
-  const ambush = u.focus && u.focus.mode === 'watch' && inZone(u.focus, tgt.x, tgt.y);
+  const ambush = u.focus && u.focus.mode === 'watch' && inZone(u.focus, tgt.x, tgt.y) && (!u.focus.zone || ambushBonus(state));
   if (flank) p *= 1.35; else if (!tgt.path.length) p *= 0.85;      // facing the threat makes him harder to hit
   if (ambush) p *= 1.5;                                            // he was waiting for them
   if (suppressedZone(state, u)) p *= 0.55;                         // under suppressive fire
@@ -2104,7 +2105,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   const hit = rng(state) < Math.min(0.72,p);
   const bx = tgt.x + (hit ? 0 : (rng(state) - 0.5) * 6), by = tgt.y + (hit ? 0 : (rng(state) - 0.5) * 6);
   state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit, team: u.team, src: u.door ? u.vehicle : u.id, snd: W.snd, ttl: 0.15 });
-  u.lastImpact={x:bx,y:by}; tgt.shotAt = state.time;
+  u.lastImpact={x:bx,y:by}; tgt.shotAt = state.time; if (state.scenario && !hit) strayRounds(state, ctx, u, W, bx, by, alive);
   notifySquad(state,alive,tgt,u);
   // Suppression: the target feels every round, even misses; others near the impact feel it too.
   const shelter = tgt.building != null ? 0.45 : 1 - coverAt(terrain, tgt.x, tgt.y) * 0.4;
@@ -2395,6 +2396,23 @@ function medicStep(state, ctx, u, dt) {
     u.order = { kind: 'move', x: p.x, y: p.y, building: p.building, floor: p.building != null ? p.floor : 0, mode: 'hurry', treat: true }; u.path = path;
   }
 }
+// Scenarios (Yusuf, Jan 2): squads on opposite sides of a kill zone can suppress and hit each other. Rounds that miss
+// fly on past the enemy: a man of the shooter's own side close to that line, with nothing solid in between, keeps his
+// head down and may be hit. (A friend between the shooter and the target still stops him firing.) Numbers are my picks.
+export const STRAY = { far: 200, near: 5, sup: 0.5, width: 1, hit: 0.14, burst: 0.22 };
+function strayRounds(state, ctx, u, W, bx, by, alive) {
+  const dx = bx - u.x, dy = by - u.y, L = Math.hypot(dx, dy); if (L < 3) return;
+  for (const o of alive) {
+    if (!o.alive || o === u || o.team !== u.team || o.mounted || o.kind) continue;
+    const along = ((o.x - u.x) * dx + (o.y - u.y) * dy) / L - L; if (along < 1 || along > STRAY.far) continue;
+    const side = Math.abs((o.x - u.x) * dy - (o.y - u.y) * dx) / L; if (side > STRAY.near) continue;
+    if (!lineOfSight(ctx.terrain, bx, by, 1.2, o.x, o.y, 1.2).clear) continue;
+    const open = 1 - coverAt(ctx.terrain, o.x, o.y);
+    o.sup = Math.min(100, o.sup + W.sup * STRAY.sup * (0.6 + 0.4 * open)); o.ownFire = state.time;
+    if (side > STRAY.width || rng(state) >= (W.burst > 3 ? STRAY.burst : STRAY.hit) * open * (isPinned(o) || o.prone || o.crouching ? 0.65 : 1)) continue;
+    state.log.push({ team: u.team, t: state.time, msg: `${o.name} was hit by your own side's fire` }); shotCasualty(state, o, u); return;
+  }
+}
 // Is this soldier inside an area the other side is pouring suppressive fire into?
 export function suppressedZone(state, u) {
   return state.units.some(e => e.alive && e.team !== u.team && e.focus && e.focus.mode === 'suppress' && e.supActive && inZone(e.focus, u.x, u.y));
@@ -2442,7 +2460,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
   if (u.kind !== 'tank' && friendInLine(alive, u, bx, by)) { u.cooldown = 0.4; u.blocked = state.time; return; }   // a friend in the way
   u.cooldown = W.interval * (1.1 + rng(state) * 0.4); u.ammo = Math.max(0, u.ammo - spend(u,W.burst)); u.lastShot = state.time; markShot(state, u, W.burst > 3 ? 2 : 1);
   state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit: false, team: u.team, src: u.door ? u.vehicle : u.id, snd: W.snd, ttl: 0.15 });
-  u.lastImpact={x:bx,y:by};
+  u.lastImpact={x:bx,y:by}; if (state.scenario) strayRounds(state, ctx, u, W, bx, by, alive);
   if (memory) u.areaUntil=state.time+1.6;
   for (const o of alive) {
     if (!o.alive || o.team === u.team || smallArmsProof(o)) continue; const dd = Math.hypot(o.x - bx, o.y - by); if (dd > (u.door || u.apc ? 12 : 7)) continue;
@@ -2464,7 +2482,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
 // ambush) holds it back.
 export const AREA = { every: 1.4, keep: 0.3, hmgEvery: 1, hmgKeep: 0.15, look: 1.5, react: 1.5 };   // Dec 17: defenders were too quiet: faster, keep 30% back   // react: seconds before a new report is fired into
 function areaFire(state, ctx, u, W, alive) {
-  if (u.path.length || u.weapon === 'sniper' || u.at || u.hide || u.medic || u.work || u.order?.reacting || u.focus?.mode === 'watch' || u.ammo <= W.rounds * (u.weapon === 'hmg' ? AREA.hmgKeep : AREA.keep)) { u.areaPick = null; return false; }
+  if (u.path.length || u.weapon === 'sniper' || u.at || u.hide || u.medic || u.work || u.order?.reacting || (u.focus?.mode === 'watch' && !u.focus.zone) || u.ammo <= W.rounds * (u.weapon === 'hmg' ? AREA.hmgKeep : AREA.keep)) { u.areaPick = null; return false; }
   const list = state.intel && state.intel[u.team]; if (!list || !list.length) { u.areaPick = null; return false; }
   if (state.tick % 20 === u.id % 20 || (u.areaPick != null && !list.some(a => a.id === u.areaPick))) {
     u.areaPick = null; let bd = W.range * 1.05;

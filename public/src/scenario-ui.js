@@ -13,12 +13,17 @@ export function setupScenarioBar(scenario, id, send) {
   start.onclick = () => send({ type: 'beginScenario' });
   again.onclick = () => { try { sessionStorage.setItem(KEY, id); } catch {} location.reload(); };
   menu.onclick = () => location.reload();
-  el.append(title, text, start, again, menu); document.body.append(el);
+  // the order to fire, and which squad shoots first
+  const fire = document.createElement('button'), first = document.createElement('div'), picks = []; fire.id = 'fireNow'; fire.textContent = 'Fire'; fire.onclick = () => send({ type: 'openFire' });
+  first.id = 'fireFirst'; first.append('Shoots first: ');
+  for (const [squad, label] of scenario.squads) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => send({ type: 'fireFirst', squad }); picks.push([b, squad]); first.append(b); }
+  el.append(title, text, first, start, fire, again, menu); document.body.append(el);
   const put = (node, value) => { if (node.textContent !== value) node.textContent = value; };
   return st => {
     const prep = inPrep(st), left = Math.ceil(prepLeft(st)), won = st.winner === 'blue';
     start.hidden = !prep; again.hidden = menu.hidden = !st.winner; el.classList.toggle('over', !!st.winner); el.classList.toggle('lost', !!st.winner && !won);
+    const S = st.scenario, hold = !st.winner && !S.fire; fire.hidden = prep || !hold; first.hidden = !hold; el.classList.toggle('plan', hold); for (const [b, squad] of picks) { b.classList.toggle('on', S.first === squad); b.setAttribute('aria-pressed', S.first === squad); }
     put(title, st.winner ? (won ? 'Victory' : 'Defeat') : prep ? `${scenario.name} · Prep ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : scenario.name);
-    put(text, st.winner ? st.winReason[0].toUpperCase() + st.winReason.slice(1) + '.' : prep ? scenario.brief : st.scenario.phase === 'fight' ? 'The convoy has stopped. Finish it off.' : 'The convoy is coming down the road from the north.');
+    put(text, st.winner ? st.winReason[0].toUpperCase() + st.winReason.slice(1) + '.' : prep ? scenario.brief : hold ? 'The convoy is coming down the road. Your squads hold their fire until you press Fire.' : S.fire.seen && st.time - S.fire.at < 8 ? 'They saw you and fired first. Every squad is firing back.' : S.phase === 'fight' ? 'The convoy has stopped. Finish it off.' : 'Your squads are firing.');
   };
 }

@@ -1,4 +1,4 @@
-// Scenarios (Jan 2): Ambush. The map, preparation, the convoy's drive, holding fire with Watch, and every way it can end.
+// Scenarios (Jan 2): Ambush. The map, preparation, the convoy's drive, kill zones, the order to fire, own fire, and every way it can end.
 import assert from 'node:assert/strict';
 import { createGame, applyCommand, step, groupOf } from '../public/src/sim/game.js';
 import { buildTerrain, lineOfSight, findPath, T } from '../public/src/sim/terrain.js';
@@ -13,8 +13,12 @@ const men = (s, team) => s.units.filter(u => u.team === team && !u.kind), car = 
 const place = g => {
   g.go({ type: 'squadMove', groups: ['1'], x: 93, y: 180, facing: 0, formation: 'line', spacing: 5 });
   g.go({ type: 'squadMove', groups: ['2'], x: 98, y: 245, facing: -0.3, formation: 'line', spacing: 4 });
-  for (const q of ['1', '2']) g.go({ type: 'focus', groups: [q], mode: 'watch', x: 150, y: 205, r: 38 });
+  g.go({ type: 'killZone', groups: ['1'], x: 150, y: 190, r: 12 }); const z = g.s.scenario.zones[0];
+  g.go({ type: 'killZone', zone: z.id, groups: ['2'] });                  // the second squad joins it
+  g.go({ type: 'killZone', zone: z.id, x: 150, y: 205, r: 38 });          // then it is dragged and sized
 };
+// the player's finger on the button: fire once the first technical is in the zone
+const spring = g => g.run(() => { const c = car(g.s, 'Technical 1'); if (!g.s.scenario.fire && c?.y > 208) g.go({ type: 'openFire' }); });
 
 // The map and the forces
 { const { map, terrain: t, s } = fresh(1);
@@ -37,11 +41,24 @@ const place = g => {
   assert(q.every(u => Math.abs(u.x - 93) < 8 && !u.path.length), 'the squad is in place within a minute');
   g.run(() => !inPrep(s)); assert.equal(s.time, AMBUSH.prep); assert(s.units.every(u => u.lastShot < 0) && men(s, 'blue').every(u => u.y > AMBUSH.start));
   assert.deepEqual([car(s, 'Technical 1').x, car(s, 'Technical 1').y], [x, y]);
-  // Watch: nobody fires until the first technical is in the area (or the convoy has seen someone)
-  g.run(() => s.units.some(u => u.team === 'blue' && u.lastShot > 0)); const t1 = car(s, 'Technical 1');
-  assert(Math.hypot(t1.x - 150, t1.y - 205) <= 42, `held fire until the convoy was in the area (${t1.y})`);
-  g.run(() => s.scenario.phase === 'fight'); assert(s.squads.every(c => c.team !== 'blue' || !c.focus), 'then everyone fires at will');
+  const S = s.scenario, squad = id => s.units.filter(u => u.team === 'blue' && u.squad === id);
+  assert.equal(S.zones.length, 1); assert(men(s, 'blue').every(u => u.focus.zone === S.zones[0].id && u.focus.x === 150 && u.focus.y === 205 && u.focus.r === 38));
+  // nobody fires, even with the convoy in the kill zone, until the order; then the chosen squad starts and the other follows
+  g.go({ type: 'fireFirst', squad: 2 }); g.run(() => S.fire || car(s, 'Technical 1').y > 200);
+  assert(!S.fire && men(s, 'blue').every(u => u.lastShot < 0), 'held fire with the convoy in the zone');
+  g.go({ type: 'openFire' }); g.run(() => men(s, 'blue').some(u => u.lastShot > 0)); const t0 = s.time;
+  assert(squad(1).every(u => u.lastShot < 0)); g.run(() => squad(1).some(u => u.lastShot > 0)); assert(s.time - t0 >= AMBUSH.join, 'the other squad waits for the first shot');
 }
+// Clearing a squad's order removes an unused kill zone; moving the squad keeps the order; the size is limited
+{ const { s, go } = fresh(6), S = s.scenario; go({ type: 'killZone', groups: ['1'], x: 150, y: 200, r: 500 }); assert.equal(S.zones[0].r, AMBUSH.zone.max);
+  go({ type: 'squadMove', groups: ['1'], x: 100, y: 150 }); assert(groupOf(s, '1').focus.zone); go({ type: 'killZone', groups: ['1'], x: 150, y: 120, r: 20 }); assert.equal(S.zones.length, 1); assert.equal(S.zones[0].y, 120);
+  go({ type: 'openFire' }); assert(!S.fire, 'not during preparation'); }
+// Squads facing each other across the area they are suppressing pin and hit one another
+{ let hit = 0; for (let seed = 1; seed <= 3; seed++) { const { s, go, ctx } = fresh(seed); s.units.forEach(u => { if (u.team === 'red') u.alive = u.kind ? u.alive : false; });
+    for (const id of [1, 2]) s.units.filter(u => u.team === 'blue' && u.squad === id).forEach((u, k) => Object.assign(u, { x: id === 1 ? 100 : 150, y: 160 + k * 4, path: [], order: null, facing: id === 1 ? 0 : Math.PI }));
+    for (const q of ['1', '2']) go({ type: 'focus', groups: [q], mode: 'suppress', x: 125, y: 176, r: 12 }); go({ type: 'beginScenario' }); go({ type: 'openFire' }); s.scenario.phase = 'test';
+    for (let i = 0; i < 400; i++) { s.winner = null; step(s, ctx); } hit += s.log.filter(l => /own side/.test(l.msg)).length; assert(men(s, 'blue').some(u => u.ownFire > 0)); }
+  console.log('hit by their own side in 3 x 20 s of crossfire:', hit); assert(hit >= 1 && hit < 40); }
 // Start now ends preparation early; an enemy order does not
 { const { s, go, ctx } = fresh(3); step(s, ctx); go({ type: 'beginScenario' }); assert(!inPrep(s)); step(s, ctx); assert.equal(s.scenario.phase, 'drive'); }
 // Left alone, the convoy drives out of the far end, in order and never bunched up: defeat
@@ -50,8 +67,8 @@ for (const aiLevel of ['easy', 'hard']) { const g = fresh(4, aiLevel), { s } = g
   assert.equal(s.winner, 'red'); assert.match(s.winReason, /got through with 18/); assert(near > 12, `spacing ${near}`); }
 // A prepared ambush wins; men stood in the open can lose. Every fight ends.
 { const ends = { blue: 0, red: 0 };
-  for (let seed = 1; seed <= 4; seed++) { const g = fresh(seed, seed % 2 ? 'normal' : 'hard'); place(g); g.run(); assert.equal(g.s.winner, 'blue', `seed ${seed}: ${g.s.winReason}`); assert(men(g.s, 'blue').filter(u => u.alive).length >= 9); }
-  for (let seed = 1; seed <= 4; seed++) { const g = fresh(seed); g.go({ type: 'beginScenario' }); g.run(); assert(g.s.winner, 'it ends'); ends[g.s.winner]++; }
+  for (let seed = 1; seed <= 4; seed++) { const g = fresh(seed, seed % 2 ? 'normal' : 'hard'); place(g); spring(g); assert.equal(g.s.winner, 'blue', `seed ${seed}: ${g.s.winReason}`); assert(men(g.s, 'blue').filter(u => u.alive).length >= 9); }
+  for (let seed = 1; seed <= 4; seed++) { const g = fresh(seed); g.go({ type: 'beginScenario' }); spring(g); assert(g.s.winner, 'it ends'); ends[g.s.winner]++; }
   console.log('unprepared squads:', ends); }
 // Wiped out: defeat
 { const g = fresh(5); g.go({ type: 'beginScenario' }); step(g.s, g.ctx); for (const u of men(g.s, 'blue')) u.alive = false; g.run(null, 5); assert.equal(g.s.winner, 'red'); }

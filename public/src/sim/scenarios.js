@@ -24,6 +24,8 @@ export const AMBUSH = {
   rush: 4, fast: 11,    // ambushed: the technicals speed up for this long before they stop and fight
   few: 2, beaten: 12,               // this many soldiers still fighting and no technicals, for this many seconds: they are beaten
   limit: 900,           // seconds of fighting before the convoy gives up
+  zone: { min: 10, max: 60, r: 22 },   // the size of a kill zone, metres
+  join: 1, wait: 5, surprise: 12,      // the others fire this long after the first squad's first shot (or after `wait` if it finds nothing to shoot at); how long the ambush bonus lasts
   bound: 20, swap: 9,   // how far a team moves at a time, and how often the moving and firing teams change over
 };
 const ROAD = [[150, 0], [150, 70], [149, 150], [150, 235], [155, 272], [170, 304], [195, 328], [222, 341], [250, 347]];
@@ -58,7 +60,7 @@ export function ambushMap() {
 
 function setupAmbush(state, ctx, { add, spawnForce }) {
   const { start, prep, h, w } = AMBUSH;
-  Object.assign(state.scenario, { prep, phase: 'prep', closed: [[[-10, -10], [w + 10, -10], [w + 10, start], [-10, start]]], exit: [245, 346], contactAt: null, aboard: 0, away: 0 });
+  Object.assign(state.scenario, { prep, phase: 'prep', closed: [[[-10, -10], [w + 10, -10], [w + 10, start], [-10, start]]], exit: [245, 346], zones: [], nextZone: 1, first: null, fire: null, contactAt: null, aboard: 0, away: 0 });
   state.sides = { blue: { role: 'defender', base: null, entries: [] }, red: { role: 'attacker', base: null, entries: [] } };
   state.ai = { team: 'red' };   // the computer's side (difficulty, reactions); scenarioStep runs it, not the Invasion AI
   let sid = spawnForce('blue', { rifle: 1 }, 112, 165, Math.PI, 1)[2];
@@ -85,13 +87,48 @@ const say = (s, msg) => s.log.push({ team: 'all', t: s.time, msg });
 function halt(v) { v.path = []; v.order = null; v.speed = 0; }
 function end(s, team, why) { s.winner = team; s.winReason = why; }
 
+// --- Kill zones and the order to fire (Yusuf, Jan 2) ---
+// A kill zone is a circle on the map that one or more squads lie in wait for. Every squad holds its fire until the
+// player presses Fire (or the enemy shoots first). One squad can be told to shoot first: the others follow its first shot.
+const waiting = (s, z) => s.units.filter(u => u.team === 'blue' && u.alive && u.focus?.zone === z.id);
+function setZone(s, z) { for (const g of s.squads.flatMap(q => [q, ...(q.teams || [])]).concat(s.units)) if (g.focus?.zone === z.id) Object.assign(g.focus, { x: z.x, y: z.y, r: z.r }); }
+function dropZones(s) { const S = s.scenario; if (S.zones.length) S.zones = S.zones.filter(z => waiting(s, z).length); }
+function ambushCommand(s, c) {
+  const S = s.scenario, R = AMBUSH.zone, clampTo = (v, a, b) => Math.max(a, Math.min(b, v)); if (c.team !== 'blue') return false;
+  if (c.type === 'killZone') {   // zone: an existing one (to join, move or size it); groups: who lies in wait for it
+    let z = S.zones.find(q => q.id === c.zone);
+    if (!z) { if (!Number.isFinite(c.x + c.y) || !c.groups?.length) return true; z = { id: S.nextZone++, r: R.r }; S.zones.push(z); }
+    if (Number.isFinite(c.x + c.y)) { z.x = clampTo(c.x, 0, AMBUSH.w); z.y = clampTo(c.y, 0, AMBUSH.h); }
+    if (Number.isFinite(c.r)) z.r = clampTo(c.r, R.min, R.max);
+    for (const key of c.groups || []) { const g = groupOf(s, key), sq = s.squads.find(q => q.id === parseInt(key, 10)); if (!g || sq?.team !== 'blue') continue;
+      for (const t of g.teams || []) t.focus = null;
+      if (g !== sq) sq.focus = null;
+      const f = () => ({ x: z.x, y: z.y, r: z.r, mode: 'watch', zone: z.id }); g.focus = f();
+      for (const id of g.unitIds) { const u = s.units.find(v => v.id === id); if (u?.alive) Object.assign(u, { focus: f(), supStopped: false, supActive: false }); } }
+    setZone(s, z); dropZones(s); return true;
+  }
+  if (c.type === 'fireFirst') { S.first = s.squads.some(q => q.team === 'blue' && q.id === c.squad) ? c.squad : null; return true; }
+  if (c.type === 'openFire') { if (!S.fire && !inPrep(s)) openFire(s, S.first); return true; }
+  return false;
+}
+function openFire(s, first) {
+  const S = s.scenario, q = first != null && s.squads.find(a => a.id === first), able = q && q.unitIds.some(id => s.units.some(u => u.id === id && active(u)));
+  S.fire = { at: s.time, first: able ? first : null, rest: able ? s.time + AMBUSH.wait : s.time };
+  say(s, able ? `Fire! ${q.name} shoots first` : 'Fire! Every squad opens up');
+}
+export const holdsFire = (s, u) => { const F = s.scenario.fire; return F !== undefined && u.team === 'blue' && (!F || (s.time < F.rest && u.squad !== F.first)); };
+export const ambushBonus = s => { const F = s.scenario?.fire; return !!F && s.time < F.rest + AMBUSH.surprise; };
+
 function stepAmbush(s, ctx) {
   const S = s.scenario, unit = id => s.units.find(u => u.id === id);
+  if (s.tick % 10 === 0) { dropZones(s); for (const z of S.zones) for (const u of waiting(s, z)) if (!S.fire && !u.path.length && !u.order) u.facing = Math.atan2(z.y - u.y, z.x - u.x); }   // in place: look at the kill zone
   if (inPrep(s)) return;
+  if (S.fire?.first != null && s.time < S.fire.rest) for (const u of s.units) if (u.squad === S.fire.first && u.team === 'blue' && u.lastShot >= S.fire.at) S.fire.rest = Math.min(S.fire.rest, u.lastShot + AMBUSH.join);
   if (S.phase === 'prep') { S.phase = 'drive'; S.began = s.time; say(s, 'The convoy is on its way'); }
   if (s.tick % 10) return;
   const cars = S.vehicles.map(unit).filter(v => v && v.alive), truck = unit(S.truck);
   const shots = s.units.some(u => u.team === 'blue' && u.lastShot >= S.began && s.time - u.lastShot < 1 && cars.concat(s.units.filter(e => e.team === 'red' && active(e) && !e.mounted)).some(v => Math.hypot(v.x - u.x, v.y - u.y) < AMBUSH.hear));
+  if (!S.fire && s.units.some(u => u.team === 'red' && u.lastShot >= S.began)) { openFire(s, null); S.fire.seen = true; say(s, 'The enemy has seen you and fired first'); }
   const lost = cars.length + S.away < S.vehicles.length && S.phase === 'drive';
   if (shots || lost || cars.some(v => v.targetId != null || v.hp < 100)) { S.contactAt = s.time; S.alarm ??= s.time + 1.2 * level(s).react; }
 
@@ -115,10 +152,7 @@ function stepAmbush(s, ctx) {
   if (S.phase === 'drive' && S.alarm != null && s.time >= S.alarm) {
     S.phase = 'fight'; S.teams = {}; S.rush = s.time + AMBUSH.rush; if (truck?.alive) halt(truck);
     if (truck?.alive && ridersOf(s, truck).length) unloadTruck(s, ctx, [[String(truck.squad), groupOf(s, String(truck.squad))]]);
-    // the trap is sprung: squads told to watch an area stop waiting for it and fire at whatever they see
-    for (const q of s.squads) if (q.team === 'blue') for (const f of [q, ...q.teams]) if (f.focus?.mode === 'watch') f.focus = null;
-    for (const u of s.units) if (u.team === 'blue' && u.focus?.mode === 'watch') u.focus = null;
-    say(s, 'The convoy has stopped. Every squad can fire at will');
+    say(s, 'The convoy has stopped');
   }
   if (S.phase === 'fight') {
     if (S.rush && s.time >= S.rush) { S.rush = 0; cars.filter(v => v.technical).forEach(halt); }   // the technicals try to drive clear before they stop and fight
@@ -175,12 +209,14 @@ function fight(s, ctx, S) {
 
 export const SCENARIOS = {
   ambush: {
-    name: 'Ambush', setup: setupAmbush, step: stepAmbush, map: ambushMap, rules: AMBUSH,
+    name: 'Ambush', setup: setupAmbush, command: ambushCommand, step: stepAmbush, map: ambushMap, rules: AMBUSH,
     about: 'A road through a forest. Place your rifle squad and RPG-7 team, then stop the convoy before it gets through.',
-    brief: 'Place your two squads before the convoy comes: two technicals, then a truck full of soldiers. Watch area makes a squad hold its fire until the enemy drives into the area.',
+    brief: 'Place your two squads. Select one, press Ambush and drag out its kill zone on the road. Nobody shoots until you press Fire.',
+    squads: [[null, 'Everyone'], [1, 'Rifle squad'], [2, 'RPG-7 squad']],   // who can be told to shoot first
     view: { x: 138, y: 212, w: 190, h: 300 },
   },
 };
 export const scenarioRules = s => s.scenario ? SCENARIOS[s.scenario.id].rules : null;
 export function setupScenario(state, ctx, id, make) { state.scenario = { id }; SCENARIOS[id].setup(state, ctx, make); }
 export function scenarioStep(state, ctx) { if (!state.winner) SCENARIOS[state.scenario.id].step(state, ctx); }
+export const scenarioCommand = (state, c) => !!SCENARIOS[state.scenario.id].command?.(state, c);
