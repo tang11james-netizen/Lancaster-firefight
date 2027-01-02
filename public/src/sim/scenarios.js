@@ -24,7 +24,7 @@ export const AMBUSH = {
   rush: 4, fast: 11,    // ambushed: the technicals speed up for this long before they stop and fight
   few: 2, beaten: 12,               // this many soldiers still fighting and no technicals, for this many seconds: they are beaten
   limit: 900,           // seconds of fighting before the convoy gives up
-  zone: { min: 10, max: 60, r: 22 },   // the size of a kill zone, metres
+  zone: { min: 5, max: 60, hw: 14, hh: 22 },   // a kill zone's half width and half height, metres: limits, and the size a tap gives
   join: 1, wait: 5, surprise: 12,      // the others fire this long after the first squad's first shot (or after `wait` if it finds nothing to shoot at); how long the ambush bonus lasts
   bound: 20, swap: 9,   // how far a team moves at a time, and how often the moving and firing teams change over
 };
@@ -88,22 +88,22 @@ function halt(v) { v.path = []; v.order = null; v.speed = 0; }
 function end(s, team, why) { s.winner = team; s.winReason = why; }
 
 // --- Kill zones and the order to fire (Yusuf, Jan 2) ---
-// A kill zone is a circle on the map that one or more squads lie in wait for. Every squad holds its fire until the
+// A kill zone is a rectangle on the map that one or more squads lie in wait for. Every squad holds its fire until the
 // player presses Fire (or the enemy shoots first). One squad can be told to shoot first: the others follow its first shot.
 const waiting = (s, z) => s.units.filter(u => u.team === 'blue' && u.alive && u.focus?.zone === z.id);
-function setZone(s, z) { for (const g of s.squads.flatMap(q => [q, ...(q.teams || [])]).concat(s.units)) if (g.focus?.zone === z.id) Object.assign(g.focus, { x: z.x, y: z.y, r: z.r }); }
+function setZone(s, z) { for (const g of s.squads.flatMap(q => [q, ...(q.teams || [])]).concat(s.units)) if (g.focus?.zone === z.id) Object.assign(g.focus, { x: z.x, y: z.y, hw: z.hw, hh: z.hh }); }
 function dropZones(s) { const S = s.scenario; if (S.zones.length) S.zones = S.zones.filter(z => waiting(s, z).length); }
 function ambushCommand(s, c) {
   const S = s.scenario, R = AMBUSH.zone, clampTo = (v, a, b) => Math.max(a, Math.min(b, v)); if (c.team !== 'blue') return false;
   if (c.type === 'killZone') {   // zone: an existing one (to join, move or size it); groups: who lies in wait for it
     let z = S.zones.find(q => q.id === c.zone);
-    if (!z) { if (!Number.isFinite(c.x + c.y) || !c.groups?.length) return true; z = { id: S.nextZone++, r: R.r }; S.zones.push(z); }
+    if (!z) { if (!Number.isFinite(c.x + c.y) || !c.groups?.length) return true; z = { id: S.nextZone++, hw: R.hw, hh: R.hh }; S.zones.push(z); }
     if (Number.isFinite(c.x + c.y)) { z.x = clampTo(c.x, 0, AMBUSH.w); z.y = clampTo(c.y, 0, AMBUSH.h); }
-    if (Number.isFinite(c.r)) z.r = clampTo(c.r, R.min, R.max);
+    if (Number.isFinite(c.hw + c.hh)) { z.hw = clampTo(c.hw, R.min, R.max); z.hh = clampTo(c.hh, R.min, R.max); }
     for (const key of c.groups || []) { const g = groupOf(s, key), sq = s.squads.find(q => q.id === parseInt(key, 10)); if (!g || sq?.team !== 'blue') continue;
       for (const t of g.teams || []) t.focus = null;
       if (g !== sq) sq.focus = null;
-      const f = () => ({ x: z.x, y: z.y, r: z.r, mode: 'watch', zone: z.id }); g.focus = f();
+      const f = () => ({ x: z.x, y: z.y, hw: z.hw, hh: z.hh, mode: 'watch', zone: z.id }); g.focus = f();
       for (const id of g.unitIds) { const u = s.units.find(v => v.id === id); if (u?.alive) Object.assign(u, { focus: f(), supStopped: false, supActive: false }); } }
     setZone(s, z); dropZones(s); return true;
   }

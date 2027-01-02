@@ -22,7 +22,7 @@ import { makeTracks } from './sim/tracks.js';
 import { setupMuster } from './muster-ui.js';
 import { loadDemInBrowser } from './sim/dem.js';
 import { cropSmall } from './sim/smallmap.js';
-import { SCENARIOS } from './sim/scenarios.js';
+import { SCENARIOS, AMBUSH } from './sim/scenarios.js';
 import { setupScenarioBar, replayAsked } from './scenario-ui.js';
 
 let TEAM = 'blue';   // the side this page plays: blue defends, red attacks (two-player games)
@@ -529,13 +529,23 @@ async function start() {
   // it is suppressing, else the way it faces.
   const sectors = () => mySquads().map(sq => { const men = sq.unitIds.map(id => st_().units.find(u => u.id === id)).filter(u => u && u.alive && !u.kind); if (!men.length || men.some(u => u.path.length)) return null;
     const c = squadCentre(st_(), sq), f = men.find(u => u.focus)?.focus, sel = [...selGroups].some(k => parseInt(k, 10) === sq.id), d = f ? Math.hypot(f.x - c[0], f.y - c[1]) : 0;
-    if (f && d > f.r + 2) return { x: c[0], y: c[1], r: Math.sqrt(d * d - f.r * f.r), a: Math.atan2(f.y - c[1], f.x - c[0]), half: Math.asin(f.r / d), red: f.mode === 'suppress', sel };
+    if (f?.hw && (Math.abs(f.x - c[0]) > f.hw || Math.abs(f.y - c[1]) > f.hh)) {   // to the two outermost corners of its kill zone
+      const a = Math.atan2(f.y - c[1], f.x - c[0]), q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => { const x = f.x + i * f.hw, y = f.y + j * f.hh, b = Math.atan2(y - c[1], x - c[0]) - a; return [x, y, Math.atan2(Math.sin(b), Math.cos(b))]; }).sort((m, n) => m[2] - n[2]);
+      return { pts: [c, q[0], q[3]], sel }; }
+    if (f && !f.hw && d > f.r + 2) return { x: c[0], y: c[1], r: Math.sqrt(d * d - f.r * f.r), a: Math.atan2(f.y - c[1], f.x - c[0]), half: Math.asin(f.r / d), red: f.mode === 'suppress', sel };
     return { x: c[0], y: c[1], r: 45, a: Math.atan2(men.reduce((n, u) => n + Math.sin(u.facing), 0), men.reduce((n, u) => n + Math.cos(u.facing), 0)), half: Math.PI / 6, sel }; }).filter(Boolean);
-  // Kill zones: drag the middle to move one, the dot on its edge to size it. Not once the shooting has started.
+  // Kill zones: drag the middle to move one, a corner to size it. Not once the shooting has started.
   const zones = () => (mode.scenario && st_().scenario.zones || []).filter(z => st_().units.some(u => u.team === TEAM && u.alive && u.focus?.zone === z.id));
   const zoneOpen = () => !st_().scenario?.fire && !st_().winner;
-  const zoneAt = (sx, sy, rad) => { if (!zoneOpen()) return null; for (const z of zones()) for (const size of [true, false]) { const [x, y] = R.worldToScreen(z.x + (size ? z.r : 0), z.y); if (Math.hypot(sx - x, sy - y) < rad) { const [wx, wy] = R.screenToWorld(sx, sy); return { id: z.id, size, dx: z.x - wx, dy: z.y - wy, x: z.x, y: z.y, off: z.r - Math.hypot(wx - z.x, wy - z.y) }; } } return null; };
-  const moveZone = (h, wx, wy) => send({ type: 'killZone', zone: h.id, ...(h.size ? { r: Math.hypot(wx - h.x, wy - h.y) + h.off } : { x: wx + h.dx, y: wy + h.dy }) });
+  // The rectangle between a fixed corner and the pointer, kept within the allowed sizes.
+  const zoneBox = (ax, ay, wx, wy) => { const Z = AMBUSH.zone, half = (a, b) => Math.max(Z.min, Math.min(Z.max, Math.abs(b - a) / 2)), hw = half(ax, wx), hh = half(ay, wy); return { x: ax + (wx < ax ? -hw : hw), y: ay + (wy < ay ? -hh : hh), hw, hh }; };
+  const zoneAt = (sx, sy, rad) => { if (!zoneOpen()) return null; const [wx, wy] = R.screenToWorld(sx, sy); let best = null, bd = rad;
+    for (const z of zones()) for (const [i, j] of [[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]]) { const px = z.x + i * z.hw, py = z.y + j * z.hh, [x, y] = R.worldToScreen(px, py), d = Math.hypot(sx - x, sy - y); if (d < bd) { bd = d; best = { id: z.id, size: !!i, dx: px - wx, dy: py - wy, ax: z.x - i * z.hw, ay: z.y - j * z.hh }; } }
+    return best; };
+  const moveZone = (h, wx, wy) => send({ type: 'killZone', zone: h.id, ...(h.size ? zoneBox(h.ax, h.ay, wx + h.dx, wy + h.dy) : { x: wx + h.dx, y: wy + h.dy }) });
+  // drawing a new one, from corner to corner (a press without a drag: the usual size, or joins the one pressed)
+  const drawingZone = () => inScenario && focusPlace === 'watch';
+  const zoneDrawn = f => f.wx != null && Math.hypot(f.wx - f.x, f.wy - f.y) * R.cam.zoom > 10 ? zoneBox(f.x, f.y, f.wx, f.wy) : null;
   const missions = () => myGroups().filter(([, g]) => g.kind === 'gun' || g.kind === 'mortar').map(([key, g]) => { const u = gunOfGroup(st_(), g); if (!u || !u.alive || !u.mission) return null;
     const m = u.mission, c = gunSpot(u), area = missionArea(u, m);
     return { x: m.x, y: m.y, r: m.r, ...area, spotter: m.spotter, mode: 'fire', n: m.left, key, c, sel: selGroups.has(key), danger: dangerClose(m.x, m.y, area.spread) }; }).filter(Boolean);
@@ -561,7 +571,7 @@ async function start() {
       : mode === 'smoke' ? `Smoke: ${touch ? 'tap' : 'click'} where to throw it, drag out to cover a wider area (2 or 3 grenades). Thrown up to ${SMOKE.range} m; a squad's grenadier fires smoke up to ${GL.range} m.${touch ? '' : ' Esc cancels.'}`
       : mode === 'watch' && inScenario ? (touch ? 'Ambush: touch the road and drag out the kill zone. Or tap a kill zone to share it.' : 'Ambush: press on the road and drag out the kill zone. Or click a kill zone to share it. Esc cancels.')
       : (mode === 'watch' ? 'Watch: ' : 'Suppress: ') + (touch ? 'tap the area (drag to size it)' : 'click the area (drag to size it). Esc cancels.'); };
-  const fR0 = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? 25 : focusPlace === 'smoke' ? 4 : inScenario && focusPlace === 'watch' ? 22 : 12, fRmax = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? (selGun() ? artSel().maxR : GUN.maxR) : focusPlace === 'smoke' ? SMOKE.maxArea : inScenario && focusPlace === 'watch' ? 60 : 40, fRmin = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? (selGun() ? artSel().minR : GUN.minR) : focusPlace === 'smoke' ? 4 : inScenario && focusPlace === 'watch' ? 10 : 5;
+  const fR0 = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? 25 : focusPlace === 'smoke' ? 4 : 12, fRmax = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? (selGun() ? artSel().maxR : GUN.maxR) : focusPlace === 'smoke' ? SMOKE.maxArea : 40, fRmin = () => focusPlace === 'supply' ? 5 : focusPlace === 'fire' ? (selGun() ? artSel().minR : GUN.minR) : focusPlace === 'smoke' ? 4 : 5;
   // artillery: the selected gun, how many rounds the next fire mission has, and whether a spot is far enough from it
   let artyRounds = 6, artyAmmo = 'he', supplyAmmo = 'he', drawLine = null;   // drawLine: the wire / mine line being drawn
   // combat engineer groups selected, and the line being drawn: where it is fine to lay
@@ -586,9 +596,9 @@ async function start() {
   const smokeReach = (x, y) => smokers().some(u => (u.smoke > 0 && Math.hypot(u.x - x, u.y - y) <= SMOKE.range && throwClear(terrain, u, x, y)) || (u.glSmoke > 0 && glReach(terrain, u, x, y)));
   const endFocus = () => { focusPlace = null; focusDrag = null; drawLine = null; $('focusHint').hidden = true; $('cancelMission').hidden = true; };
   const sendFocus = (x, y, r) => {
-    if (inScenario && focusPlace === 'watch') {   // a tap inside a kill zone joins it; anything else is a new one
-      const z = r === fR0() && zones().find(q => Math.hypot(q.x - x, q.y - y) < q.r);
-      send({ type: 'killZone', groups: selKeys(), ...(z ? { zone: z.id } : { x, y, r }) }); endFocus(); updatePanel(); return;
+    if (drawingZone()) {
+      const box = focusDrag && zoneDrawn(focusDrag), z = !box && zones().find(q => Math.abs(q.x - x) < q.hw && Math.abs(q.y - y) < q.hh);
+      send({ type: 'killZone', groups: selKeys(), ...(z ? { zone: z.id } : box || { x, y }) }); endFocus(); updatePanel(); return;
     }
     if (focusPlace === 'passengers') {
       const v = selTrucks()[0];
@@ -659,6 +669,7 @@ async function start() {
     if (drag.b === 'zone') { moveZone(drag.z, wx, wy); return; }
     if (drag.b === 'edit') { moveEdit(wx, wy); canvas.style.cursor = 'grabbing'; return; }
     if (drag.b === 'draw') { drawAdd(wx, wy); return; }
+    if (drag.b === 'focus' && drawingZone()) { if (focusDrag) Object.assign(focusDrag, { wx, wy }); return; }
     if (drag.b === 'focus') { if (focusDrag) focusDrag.r = Math.max(fRmin(), Math.min(fRmax(), Math.hypot(wx - focusDrag.x, wy - focusDrag.y) || fR0())); return; }
     if (drag.b === 'pin') return;
     if (Math.hypot(e.offsetX - drag.sx, e.offsetY - drag.sy) > 5) drag.moved = true;
@@ -706,6 +717,7 @@ async function start() {
       R.cam.x -= (mx - tg.mx) / R.cam.zoom; R.cam.y -= (my - tg.my) / R.cam.zoom;           // two-finger pan
       tg.d = d; tg.mx = mx; tg.my = my;
     } else if (tg.mode === 'draw') { drawAdd(...R.screenToWorld(...ts[0]));
+    } else if (tg.mode === 'focus' && drawingZone()) { const [wx, wy] = R.screenToWorld(...ts[0]); Object.assign(focusDrag, { wx, wy });
     } else if (tg.mode === 'focus') { const [wx, wy] = R.screenToWorld(...ts[0]); const d = Math.hypot(wx - focusDrag.x, wy - focusDrag.y); if (d > 3) focusDrag.r = Math.max(fRmin(), Math.min(fRmax(), d));
     } else if (tg.mode === 'zone') { moveZone(tg.z, ...R.screenToWorld(...ts[0]));
     } else if (tg.mode === 'edit') { moveEdit(...R.screenToWorld(...ts[0]));
@@ -1136,7 +1148,7 @@ async function start() {
     tracks.update(st.units, u => u.team === TEAM || liveVisible.has(u.id));
     const marks = edit ? [{ ...markerOf(edit.key, edit.over), active: true, bad: !!(edit.route && !edit.route.ok) }, ...selectedMarkers().filter(m => m.key !== edit.key)] : preview ? preview.map(m => ({ ...m, active: true })) : selectedMarkers();
     const fm = focusMarks();
-    if (focusDrag) {
+    if (focusDrag && !drawingZone()) {
       const eligible = focusPlace === 'fire' ? gunsInRange(focusDrag.x,focusDrag.y) : [];
       const fire = focusPlace === 'fire' && (eligible[0] || selGun());
       const spotter = fire ? spotterAt(focusDrag.x, focusDrag.y) : null, gc = fire ? gunSpot(fire) : null;
@@ -1146,7 +1158,7 @@ async function start() {
     for (const v of selTrucks()) if (v.trip?.drop) fm.push({...v.trip.drop,mode:'passengers',sel:true,r:6});
     if (focusDrag && focusPlace === 'supply') { const f = fm[fm.length - 1]; f.n = 0; f.ammo = supplyAmmo; f.bad = !dropOk(focusDrag.x, focusDrag.y); }
     const throwRings = focusPlace === 'smoke' ? smokers().map(u => [u.x, u.y, u.glSmoke > 0 ? GL.range : SMOKE.range]) : focusPlace === 'fire' ? selGuns().map(u => [...gunSpot(u), artOf(u).minRange]) : focusPlace === 'supply' && !freeDrop(supplyAmmo) ? myGunSpots().map(p => [...p, SUPPLY.dropRange]) : [];
-    R.draw(st, { planning:plans.view(), logistics:plans.routesShown(), tracks: tracks.segs, selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: inScenario ? [] : cones(), sectors: inScenario ? sectors() : [], zones: zones().map(z => ({ ...z, edit: zoneOpen() })), focus: fm, killZone: inScenario, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view(),
+    R.draw(st, { planning:plans.view(), logistics:plans.routesShown(), tracks: tracks.segs, selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: inScenario ? [] : cones(), sectors: inScenario ? sectors() : [], zones: [...zones().map(z => ({ ...z, edit: zoneOpen() })), ...(focusDrag && drawingZone() ? [zoneDrawn(focusDrag)].filter(Boolean) : [])], focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view(),
       drawLine: drawLine && drawLine.length ? { pts: drawLine, what: focusPlace, bad: drawLine.length > 1 && !lineOk(terrain, drawLine), len: lineLength(drawLine) } : null,
       jobs: mySquads().flatMap(sq => [sq, ...(sq.teams || [])]).filter(g => g.job).map(g => g.job) });
     orders.draw(st);

@@ -13,9 +13,9 @@ const men = (s, team) => s.units.filter(u => u.team === team && !u.kind), car = 
 const place = g => {
   g.go({ type: 'squadMove', groups: ['1'], x: 93, y: 180, facing: 0, formation: 'line', spacing: 5 });
   g.go({ type: 'squadMove', groups: ['2'], x: 98, y: 245, facing: -0.3, formation: 'line', spacing: 4 });
-  g.go({ type: 'killZone', groups: ['1'], x: 150, y: 190, r: 12 }); const z = g.s.scenario.zones[0];
+  g.go({ type: 'killZone', groups: ['1'], x: 150, y: 190, hw: 12, hh: 12 }); const z = g.s.scenario.zones[0];
   g.go({ type: 'killZone', zone: z.id, groups: ['2'] });                  // the second squad joins it
-  g.go({ type: 'killZone', zone: z.id, x: 150, y: 205, r: 38 });          // then it is dragged and sized
+  g.go({ type: 'killZone', zone: z.id, x: 150, y: 205, hw: 30, hh: 38 });  // then it is dragged and sized
 };
 // the player's finger on the button: fire once the first technical is in the zone
 const spring = g => g.run(() => { const c = car(g.s, 'Technical 1'); if (!g.s.scenario.fire && c?.y > 208) g.go({ type: 'openFire' }); });
@@ -42,7 +42,7 @@ const spring = g => g.run(() => { const c = car(g.s, 'Technical 1'); if (!g.s.sc
   g.run(() => !inPrep(s)); assert.equal(s.time, AMBUSH.prep); assert(s.units.every(u => u.lastShot < 0) && men(s, 'blue').every(u => u.y > AMBUSH.start));
   assert.deepEqual([car(s, 'Technical 1').x, car(s, 'Technical 1').y], [x, y]);
   const S = s.scenario, squad = id => s.units.filter(u => u.team === 'blue' && u.squad === id);
-  assert.equal(S.zones.length, 1); assert(men(s, 'blue').every(u => u.focus.zone === S.zones[0].id && u.focus.x === 150 && u.focus.y === 205 && u.focus.r === 38));
+  assert.equal(S.zones.length, 1); assert(men(s, 'blue').every(u => u.focus.zone === S.zones[0].id && u.focus.x === 150 && u.focus.y === 205 && u.focus.hw === 30 && u.focus.hh === 38));
   // nobody fires, even with the convoy in the kill zone, until the order; then the chosen squad starts and the other follows
   g.go({ type: 'fireFirst', squad: 2 }); g.run(() => S.fire || car(s, 'Technical 1').y > 200);
   assert(!S.fire && men(s, 'blue').every(u => u.lastShot < 0), 'held fire with the convoy in the zone');
@@ -50,8 +50,8 @@ const spring = g => g.run(() => { const c = car(g.s, 'Technical 1'); if (!g.s.sc
   assert(squad(1).every(u => u.lastShot < 0)); g.run(() => squad(1).some(u => u.lastShot > 0)); assert(s.time - t0 >= AMBUSH.join, 'the other squad waits for the first shot');
 }
 // Clearing a squad's order removes an unused kill zone; moving the squad keeps the order; the size is limited
-{ const { s, go } = fresh(6), S = s.scenario; go({ type: 'killZone', groups: ['1'], x: 150, y: 200, r: 500 }); assert.equal(S.zones[0].r, AMBUSH.zone.max);
-  go({ type: 'squadMove', groups: ['1'], x: 100, y: 150 }); assert(groupOf(s, '1').focus.zone); go({ type: 'killZone', groups: ['1'], x: 150, y: 120, r: 20 }); assert.equal(S.zones.length, 1); assert.equal(S.zones[0].y, 120);
+{ const { s, go } = fresh(6), S = s.scenario; go({ type: 'killZone', groups: ['1'], x: 150, y: 200, hw: 500, hh: 1 }); assert.deepEqual([S.zones[0].hw, S.zones[0].hh], [AMBUSH.zone.max, AMBUSH.zone.min]);
+  go({ type: 'squadMove', groups: ['1'], x: 100, y: 150 }); assert(groupOf(s, '1').focus.zone); go({ type: 'killZone', groups: ['1'], x: 150, y: 120, hw: 20, hh: 20 }); assert.equal(S.zones.length, 1); assert.equal(S.zones[0].y, 120);
   go({ type: 'openFire' }); assert(!S.fire, 'not during preparation'); }
 // Squads facing each other across the area they are suppressing pin and hit one another
 { let hit = 0; for (let seed = 1; seed <= 3; seed++) { const { s, go, ctx } = fresh(seed); s.units.forEach(u => { if (u.team === 'red') u.alive = u.kind ? u.alive : false; });

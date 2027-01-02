@@ -591,8 +591,8 @@ soldiers, weapons and AI as Invasion. Pick Easy, Normal or Hard there too.
 minutes to place them (men walk faster while you set up; **Start now** skips the rest). Then a convoy drives
 down the road: two technicals, then a truck full of soldiers. Trees hide men who keep still.
 
-Select a squad, press **Ambush** and drag out its **kill zone** on the road. Drag its middle to move it and the dot on its
-edge to size it, or press Ambush and tap a kill zone to have another squad share it. Nobody shoots until you press
+Select a squad, press **Ambush** and drag out its **kill zone**, a rectangle, on the road. Drag its middle to move it and a
+corner to size it, or press Ambush and tap a kill zone to have another squad share it. Nobody shoots until you press
 **Fire** (Enter), or the enemy sees you and shoots first. **Shoots first** picks the squad that starts; the other joins
 in after its first shot. Squads on opposite sides of the road can pin and hit each other.
 

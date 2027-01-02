@@ -87,6 +87,20 @@ terrain.type.fill(T.OPEN);
   run(s,190);
   assert(men.slice(1).every(u=>u.x>110 && !u.order),'survivors finish the move');
 }
+// Jan 2 (Yusuf): widening a wedge or a line on the march: nobody walks back, and they still spread out to the new shape.
+for (const form of ['arrow','line']) for (const how of ['spacing','squadMove']) {
+  const {s,men,groups}=setup('blue',form);
+  cmd(s,'blue','squadMove',{groups,x:160,y:0,facing:0,formation:form,spacing:3});
+  run(s,20);
+  cmd(s,'blue',how,{groups,spacing:7,x:160,y:0,facing:0});
+  let back=0, wide=false; const best=men.map(u=>u.x);
+  for (let i=0;i<20*400 && men[0].order?.lead && men[0].x<135;i++) {
+    step(s,ctx); men.forEach((u,k)=>{best[k]=Math.max(best[k],u.x); back=Math.max(back,best[k]-u.x);});
+    const L=men[0], slots=formationSlots(form,9,0,0,0,7);
+    if (men.slice(1).every(u=>u.order?.follow===L.id && Math.hypot(u.x-L.x-slots[u.order.rank][0]+slots[0][0],u.y-L.y-slots[u.order.rank][1]+slots[0][1])<1.5)) { if (!wide) console.log(form,how,'widened by x',Math.round(L.x),'furthest step back',back.toFixed(2)); wide=true; }
+  }
+  assert(wide,form+' reaches its new width on the march'); assert(back<.3,form+' walked back '+back);
+}
 console.log('Both sides keep all four formations, retain waypoints and regroup after losses and shelling');
 
 const box=x=>[[x-50,-50],[x+50,-50],[x+50,50],[x-50,50]];
