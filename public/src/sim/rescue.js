@@ -21,7 +21,7 @@ export function shotCasualty(s,u,from,protectedHit=shelteredShot(s,u,from)) {
   Object.assign(u,{alive:false,hp:0,focus:null,targetId:null,work:null,board:null,runner:null,demolition:null});
   if(!fatal) {
     u.casualty={phase:'down',until:s.time+300,threat:Math.atan2(from.y-u.y,from.x-u.x)};
-    say(s,u.team,u.name+' down · 5 min to reach with two medics');
+    say(s,u.team,u.name+(s.scenario ? ' is down, out of the fight' : ' down · 5 min to reach with two medics'));
   } else say(s,u.team,u.name+' was killed');
 }
 

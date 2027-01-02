@@ -78,8 +78,9 @@ export function pointInPoly(x, y, P) {
 const centre = P => [P.reduce((a, p) => a + p[0], 0) / P.length, P.reduce((a, p) => a + p[1], 0) / P.length];
 const r1 = v => Math.round(v * 10) / 10;
 // The opening preparation time (Dec 16): true while it runs.
-export const inPrep = state => !!(state.invasion && state.invasion.prep && state.time < state.invasion.prep && !state.winner);
-export const prepLeft = state => inPrep(state) ? state.invasion.prep - state.time : 0;
+const prepEnd = state => state.invasion?.prep || state.scenario?.prep || 0;   // (a scenario has its own preparation time)
+export const inPrep = state => state.time < prepEnd(state) && !state.winner;
+export const prepLeft = state => inPrep(state) ? prepEnd(state) - state.time : 0;
 // During preparation the attackers' units stay where they are (they can still be bought, given orders and planned).
 export const frozen = (state, u) => inPrep(state) && u.team === roleTeam(state, 'attacker');
 export const roleTeam = (state, role) => { for (const [t, s] of Object.entries(state.sides || {})) if (s.role === role) return t; return role === 'defender' ? 'blue' : 'red'; };

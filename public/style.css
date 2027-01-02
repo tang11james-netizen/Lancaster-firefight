@@ -371,3 +371,15 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #prepSight button {flex:1;font-size:13px;font-weight:600}
 #prepSight button.active {background:#06686e}
 #sightCaption {display:block;color:#115d64;line-height:1.4;margin:4px 2px}
+
+/* Scenarios: no money, orders or logistics; one strip with the brief, the clock and the result. */
+.scenario #topbar :is(#funds, #ordersBtn, #logiBtn, #clock), .phone.scenario #topbar #ordersBtn { display: none; }
+#scenarioBar { position: fixed; z-index: 6; top: calc(var(--bar, 44px) + 10px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(720px, calc(100vw - 20px)); box-sizing: border-box;
+  display: flex; align-items: center; gap: 12px; padding: 8px 12px; font-size: 14px; line-height: 1.35; background: #faf8f0; color: #24302a; border: 1px solid #8a8470; border-radius: 8px; }
+#scenarioBar b { white-space: nowrap; font-size: 15px; font-variant-numeric: tabular-nums; }
+#scenarioBar button { font: inherit; white-space: nowrap; min-height: 40px; padding: 6px 14px; border-radius: 7px; border: 1px solid #8a8470; background: #fff; cursor: pointer; }
+#scenarioBar button.go { background: #44607a; color: #fff; border-color: #34495d; font-weight: 600; }
+#scenarioBar button[hidden] { display: none; }
+#scenarioBar.over { border: 2px solid #2f6b45; } #scenarioBar.over b { font-size: 20px; color: #2f6b45; }
+#scenarioBar.lost { border-color: #a3301f; } #scenarioBar.lost b { color: #a3301f; }
+@media (max-width: 620px) { #scenarioBar { flex-wrap: wrap; width: calc(100vw - 20px); gap: 6px 10px; font-size: 13px; } #scenarioBar span { order: 3; flex-basis: 100%; } #scenarioBar b { flex: 1; } }

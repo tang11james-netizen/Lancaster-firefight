@@ -87,7 +87,7 @@ export function buildTerrain(map) {
     }
     for (let i = 0; i < count.length; i++) if (count[i] < voidBounds.length) type[i] = T.VOID;
   }
-  for (const wd of map.woods) fillPoly(wd.poly, (cx, cy) => set(cx, cy, T.WOOD, TREE_HEIGHT));
+  for (const wd of map.woods) fillPoly(wd.poly, (cx, cy) => set(cx, cy, T.WOOD, wd.open ? 0 : TREE_HEIGHT));
   for (const wt of map.water) fillPoly(wt.poly, (cx, cy) => set(cx, cy, T.WATER, 0));
   for (const r of map.rivers) if (r.kind === 'river' || r.kind === 'canal') strokeLine(r.line, r.width / 2, (cx, cy) => set(cx, cy, T.WATER, 0));
   for (const r of map.rails) if (!r.bridge && r.kind !== 'tram') strokeLine(r.line, 1.8, (cx, cy) => set(cx, cy, T.RAIL, 0));
@@ -111,7 +111,7 @@ export function buildTerrain(map) {
   const deckVeh = Uint8Array.from(deckVehL), deckRail = Uint8Array.from(deckRailL);
   for (const b of bridges) for (const p of [b.line[0], b.line[b.line.length - 1]]) if (ends.get(ek(p)) === 1)
     strokeLine([p, p], b.rad + CELL * 0.75, (cx, cy) => { if (inside(cx, cy) && deckId[cy * w + cx] >= 0) ramp[cy * w + cx] = 1; });
-  for (const tr of map.trees) strokeLine([[tr.x, tr.y], [tr.x, tr.y]], 1.5, (cx, cy) => set(cx, cy, T.TREE, TREE_HEIGHT));
+  for (const tr of map.trees) if (!tr.wood) strokeLine([[tr.x, tr.y], [tr.x, tr.y]], 1.5, (cx, cy) => set(cx, cy, T.TREE, TREE_HEIGHT));
   // Lineside fences (after the trees, so a tree never opens a gap): see-through steel palisade, a wall to soldiers. Drawn as an unbroken (4-connected) chain of cells, so
   // there is no diagonal gap to slip through between two cells that only touch at a corner.
   const railFence = (cx, cy) => { if (!inside(cx, cy)) return; const i = cy * w + cx, t = type[i]; if (t === T.OPEN || t === T.TREE || t === T.WOOD || t === T.HEDGE || t === T.FENCE || t === T.RAIL) { type[i] = T.RAILFENCE; height[i] = 0; } };
