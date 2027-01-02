@@ -14,7 +14,7 @@ import { LESSON, LESSON_STEPS, lessonMap, setupLesson, lessonCommand, stepLesson
 const BBOX = { south: 54, west: -2.8, north: 54.004, east: -2.796 };   // only so the shared code has a projection: this place is made up
 export const AMBUSH = {
   prep: 180,            // seconds to place the squads
-  hurry: 2.5,           // men move this much faster while setting up, so preparation is not spent waiting
+  instant: true,        // while setting up, squads are in their new places at once: the ambush is taken as prepared (Yusuf, Jan 2)
   w: 250, h: 400,       // the map, metres
   start: 72,            // the convoy's end of the road: the player can't go north of this
   speed: 7, close: 4, gap: { easy: 20, normal: 26, hard: 38 },   // convoy speed (m/s), speed when bunched up, and the spacing it keeps (harder: more spread out)
@@ -212,7 +212,7 @@ export const SCENARIOS = {
   ambush: {
     name: 'Ambush', setup: setupAmbush, command: ambushCommand, step: stepAmbush, map: ambushMap, rules: AMBUSH,
     about: 'A road through a forest. Place your rifle squad and RPG-7 team, then stop the convoy before it gets through.',
-    brief: 'Place your two squads. Select one, press Ambush and drag out its kill zone on the road. Within 35 m (the pale area) your shots kill. Farther off they only kill men moving in the open, so get close to the road. Nobody shoots until you press Fire.',
+    brief: 'Place your two squads: they are in position at once. Select one, press Ambush and drag out its kill zone on the road. Within 35 m (the pale area) your shots kill. Farther off they only kill men moving in the open, so get close to the road. Nobody shoots until you press Fire.',
     squads: [[null, 'Everyone'], [1, 'Rifle squad'], [2, 'RPG-7 squad']],   // who can be told to shoot first
     view: { x: 138, y: 212, w: 190, h: 300 },
   },

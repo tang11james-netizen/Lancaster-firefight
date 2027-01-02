@@ -75,6 +75,15 @@ for (const aiLevel of ['easy', 'hard']) { const g = fresh(4, aiLevel), { s } = g
   console.log('unprepared squads:', ends); }
 // Wiped out: defeat
 { const g = fresh(5); g.go({ type: 'beginScenario' }); step(g.s, g.ctx); for (const u of men(g.s, 'blue')) u.alive = false; g.run(null, 5); assert.equal(g.s.winner, 'red'); }
+// Setting up, squads are in their new places at once, however they are moved or re-formed; once it starts they walk, in step and without stopping and starting
+{ const map = SCENARIOS.ambush.map(), terrain = buildTerrain(map), ctx = { map, terrain }, s = createGame(map, terrain, { seed: 1, scenarioId: 'ambush', aiLevel: 'normal' }), go = c => applyCommand(s, ctx, { team: 'blue', groups: ['1'], ...c }), sq = groupOf(s, '1').unitIds.map(id => s.units.find(u => u.id === id)), still = () => sq.every(u => !u.order && !u.path.length);
+  const mid = () => [sq.reduce((a, u) => a + u.x, 0) / 9, sq.reduce((a, u) => a + u.y, 0) / 9], wide = () => Math.max(...sq.map(u => u.y)) - Math.min(...sq.map(u => u.y));
+  go({ type: 'squadMove', x: 171, y: 190, facing: Math.PI, formation: 'line', spacing: 4 }); assert(still() && Math.hypot(mid()[0] - 171, mid()[1] - 190) < 4 && sq.every(u => Math.abs(u.facing - Math.PI) < 0.01)); const w = wide();
+  go({ type: 'spacing', spacing: 7 }); assert(still() && wide() > w * 1.3, 'stretched at once'); go({ type: 'formation', formation: 'column' }); assert(still() && wide() < w, 'turned to a column at once');
+  go({ type: 'squadMove', x: 171, y: 190 }); assert(sq.every(u => Math.cos(u.facing) < -0.5), 'placed beside the road, they face it');
+  const at = sq.map(u => [u.x, u.y]); go({ type: 'squadMove', x: 171, y: 60, facing: Math.PI, formation: 'arrow', spacing: 4 }); assert(still() && new Set(sq.map(u => u.x.toFixed(1) + u.y.toFixed(1))).size === 9 && at.some((p, i) => Math.hypot(p[0] - sq[i].x, p[1] - sq[i].y) > 50));
+  go({ type: 'beginScenario' }); s.units = s.units.filter(u => u.team === 'blue'); let stops = 0; const was = new Map(); go({ type: 'squadMove', x: 175, y: 130 }); assert(!still());
+  for (let i = 0; i < 700; i++) { const p = sq.map(u => [u.x, u.y]); step(s, ctx); s.winner = null; assert(sq.every((u, k) => Math.hypot(u.x - p[k][0], u.y - p[k][1]) < 0.3), 'on foot now'); if (i > 60) sq.forEach((u, k) => { const moving = Math.hypot(u.x - p[k][0], u.y - p[k][1]) > 1e-5; if (was.get(u.id) && !moving && u.order) stops++; was.set(u.id, moving); }); } assert(stops < 5, `${stops} stops`); }
 // --- The assault lesson ---
 const lesson = (seed, aiLevel = 'normal') => { const map = SCENARIOS.assault.map(), terrain = buildTerrain(map), ctx = { map, terrain }, s = createGame(map, terrain, { seed, scenarioId: 'assault', aiLevel });
   return { s, ctx, go: c => applyCommand(s, ctx, { team: 'blue', ...c }), run: (until, max) => { while (!s.winner && !until?.() && s.time < max) step(s, ctx); } }; };
