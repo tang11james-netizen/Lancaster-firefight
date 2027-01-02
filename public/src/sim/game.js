@@ -294,7 +294,7 @@ export function notices(state, u, e, d) {
   const haze = d > CLOSE ? smokeShare(state, u.x, u.y, e.x, e.y) : 0;   // thin smoke: he has to be closer to be picked out
   return d < (viewRange(u) * big * (1 - hid) + RANGE_PER_FLOOR * (u.building != null ? u.floor : 0)) * (1 - 0.8 * haze);
 }
-const inZone = (f, x, y) => f && Math.hypot(x - f.x, y - f.y) <= f.r;
+const inZone = (f, x, y) => f && (f.hw ? Math.abs(x - f.x) <= f.hw && Math.abs(y - f.y) <= f.hh : Math.hypot(x - f.x, y - f.y) <= f.r);   // a circle, or a kill zone (a rectangle)
 // The rifle squad: Alpha = squad leader + team leader, automatic rifleman, rifleman, marksman; Bravo = team leader,
 // automatic rifleman, rifleman, rifleman.
 export const ROSTER = [
@@ -1756,6 +1756,15 @@ function followStep(state, ctx, u, o) {
   const lat=lane.mode==='open' ? o.off[1]*lane.scale : two ? (rank%2 ? lane.left : lane.right) : lane.lat;
   const [bx,by]=behindLeader(L,back,h);
   let dx,dy,path;
+  // Jan 2 (Yusuf): a place that is now behind him (the formation was widened on the march) is no reason to walk back.
+  // He keeps going forward, slower than the leader, while he moves out to his side, and his place catches up with him.
+  const sx=bx-fy*lat-u.x, sy=by+fx*lat-u.y, ahead=-(sx*fx+sy*fy), out=sy*fx-sx*fy;
+  if (ahead>.25) {
+    const on=ahead>1.5 ? .5 : .8, side=Math.sign(out)*Math.min(.8,Math.abs(out)/2), px=u.x+(fx*on-fy*side)*4, py=u.y+(fy*on+fx*side)*4;
+    path=passable(terrain,px,py) && findPath(terrain,u.x,u.y,px,py,[u.building,L.building],{startLayer:u.layer,raw:true,...thr});
+    if (path && pathLength(u,path)<=Math.hypot(px-u.x,py-u.y)*1.3+1) { o.gap=Math.abs(out); o.pace=Math.hypot(on,side); u.path=path; return; }
+    path=null;
+  }
   for (const k of (lat ? [1,.65,.35] : [0])) {
     dx=bx-fy*lat*k; dy=by+fx*lat*k;
     if (k && !passable(terrain,dx,dy)) continue;
