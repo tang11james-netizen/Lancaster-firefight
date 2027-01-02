@@ -2005,6 +2005,7 @@ export function step(state, ctx, dt = TICK) {
     }
     let tgt = u.targetId != null && state.units.find(e => e.id === u.targetId && e.alive && !e.mounted && e.team !== u.team);
     if (tgt && !canSee(terrain, u, tgt, state)) tgt = null;
+    if (tgt && shifted(u) && Math.hypot(tgt.x - u.focus.x, tgt.y - u.focus.y) > u.focus.r && Math.hypot(tgt.x - u.x, tgt.y - u.y) > SMOKE.range) tgt = null;   // told to shift fire: he leaves the men there alone
     if (!tgt) u.targetId = null;
     if (tgt && u.frags && u.cooldown <= 0 && !isPinned(u) && (!u.path.length || u.rest) && inFront(u, tgt.x, tgt.y)) {
       const d = Math.hypot(tgt.x - u.x, tgt.y - u.y);
@@ -2042,7 +2043,7 @@ export function step(state, ctx, dt = TICK) {
       u.turnLeft -= dt; if (u.turnLeft > 0) continue;
       u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x); u.turnFor = null;
     }
-    const answering=responding && !u.contact.armour;
+    const answering=responding && !u.contact.armour && !shifted(u);
     if (!tgt && u.focus?.mode==='suppress' && !(answering && (u.response || state.ai?.team===u.team))) { suppressiveFire(state, ctx, u, W, alive, dt); continue; }
     if (!tgt && answering) {
       suppressiveFire(state,ctx,u,W,alive,dt,u.contact);
@@ -2434,6 +2435,7 @@ export function suppressedZone(state, u) {
 }
 // Suppressive fire: no target in sight, so he fires into the focus area if he can see it, keeping a quarter of his
 // ammunition in reserve. Anyone in the beaten zone keeps his head down; now and then a round finds someone.
+const shifted = u => u.focus?.mode === 'suppress' && !!u.focus.shifted;
 function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
   const f = memory || u.focus; u.supActive = false;
   if (memory && (u.cooldown>0 || (!u.door && u.ammo<=W.rounds*0.25) || isPinned(u))) return;
@@ -2460,7 +2462,8 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
     if (!aim) { u.noAngle=state.time; u.cooldown=.35; return; }
     u.facing=Math.atan2(aim[1]-u.y,aim[0]-u.x);
   } else if (state.tick % 10 === u.id % 10) u.supSees = lineOfSight(ctx.terrain, u.x, u.y, eyeHeight(u), f.x, f.y, 1.5, [u.building, buildingAt(ctx.terrain, f.x, f.y)].filter(b => b != null)).clear;   // a house as the area: its walls are what they shoot at
-  if (!memory && !u.supSees) return;
+  const blind = !memory && shifted(u);   // shifted fire only has to keep going, somewhere safe: trees in the way don't stop it
+  if (!memory && !u.supSees && !blind) return;
   u.supActive = !memory;
   if (u.kind === 'tank') { u.turretGoal = Math.atan2(f.y - u.y, f.x - u.x); if (angDiff(u.turret, u.turretGoal) > 0.08) return; }   // the turret swings onto it first
   else if (!u.apc && !inFront(u, f.x, f.y) && !u.path.length) u.facing = Math.atan2(f.y - u.y, f.x - u.x);
@@ -2470,7 +2473,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
     aim=[f.x+Math.cos(a)*r,f.y+Math.sin(a)*r];
   }
   const [bx,by]=aim;
-  if (!lineOfSight(ctx.terrain,u.x,u.y,eyeHeight(u),bx,by,1.5,
+  if (!blind && !lineOfSight(ctx.terrain,u.x,u.y,eyeHeight(u),bx,by,1.5,
       [u.building,buildingAt(ctx.terrain,bx,by)].filter(b=>b!=null)).clear) { u.noAngle=state.time; return; }
   if (u.kind !== 'tank' && friendInLine(alive, u, bx, by)) { u.cooldown = 0.4; u.blocked = state.time; return; }   // a friend in the way
   u.cooldown = W.interval * (1.1 + rng(state) * 0.4); u.ammo = Math.max(0, u.ammo - spend(u,W.burst)); u.lastShot = state.time; markShot(state, u, W.burst > 3 ? 2 : 1);

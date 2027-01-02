@@ -540,10 +540,12 @@ async function start() {
   const zoneOpen = () => !!st_().scenario?.zones && !st_().scenario.fire && !st_().winner;
   // The rectangle between a fixed corner and the pointer, kept within the allowed sizes.
   const zoneBox = (ax, ay, wx, wy) => { const Z = AMBUSH.zone, half = (a, b) => Math.max(Z.min, Math.min(Z.max, Math.abs(b - a) / 2)), hw = half(ax, wx), hh = half(ay, wy); return { x: ax + (wx < ax ? -hw : hw), y: ay + (wy < ay ? -hh : hh), hw, hh }; };
-  const zoneAt = (sx, sy, rad) => { if (!zoneOpen()) return null; const [wx, wy] = R.screenToWorld(sx, sy); let best = null, bd = rad;
+  const shiftRing = () => { const S = st_().scenario, q = S?.guide && !st_().winner && S.step < 7 && selGroups.size === 1 && selGroups.has('1' + S.base) && S.shift; return q ? { q, key: '1' + S.base } : null; };   // the lesson's shifted fire: drag its circle while the pinning team is selected
+  const zoneAt = (sx, sy, rad) => { const ring = shiftRing(); if (ring) { const { q, key } = ring, [x, y] = R.worldToScreen(q.x, q.y), [wx, wy] = R.screenToWorld(sx, sy); return Math.hypot(sx - x, sy - y) < Math.max(rad, q.r * R.cam.zoom) ? { shift: key, dx: q.x - wx, dy: q.y - wy } : null; }
+    if (!zoneOpen()) return null; const [wx, wy] = R.screenToWorld(sx, sy); let best = null, bd = rad;
     for (const z of zones()) for (const [i, j] of [[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]]) { const px = z.x + i * z.hw, py = z.y + j * z.hh, [x, y] = R.worldToScreen(px, py), d = Math.hypot(sx - x, sy - y); if (d < bd) { bd = d; best = { id: z.id, size: !!i, dx: px - wx, dy: py - wy, ax: z.x - i * z.hw, ay: z.y - j * z.hh }; } }
     return best; };
-  const moveZone = (h, wx, wy) => send({ type: 'killZone', zone: h.id, ...(h.size ? zoneBox(h.ax, h.ay, wx + h.dx, wy + h.dy) : { x: wx + h.dx, y: wy + h.dy }) });
+  const moveZone = (h, wx, wy) => send(h.shift ? { type: 'role', groups: [h.shift], role: 'shift', x: wx + h.dx, y: wy + h.dy } : { type: 'killZone', zone: h.id, ...(h.size ? zoneBox(h.ax, h.ay, wx + h.dx, wy + h.dy) : { x: wx + h.dx, y: wy + h.dy }) });
   // drawing a new one, from corner to corner (a press without a drag: the usual size, or joins the one pressed)
   const drawingZone = () => inScenario && focusPlace === 'watch';
   const zoneDrawn = f => f.wx != null && Math.hypot(f.wx - f.x, f.wy - f.y) * R.cam.zoom > 10 ? zoneBox(f.x, f.y, f.wx, f.wy) : null;

@@ -600,8 +600,9 @@ where. Either team can be the one that fires. The assault team only keeps moving
 
 Pick Alpha or Bravo, then press **Pin** (that team fires on the enemy to keep his heads down) or **Assault** (that team is
 about to attack). Either team can be given either job, one team each; the lesson waits for both orders.
-**Shift fire** moves the pinning team's aim past the enemy and keeps it just ahead of the assault team, so it never stops
-and never hits its own side. The two riflemen hold their position until they are killed.
+**Shift fire** works as soon as a team is pinning: it keeps shooting but leaves the enemy alone and fires away from the
+assault team, staying ahead of it. Drag the circle to choose where the fire goes; it moves on by itself if the assault team
+comes within 20 m. Press **Pin** to bring the fire back. A diagram of the plan (`PLAN` in `scenario-ui.js`) shows before Start. The two riflemen hold their position until they are killed.
 
 The steps follow published squad drills (FM 7-8 Battle Drill 1A, the US Marine rifle squad and the British section attack):
 a base of fire wins the firefight; the assault team goes by a covered way to an *assault position* on the flank and forms a
