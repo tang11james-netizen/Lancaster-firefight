@@ -383,25 +383,27 @@ async function start() {
       arrow: [x + fx * (fwd + Math.max(4, 34 / R.cam.zoom)), y + fy * (fwd + Math.max(4, 34 / R.cam.zoom))] };
   };
   let edit = null;   // {key, kind: 'move' | 'turn' | 'end' | 'via', end, idx, dx, dy, over: {x, y, facing, spacing, via}, route, moved}
-  // The tank's route is drawn as a line of dots. Drag any dot to bend the route through that point (it becomes a
+  // A moving group's route is drawn as a line of dots: vehicles, and since Jan 2 (Yusuf) soldiers too. Drag any dot to bend the route through that point (it becomes a
   // bigger route point: drag it again to move it, tap it to remove it). An impossible route or position turns the
   // dots and the marker red, and the tank keeps its old orders until it is fixed.
   const failed = new Map();   // tank group key -> red marker left by an impossible route: {x, y, facing, spacing, via, route}
   const leaderOf = g => { const mem = g.unitIds.map(id => st_().units.find(u => u.id === id)).filter(u => u && u.alive && !u.broken); return mem.find(u => u.order && u.order.lead) || mem[0]; };
   const routeLegs = (g, x, y, via) => {
-    const L = leaderOf(g); if (!L) return null; const pts = [...via, [x, y]], legs = [];
+    const L = leaderOf(g); if (!L) return null; const foot = !isVehicle(g), pts = [...via, [x, y]], legs = [];
     let ax = L.x, ay = L.y, layer = L.layer || 0, ok = true;
     for (const [bx, by] of pts) {
-      const leg = ok ? findPath(terrain, ax, ay, bx, by, [], { startLayer: layer, vehicle: true }) : null;
+      const leg = ok ? findPath(terrain, ax, ay, bx, by, foot ? [buildingAt(terrain, ax, ay), buildingAt(terrain, bx, by)] : [], { startLayer: layer, vehicle: !foot }) : null;
       if (!leg) { ok = false; legs.push({ pts: [[ax, ay], [bx, by]], ok: false }); }
       else { legs.push({ pts: [[ax, ay], ...leg.map(p => [p[0], p[1]])], ok: true }); layer = leg.length ? leg[leg.length - 1][2] || 0 : layer; }
       ax = bx; ay = by; }
     return { legs, ok }; };
   let routeT = 0;
-  const updateRoute = force => { if (!edit || !edit.tank) return; const now = performance.now(); if (!force && now - routeT < 90) return; routeT = now;
-    const g = groupOf(st_(), edit.key); if (g) edit.route = routeLegs(g, edit.over.x, edit.over.y, edit.over.via); };
+  const updateRoute = force => { if (!edit || !edit.routed) return; const now = performance.now(); if (!force && now - routeT < 90) return; routeT = now;
+    const g = groupOf(st_(), edit.key); if (g) edit.route = routeLegs(g, ...goalOf(edit), edit.over.via); };
+  // where the leader himself is going: soldiers' places may be shifted off a wall or into a house
+  const goalOf = e => e.tank ? [e.over.x, e.over.y] : markerOf(e.key, e.over)?.targets[0] || [e.over.x, e.over.y];
   const tankRoutes = () => { const out = [];
-    for (const k of selKeys()) { const g = groupOf(st_(), k); if (!g || !isVehicle(g)) continue;
+    for (const k of selKeys()) { const g = groupOf(st_(), k); if (!g) continue;
       if (edit && edit.key === k && edit.route) { out.push({ key: k, legs: edit.route.legs, via: edit.over.via, bad: !edit.route.ok }); continue; }
       const f = failed.get(k); if (f) { out.push({ key: k, legs: f.route ? f.route.legs : [], via: f.via, bad: true }); continue; }
       const L = leaderOf(g); if (!L || !L.path.length || !L.order || L.order.group !== k) continue;
@@ -437,7 +439,7 @@ async function start() {
   };
   const startEdit = (h, wx, wy) => { const m = h.m; if (!m) return; const f = failed.get(m.key);
     const via = (h.via || (f ? f.via : (tankRoutes().find(r => r.key === m.key) || {}).via) || []).map(p => p.slice());
-    edit = { key: m.key, tank: !!m.tank, kind: h.kind, end: h.end, idx: h.idx, dx: m.x - wx, dy: m.y - wy, over: { x: m.x, y: m.y, facing: m.facing, spacing: m.spacing, via }, moved: false, existing: h.kind === 'via' };
+    edit = { key: m.key, tank: !!m.tank, routed: !!m.tank || !!h.via || !!f || tankRoutes().some(r => r.key === m.key), kind: h.kind, end: h.end, idx: h.idx, dx: m.x - wx, dy: m.y - wy, over: { x: m.x, y: m.y, facing: m.facing, spacing: m.spacing, via }, moved: false, existing: h.kind === 'via' };
     if (h.kind === 'line') { edit.kind = 'via'; edit.idx = h.leg; via.splice(h.leg, 0, [wx, wy]); edit.moved = true; }
     updateRoute(true); };
   const moveEdit = (wx, wy) => {
@@ -454,10 +456,10 @@ async function start() {
     updateRoute(false);
   };
   const finishEdit = () => { if (!edit) return; const e = edit, o = e.over; edit = null;
-    if (!e.tank) { send({ type: 'squadMove', groups: [e.key], x: o.x, y: o.y, facing: o.facing, spacing: o.spacing }); return; }   // infantry: as before
+    if (!e.routed) { send({ type: 'squadMove', groups: [e.key], x: o.x, y: o.y, facing: o.facing, spacing: o.spacing }); return; }   // soldiers who are standing still: no route to bend yet
     if (e.kind === 'via' && e.existing && !e.moved) o.via.splice(e.idx, 1);   // a tap on a route point removes it
     else if (!e.moved && !failed.has(e.key)) return;                           // just a tap on the marker
-    const g = groupOf(st_(), e.key); if (!g) return; const route = routeLegs(g, o.x, o.y, o.via);
+    const g = groupOf(st_(), e.key); if (!g) return; const route = routeLegs(g, ...goalOf(e), o.via);
     if (!route || !route.ok) { failed.set(e.key, { ...o, route }); return; }   // impossible: red, the tank keeps its old orders
     failed.delete(e.key);
     send({ type: 'squadMove', groups: [e.key], x: o.x, y: o.y, facing: o.facing, spacing: o.spacing, via: o.via });
@@ -944,7 +946,7 @@ async function start() {
   }
   if (inScenario) { document.body.append($('focusHint')); $('watchBtn').textContent = TOUCH ? 'Ambush' : 'Ambush (T)'; $('focusCtl').firstChild.textContent = 'Orders: '; }
   const scenarioBar = mode.scenario ? setupScenarioBar(SCENARIOS[mode.scenario], mode.scenario, send, k => { selectKey(k); syncSel(); updatePanel(); }, k => selGroups.has(k)) : null;
-  if (mode.scenario && SCENARIOS[mode.scenario].steps) document.body.classList.add('lesson');
+  if (mode.scenario && SCENARIOS[mode.scenario].steps) { document.body.classList.add('lesson'); grid = false; }
   function fieldControls(st, sel) {
     const foot = sel.filter(u => u.alive && u.hammer && !u.mounted && u.kind !== 'crew');
     $('fieldCtl').hidden = !foot.length;
@@ -1159,7 +1161,7 @@ async function start() {
     for (const v of selTrucks()) if (v.trip?.drop) fm.push({...v.trip.drop,mode:'passengers',sel:true,r:6});
     if (focusDrag && focusPlace === 'supply') { const f = fm[fm.length - 1]; f.n = 0; f.ammo = supplyAmmo; f.bad = !dropOk(focusDrag.x, focusDrag.y); }
     const throwRings = focusPlace === 'smoke' ? smokers().map(u => [u.x, u.y, u.glSmoke > 0 ? GL.range : SMOKE.range]) : focusPlace === 'fire' ? selGuns().map(u => [...gunSpot(u), artOf(u).minRange]) : focusPlace === 'supply' && !freeDrop(supplyAmmo) ? myGunSpots().map(p => [...p, SUPPLY.dropRange]) : [];
-    R.draw(st, { planning:plans.view(), logistics:plans.routesShown(), tracks: tracks.segs, selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: inScenario ? [] : cones(), sectors: inScenario ? sectors() : [], zones: [...zones().map(z => ({ ...z, edit: zoneOpen() })), ...(focusDrag && drawingZone() ? [zoneDrawn(focusDrag)].filter(Boolean) : [])], focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view(),
+    R.draw(st, { planning:plans.view(), logistics:plans.routesShown(), tracks: tracks.segs, selected, visible: liveVisible, hoverBuilding, house, box, team: TEAM, seenDead, contours, grid, marks: marks.filter(m => m && m.slots), pins: pins(), cones: inScenario ? [] : cones(), sectors: inScenario && !st.scenario.guide ? sectors() : [], zones: [...zones().map(z => ({ ...z, edit: zoneOpen() })), ...(focusDrag && drawingZone() ? [zoneDrawn(focusDrag)].filter(Boolean) : [])], focus: fm, throwRings, smokeR: SMOKE.range, smoke: (st.smoke || []).map(c => smokeCloud(c, st.time)).filter(k => k.d > 0), routes: tankRoutes().map(rt => ({ ...rt, dots: routeDots(rt) })), ...M.view(),
       drawLine: drawLine && drawLine.length ? { pts: drawLine, what: focusPlace, bad: drawLine.length > 1 && !lineOk(terrain, drawLine), len: lineLength(drawLine) } : null,
       jobs: mySquads().flatMap(sq => [sq, ...(sq.teams || [])]).filter(g => g.job).map(g => g.job) });
     orders.draw(st);

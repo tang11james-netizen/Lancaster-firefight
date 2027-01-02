@@ -220,7 +220,7 @@ export const SCENARIOS = {
     name: 'How to assault', setup: setupLesson, command: lessonCommand, step: stepLesson, map: () => lessonMap(forest, BBOX), rules: LESSON,
     about: 'A lesson: your squad is shot at from across a field. Learn to pin the enemy with one team and assault with the other.',
     steps: LESSON_STEPS, teams: [['1A', 'Alpha'], ['1B', 'Bravo']],
-    view: { x: 104, y: 88, w: 170, h: 180 },
+    view: { x: 128, y: 84, w: 154, h: 172 },
   },
 };
 export const scenarioRules = s => s.scenario ? SCENARIOS[s.scenario.id].rules : null;
