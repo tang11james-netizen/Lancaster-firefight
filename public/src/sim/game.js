@@ -251,6 +251,7 @@ function placeBase(map, terrain, proj, def) {
     if (best) return { x: best[0], y: best[1], r: SUPPLY.baseR, name: def.name }; }
   return null;
 }
+const tough = (state, o) => isVehicle(o) ? scenarioRules(state)?.armour ?? 1 : 1;   // a scenario's vehicles can take more bullets and grenades (not rockets)
 const smallArmsProof = e => e.apc && !e.technical || e.kind === 'tank' || e.kind === 'gun' || e.mounted || aloft(e);   // armour, or inside it: rifles can't hurt them, nobody shoots at them (a supply truck is soft-skinned: it can be shot up)
 // Who can see where the shells land (the closest friendly soldier with a clear view of the spot), or null.
 export function spotterFor(state, terrain, team, x, y) {
@@ -279,7 +280,8 @@ export const viewRange = u => u.kind === 'tank' ? TANK.view : u.weapon === 'snip
 export const noiseOf = e => isVehicle(e) ? (e.path.length && e.order ? (e.kind === 'tank' ? TANK_NOISE : GUN_NOISE)[e.order.mode || 'normal'] : (e.kind === 'tank' ? TANK_NOISE : GUN_NOISE).still)
   : (e.path.length && e.order ? MOVE_MODES[e.order.mode || 'normal'].hear : STILL_HEAR);
 export function notices(state, u, e, d) {
-  if (d < CLOSE) return true;
+  const lying = state.scenario && !isVehicle(e) && !e.path.length && (e.conc || 0) >= 0.4;   // still, in the trees
+  if (d < (lying ? Math.min(CLOSE, scenarioSpot(state)) : CLOSE)) return true;
   // Concealment applies to the player's view and the vehicle's targeting.
   if (u.kind==='tank' && e.building!=null && d>120 && !e.path.length &&
       !(state.time-e.lastShot<SHOT_MEMORY)) return false;
@@ -287,7 +289,7 @@ export function notices(state, u, e, d) {
   if (state.time - e.lastShot < SHOT_MEMORY && d < Math.min(SHOT_HEAR, shotReveal(state, e))) return true;
   if (d < noiseOf(e)) return true;                                          // heard him moving
   // a vehicle is a big target: seen 2.4 times as far; through a Javelin's sight (the CLU) 8 times (Dec 17)
-  if (state.scenario && !isVehicle(e) && !e.path.length && (e.conc || 0) >= 0.4 && d > scenarioSpot(state)) return false;   // lying still in the trees
+  if (lying && d > scenarioSpot(state)) return false;
   const big = isVehicle(e) && !u.kind ? (u.at?.kind === 'javelin' ? 8 : 2.4) : 1;
   const hid = isVehicle(e) ? 0 : (e.conc || 0) * (e.path.length ? 0.3 : 0.7);   // a still man in a hedge or at a window is hard to pick out
   if (!inFront(u, e.x, e.y)) return false;
@@ -334,6 +336,11 @@ export const SQUAD_TYPES = {
   rifle_rpg: { roster: RPG_TEAM, teams: TEAMS_AB(), name: n => `${ordinal(n)} RPG-7 Team` },
   rifle_wpn: { roster: WEAPONS_SQUAD, teams: [{ key: 'A', name: 'Alpha Javelin' }, { key: 'B', name: 'Bravo MG' }], name: n => `${ordinal(n)} Weapons Squad` },
   engineer: { roster: ENGINEERS.map(r => ({ ...r, extra: { eng: true } })), teams: TEAMS_AB(), name: n => `${ordinal(n)} Combat Engineer Squad` },
+  // Ambush only (Yusuf, Jan 2): a second rifle squad without launchers, one anti-tank soldier on his own, and machine gun teams
+  // of two, a leader with a rifle and a gunner with an M240L on its tripod. All of them move freely.
+  rifle_8: { roster: RPG_TEAM.filter((r, i) => i !== 3).map(r => r.at ? { role: 'Rifleman', rank: r.rank, weapon: 'carbine', team: r.team } : r), teams: TEAMS_AB(), name: n => `${ordinal(n)} Rifle Squad` },
+  at_soldier: { roster: [{ role: 'Anti-tank Soldier', rank: 'Spc', weapon: 'carbine', at: 'rpg7' }], teams: [], name: () => 'Anti-tank Soldier', formation: 'line' },
+  mg_team: { roster: [{ role: 'Gun Team Leader', rank: 'Sgt', weapon: 'carbine' }, { role: 'Machine Gunner', rank: 'Spc', weapon: 'm240', extra: { tripod: true } }], teams: [], name: n => `Machine Gun Team ${n}`, formation: 'line' },
   hmg_team: { roster: HMG_TEAM, teams: [], name: n => `Heavy Machine Gun Team ${n}`, formation: 'line' },
   sniper_team: { roster: SNIPER_TEAM, teams: [], name: n => `Sniper Team ${n}`, formation: 'line' },
   medic: { roster: MEDICS.map(r => ({ ...r, weapon: 'carbine', extra: { medic: true, tag: '+' } })), teams: [], name: n => `Medic Team ${n}`, formation: 'line' },
@@ -612,7 +619,7 @@ function forces(state, map, terrain) {
     const spots = []; for (let i = -9; i <= 2; i++) for (let j = -7; j <= 7; j++) spots.push([i * 34, j * 34]);
     spots.sort((a, b) => (Math.hypot(a[0], a[1]) + Math.max(0, a[0]) * 1.5) - (Math.hypot(b[0], b[1]) + Math.max(0, b[0]) * 1.5));   // spread out behind the start point first
     let spotK = 0; const numbered = counters[team], first = state.squads.length;
-    for (const type of ['rifle', 'rifle_rpg', 'rifle_wpn', 'engineer', 'hmg_team', 'sniper_team', 'medic', 'm252']) for (let k = 0; k < (buy[type] || 0); k++) {
+    for (const type of ['rifle', 'rifle_8', 'rifle_rpg', 'at_soldier', 'mg_team', 'rifle_wpn', 'engineer', 'hmg_team', 'sniper_team', 'medic', 'm252']) for (let k = 0; k < (buy[type] || 0); k++) {
       const ST = SQUAD_TYPES[type], [ox, oy] = rot(...spots[spotK++ % spots.length]), [cx, cy] = nearestOpen(terrain, ...inMap(bx0 + ox, by0 + oy)), form = ST.formation || 'arrow';
       const nameKey = type === 'm252' ? 'mortar' : type; numbered[nameKey] = (numbered[nameKey] || 0) + 1;
       const slots = formationSlots(form, ST.roster.length, cx, cy, face), ids = ST.roster.map((ro, j) => { const [x, y] = nearestOpen(terrain, ...slots[j]); return man(team, x, y, ro, { squad: sid, facing: face }).id; });
@@ -2154,7 +2161,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   for (const o of alive) if (o !== tgt && o.team === tgt.team && !o.mounted && Math.hypot(o.x - bx, o.y - by) < spray[0]) o.sup = Math.min(100, o.sup + W.sup * spray[1] * (o.building != null ? 0.45 : 1));
   if (hit) {
     if (!isVehicle(tgt)) shotCasualty(state,tgt,u,protectedHit);
-    else tgt.hp -= W.dmg * (flank ? 1.5 : 1) * (ambush ? 1.3 : 1) * (tgt.heli ? HELI.armour : tgt.kind === 'truck' ? TRUCK.armour : 1);
+    else tgt.hp -= W.dmg * (flank ? 1.5 : 1) * (ambush ? 1.3 : 1) * (tgt.heli ? HELI.armour : tgt.kind === 'truck' ? TRUCK.armour * tough(state, tgt) : 1);
     tgt.morale -= flank ? 10 : 6;
     if (tgt.hp <= 0) {
       tgt.alive = false; tgt.hp = 0; tgt.order = null; tgt.path = []; u.morale = Math.min(100, u.morale + 4); lostVehicle(state, tgt);
@@ -2303,7 +2310,7 @@ export function throwFrag(state, ctx, u, tgt, d, alive) {
     if (o.team !== u.team) o.morale -= 4 * (1 - dist / FRAG.sup);
     if (dist < FRAG.kill) {
       const dmg = 90 * (1 - dist / FRAG.kill) * shelter + 10;
-      o.hp -= dmg; o.morale -= 8;
+      o.hp -= dmg * tough(state, o); o.morale -= 8;
       if (o.hp <= 0) { o.alive = false; o.hp = 0; o.order = null; o.path = []; lostVehicle(state, o); if (o.team !== u.team) u.morale = Math.min(100, u.morale + 4);
         state.log.push({ team: o.team, t: state.time, msg: `${o.name} was killed` });
         for (const p of alive) if (p.alive && p.team === o.team && Math.hypot(p.x - o.x, p.y - o.y) < 15) p.morale -= 14; }
@@ -2513,7 +2520,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
     if (memory || !canSee(ctx.terrain,u,o,state)) continue;
     if (dd < 1.2 && !o.ducked && (isVehicle(o) || canKill(state, u, o)) && rng(state) < (shelteredShot(state,o,u) ? 0.05 : 0.15)) {
       if(!isVehicle(o)) {shotCasualty(state,o,u);continue;}
-      o.hp -= W.dmg; o.morale -= 6;
+      o.hp -= W.dmg * tough(state, o); o.morale -= 6;
       if (o.hp <= 0) { o.alive = false; o.hp = 0; o.order = null; o.path = []; lostVehicle(state, o); state.log.push({ team: o.team, t: state.time, msg: `${o.name} was killed` }); } }
   }
 }
