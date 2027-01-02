@@ -597,6 +597,12 @@ The bar at the top says what to do, shows how far the enemy is pinned and points
 where. Either team can be the one that fires. The assault team only keeps moving freely while the enemy is pinned. It is in
 `public/src/sim/lesson.js` (numbers in `LESSON`, words in `LESSON_STEPS`).
 
+Pick Alpha or Bravo, then press **Pin** (that team fires on the enemy to keep his heads down) or **Assault** (that team is
+about to attack). Either team can be given either job, one team each; the lesson waits for both orders.
+
+**How shooting looks** (every mode, `public/src/tracers.js`): each round is a short bright streak that flies from a muzzle
+flash to a puff of dirt, with its shadow on the ground. Both scenario maps share the night look (`look: 'night'`).
+
 The lesson map is a straight road at night with the squad staggered along it and two riflemen at the far tree line.
 
 **Bending a route** (every mode): while a selected squad or team is moving, its route shows as a line of dots, as it does

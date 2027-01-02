@@ -51,7 +51,7 @@ export function ambushMap() {
   const west = [[0, 0], [141, 0], [141, 66], [116, 62], [96, 70], [90, 140], [96, 200], [101, 268], [118, 292], [146, 300], [163, 322], [188, 342], [218, 354], [w, 360], [w, h], [0, h]];
   const east = [[159, 0], [w, 0], [w, 334], [226, 329], [202, 316], [181, 295], [168, 266], [162, 232], [161, 150], [162, 62]];
   return {
-    format: 7, scenario: 'ambush', look: 'forest', attribution: '', bbox: BBOX, bounds: { minX: 0, minY: 0, maxX: w, maxY: h }, grid: { x0: 0, y0: h }, boundary: [],
+    format: 7, scenario: 'ambush', look: 'night', attribution: '', bbox: BBOX, bounds: { minX: 0, minY: 0, maxX: w, maxY: h }, grid: { x0: 0, y0: h }, boundary: [],
     roads: [{ id: 's1', name: 'Forest road', kind: 'dirt', width: 8, lanes: 1, line: ROAD }],
     rails: [], platforms: [], stations: [], bridges: [], bridgeAreas: [], buildings: [], hedges: [], walls: [], treeRows: [], water: [], rivers: [], areas: [], gardens: [], railFences: [],
     trees: forest(w, h, open),
@@ -227,4 +227,4 @@ export const scenarioRules = s => s.scenario ? SCENARIOS[s.scenario.id].rules : 
 export const scenarioSpot = s => { const R = scenarioRules(s); return s.scenario.fire === null && R.hidden || R.spot; };
 export function setupScenario(state, ctx, id, make) { state.scenario = { id }; SCENARIOS[id].setup(state, ctx, make); }
 export function scenarioStep(state, ctx) { if (!state.winner) SCENARIOS[state.scenario.id].step(state, ctx); }
-export const scenarioCommand = (state, c) => !!SCENARIOS[state.scenario.id].command?.(state, c);
+export const scenarioCommand = (state, c, ctx) => !!SCENARIOS[state.scenario.id].command?.(state, c, ctx);

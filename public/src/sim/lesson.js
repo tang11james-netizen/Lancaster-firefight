@@ -41,7 +41,7 @@ export function lessonMap(forest, bbox) {
 export function setupLesson(state, ctx, { add, spawnForce }) {
   const E = LESSON.enemy;
   // prep: nothing happens until the player presses Start
-  Object.assign(state.scenario, { prep: 1e6, phase: 'prep', step: 0, heads: 0, good: 0, base: 'A', assault: 'B', tip: '', guide: [] });
+  Object.assign(state.scenario, { prep: 1e6, phase: 'prep', step: 0, heads: 0, good: 0, base: 'A', assault: 'B', roles: {}, tip: '', guide: [] });
   state.sides = { blue: { role: 'attacker', base: null, entries: [] }, red: { role: 'defender', base: null, entries: [] } };
   state.ai = { team: 'red' };
   spawnForce('blue', { rifle: 1 }, 95, 80, Math.PI, 1);
@@ -62,10 +62,22 @@ const menOf = (s, key) => team(s, key).unitIds.map(id => s.units.find(u => u.id 
 const inRing = (men, g) => men.length > 0 && men.filter(u => Math.hypot(u.x - g.x, u.y - g.y) < g.r).length >= men.length * LESSON.there;
 const firing = (s, key) => { const f = team(s, key).focus || s.squads[0].focus, E = LESSON.enemy; return f?.mode === 'suppress' && Math.hypot(f.x - E.x, f.y - E.y) < E.r + 6; };
 
+// The player's two words of command (Yusuf, Jan 2): Pin makes a team the one that keeps the enemy's heads down, and it
+// opens fire on him at once. Assault tells a team that it is about to attack. One team each; either can be either.
+function setRole(s, ctx, key, role) {
+  const S = s.scenario, E = LESSON.enemy, other = key === 'A' ? 'B' : 'A'; if (!['pin', 'assault'].includes(role) || !team(s, key)) return;
+  const aim = (k, on) => applyCommand(s, ctx, { type: 'focus', team: 'blue', groups: ['1' + k], mode: on ? 'suppress' : null, x: E.x, y: E.y, r: E.r });
+  if (S.roles[other] === role) { delete S.roles[other]; if (role === 'pin') aim(other, false); }
+  if (S.roles[key] !== role) say(s, role === 'pin' ? `${team(s, key).name} is pinning the enemy` : `${team(s, key).name} is ready to assault`);
+  S.roles[key] = role; aim(key, role === 'pin');
+  [S.base, S.assault] = (role === 'pin') === (key === 'A') ? ['A', 'B'] : ['B', 'A'];
+  if (S.step === 4 && !inRing(menOf(s, S.assault), LESSON.flank)) S.step = 3;   // the teams changed places: the new one has to go round first
+}
 // Before Start nobody can be given orders. An order to the forming-up circle goes by the covered path, not across the field.
-export function lessonCommand(s, c) {
+export function lessonCommand(s, c, ctx) {
   if (inPrep(s)) return c.type !== 'beginScenario' && c.type !== 'pause';
   const S = s.scenario, F = LESSON.flank;
+  if (c.type === 'role') { if (c.team === 'blue') for (const g of (c.groups || []).slice(0, 1)) setRole(s, ctx, String(g).slice(1), c.role); return true; }
   if (c.type === 'squadMove' && (S.step === 3 || S.step === 5)) c.mode = 'hurry'; else if (c.type === 'squadMove') c.mode = 'normal';   // quick through cover and once it is over; steady in the assault
   if (c.type === 'squadMove' && S.step <= 3 && c.groups?.length === 1 && c.groups[0] === '1' + S.assault && !c.via?.length && Math.hypot(c.x - F.x, c.y - F.y) < F.r + 6) {
     const men = menOf(s, S.assault), x = men.reduce((a, u) => a + u.x, 0) / men.length, y = men.reduce((a, u) => a + u.y, 0) / men.length;
@@ -80,7 +92,7 @@ export function stepLesson(s, ctx) {
   // whoever has run stays out of it: this is a lesson, not a chase
   for (const u of s.units) if (u.team === 'red' && u.alive && u.broken) u.morale = Math.min(u.morale, 15);
   // While the enemy is pinned the assault team keeps moving through the odd stray shot; when he isn't, it stops and takes cover.
-  if (S.step >= 3 && S.heads >= L.pinned) for (const u of menOf(s, S.assault)) { delete u.groupHit; u.replyUntil = 0; u.nextReaction = s.time + 2; }
+  if (S.step >= 3 && S.heads >= L.pinned && S.roles[S.assault] === 'assault') for (const u of menOf(s, S.assault)) { delete u.groupHit; u.replyUntil = 0; u.nextReaction = s.time + 2; }
   if (s.tick % 10) return;
   S.heads = foes.length ? Math.min(1, foes.reduce((a, u) => a + u.sup, 0) / foes.length / 65) : 1;
   const next = n => { S.step = n; S.good = 0; S.tip = ''; };
@@ -89,12 +101,12 @@ export function stepLesson(s, ctx) {
   if (!foes.length && S.step < 5) next(5);
   if (S.step === 1) {                       // a team is told to suppress: it becomes the base of fire
     const on = ['A', 'B'].filter(k => firing(s, k));
-    if (on.length) { S.base = on[0]; S.assault = S.base === 'A' ? 'B' : 'A'; next(2); }
+    if (on.length) { S.base = on[0]; S.assault = S.base === 'A' ? 'B' : 'A'; S.roles[S.base] = 'pin'; next(2); }
   }
   const base = menOf(s, S.base), attack = menOf(s, S.assault), B = team(s, S.base).name, A = team(s, S.assault).name;
   S.names = [B, A];
   if (S.step === 2) { S.good = S.heads >= L.pinned ? S.good + 0.5 : 0; if (S.good >= L.steady) next(3); }
-  else if (S.step === 3 && inRing(attack, L.flank) && !attack.some(u => u.path.length)) next(4);
+  else if (S.step === 3 && S.roles[S.assault] === 'assault' && inRing(attack, L.flank) && !attack.some(u => u.path.length)) next(4);
   else if (S.step === 5 && inRing(base, { ...E, r: E.r + 6 })) { s.winner = 'blue'; const lost = s.units.filter(u => u.team === 'blue' && !u.alive).length; s.winReason = `position taken${lost ? ` for ${lost} ${lost > 1 ? 'casualties' : 'casualty'}` : ' without losing anyone'}. Fire pinned them, movement finished them`; return; }
 
   // through the position: turn on anyone still lying there
@@ -105,12 +117,13 @@ export function stepLesson(s, ctx) {
   // --- What is going wrong, if anything ---
   const close = attack.some(u => Math.hypot(u.x - E.x, u.y - E.y) < SMOKE.range);
   S.tip = '';
-  if (S.step >= 2 && S.step <= 4 && !firing(s, S.base) && !close) S.tip = `${B} has stopped suppressing. Select ${B}, press Suppress and tap the enemy again.`;
+  if (S.step >= 2 && S.step <= 4 && !firing(s, S.base) && !close) S.tip = `Nobody is pinning the enemy. Select ${B} and press Pin.`;
   else if (S.step === 3 && attack.some(u => pointInPoly(u.x, u.y, OPEN))) S.tip = `${A} is in the open in front of the enemy. Send it through the trees instead.`;
   else if (S.step >= 3 && S.step <= 4 && attack.filter(isPinned).length * 2 > attack.length) S.tip = `${A} is pinned. Let ${B} win the firefight back before it moves on.`;
   else if (S.step === 4 && close && base.some(u => s.time - (u.liftFor ?? -9) < 2)) S.tip = `${B} has lifted its fire so that it doesn't hit ${A}.`;
   const way = line => attack.some(u => u.path.length) ? [] : [{ kind: 'way', line }];   // on the move: its own route shows instead
-  S.guide = S.step === 1 || S.step === 2 ? [{ ...E, kind: 'target', label: 'SUPPRESS HERE' }]
+  S.ready = S.roles[S.assault] === 'assault';
+  S.guide = S.step === 1 || S.step === 2 || (S.step === 3 && !S.ready) ? [{ ...E, kind: 'target', label: 'ENEMY' }]
     : S.step === 3 ? [{ ...E, kind: 'target', label: 'ENEMY' }, { ...L.flank, kind: 'go', label: `${A.toUpperCase()} TO HERE` }, ...way(PATH)]
     : S.step === 4 ? [{ ...E, kind: 'target', label: 'ENEMY' }, { ...L.through, kind: 'go', label: 'ASSAULT TO HERE' }, ...way([[L.flank.x, L.flank.y], [L.through.x, L.through.y + 14]])]
     : [{ ...E, r: E.r + 2, kind: 'go', label: `${B.toUpperCase()} TO HERE` }];
@@ -119,9 +132,9 @@ export function stepLesson(s, ctx) {
 // The words on the bar for each step. b: the team that fires, a: the team that moves, tap / hold: how to press on this device.
 export const LESSON_STEPS = [
   ['Under fire', () => 'Your squad is on a road at night when two riflemen open fire from the trees 80 m away. Past 35 m, shooting only pins men down, on both sides. To beat them, one team fires while the other moves in close.'],
-  ['Return fire', (b, a, tap) => `${tap} Alpha, press Suppress, then ${tap.toLowerCase()} the red circle.`],
+  ['Return fire', (b, a, tap) => `${tap} Alpha or Bravo, then press Pin. That team keeps the enemy's heads down with its fire.`],
   ['Win the firefight', b => `${b} is firing. Wait until the enemy is pinned. If you move too early, they shoot back.`],
-  ['Go round the side', (b, a, tap, hold) => `Leave ${b} firing. ${tap} ${a}, then ${hold} the yellow circle. It goes through the trees, out of sight. Drag the dots to change its path.`],
+  ['Go round the side', (b, a, tap, hold, S) => S.ready ? `Leave ${b} firing. ${tap} ${a}, then ${hold} the yellow circle. It goes through the trees, out of sight. Drag the dots to change its path.` : `The enemy is pinned. ${tap} ${a}, then press Assault to tell it that it is about to attack.`],
   ['Assault', (b, a, tap, hold) => `${tap} ${a}, then ${hold} the yellow circle to go straight through the enemy. Inside the 35 m ring ${a} can kill.`],
   ['Hold the ground', (b, a, tap, hold) => `The position is yours. ${tap} ${b}, then ${hold} the yellow circle to bring it up.`],
 ];

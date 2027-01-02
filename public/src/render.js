@@ -1,3 +1,4 @@
+import { createTracers } from './tracers.js';
 import { DOOR } from './sim/air.js';
 import { preparationMap } from './sim/drone.js';
 import { COLLECT, defenceZone } from './sim/stores.js';
@@ -467,16 +468,17 @@ export function makeRenderer(canvas, map, assets = {}) {
     drawWire(state.wire || []); drawMines((state.mines || []).filter(m => m.team === team));
     if (FOREST?.night) drawNight();
     if (view.grid) drawGrid();
-    // Shots.
+    // Shots. A hidden enemy's shot (Dec 17): only the last few metres of the round's flight show, so it points the way
+    // it came from without giving the shooter away.
+    tracers.update(state.effects, state.paused, e => { if (e.kind !== 'shot' || e.team === team || e.src == null || visible.has(e.src) || state.scenario?.guide) return [[e.ax, e.ay], false];
+      const L = Math.hypot(e.ax - e.bx, e.ay - e.by), k = Math.min(1, 18 / Math.max(1, L)); return [[e.bx + (e.ax - e.bx) * k, e.by + (e.ay - e.by) * k], true]; });
     for (const e of state.effects) {
-      if (e.kind === 'toss' || e.kind === 'crew') continue;   // drawn with the smoke, further down
+      if (['toss', 'crew', 'shot', 'cannon', 'launch'].includes(e.kind)) continue;   // drawn further down, with the smoke or as tracers
       if (e.kind === 'intercept') {
         ctx.save(); ctx.globalAlpha = e.ttl; ctx.strokeStyle = e.success ? '#4ee4ff' : '#e39542';
         ctx.lineWidth = 3 / cam.zoom; ctx.beginPath(); ctx.arc(e.ax, e.ay, (2 - e.ttl) * 12 / cam.zoom, 0, 7); ctx.stroke();
         ctx.restore(); continue;
       }
-      if (e.kind === 'cannon') { const t = 1 - e.ttl / 0.3; ctx.fillStyle = `rgba(255,230,140,${0.9 * (1 - t)})`; ctx.beginPath(); ctx.arc(e.ax, e.ay, 1.5 + t * 3, 0, 7); ctx.fill();   // muzzle flash and the round's track
-        ctx.strokeStyle = `rgba(255,220,120,${0.8 * (1 - t)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); continue; }
       if (e.kind === 'blast') { if (e.ttl > e.show) continue; const t = 1 - e.ttl / e.show, sc = e.scale || (e.big ? 2 : 1), r = (1.5 + t * 6) * sc;   // grenade burst (a tank round: twice the size, a 105 mm shell: three times)
         if (sc >= 3) { const g = ctx.createRadialGradient(e.ax, e.ay, 0, e.ax, e.ay, r * 1.5), dust = e.water ? '220,235,245' : '120,105,85';   // a shell: dust (or spray) thrown up round the flash
           g.addColorStop(0, `rgba(${dust},${0.7 * (1 - t)})`); g.addColorStop(1, `rgba(${dust},0)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(e.ax, e.ay, r * 1.5, 0, 7); ctx.fill(); }
@@ -489,17 +491,10 @@ export function makeRenderer(canvas, map, assets = {}) {
         const age = e.life - e.ttl, reach = e.fly ? Math.min(1, age / e.fly) : 1, n = Math.max(2, Math.min(120, Math.round(L * reach / 2))), w = 1.1 + t * 3.5; ctx.fillStyle = `rgba(232,232,226,${0.7 * (1 - t) ** 1.2})`; ctx.beginPath();
         for (let i = 0; i <= n; i++) { const k = i / n * reach, wob = Math.sin(k * 9 + e.id) * t * 2.5, x = e.ax + (e.bx - e.ax) * k + nx * wob, y = e.ay + (e.by - e.ay) * k + ny * wob; ctx.moveTo(x + w, y); ctx.arc(x, y, w * (0.6 + 0.4 * k), 0, 7); }
         ctx.fill(); continue; }
-      if (e.kind === 'launch') { ctx.setLineDash([1, 1.5]); ctx.strokeStyle = 'rgba(255,240,200,.7)'; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(e.ax, e.ay); ctx.lineTo(e.bx, e.by); ctx.stroke(); ctx.setLineDash([]); continue; }
-      ctx.strokeStyle = e.team === 'blue' ? 'rgba(255,240,120,.9)' : 'rgba(255,120,80,.9)'; ctx.lineWidth = 0.4;
-      // A hidden enemy's shot (Dec 17): only the last few metres of the round's flight show, so it points the way
-      // it came from without giving the shooter away.
-      let sx = e.ax, sy = e.ay;
-      if (e.team !== team && e.src != null && !visible.has(e.src)) { const L = Math.hypot(e.ax - e.bx, e.ay - e.by), k = Math.min(1, 18 / Math.max(1, L)); sx = e.bx + (e.ax - e.bx) * k; sy = e.by + (e.ay - e.by) * k; }
-      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(e.bx, e.by); ctx.stroke();
     }
     // Where your side believes enemy fire is coming from (intel.js): a dashed ring with a question mark, fading as the
     // report gets old. A rough area, not a position.
-    for (const a of (state.intel && state.intel[team]) || []) {
+    for (const a of (!state.scenario?.guide && state.intel && state.intel[team]) || []) {
       const age = state.time - a.t; if (age >= 40) continue;
       const al = Math.max(0, 1 - age / 40);
       ctx.save(); ctx.setLineDash([2.5, 2]); ctx.strokeStyle = `rgba(214,58,40,${0.85 * al})`; ctx.fillStyle = `rgba(214,58,40,${0.10 * al})`; ctx.lineWidth = Math.max(0.35, 1.6 / cam.zoom);
@@ -620,7 +615,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     }
     const unitR = u => u.kind === 'tank' ? TANK_LEN * 0.6 : u.kind === 'truck' || u.kind === 'gun' ? 5 : r;
     const cover = new Map();
-    const plain = !!state.scenario?.guide;   // a lesson: clear dots and diamonds, nobody hidden under a tree
+    const plain = !!state.scenario;   // scenarios: clear dots and diamonds, nobody hidden under a tree
     for (const u of shown) { if (plain || u.layer || (u.building != null) || u.heli) continue;
       if (underBridge(u.x, u.y)) cover.set(u.id, 'bridge'); else if (treesNear(u.x, u.y, 0).length) cover.set(u.id, 'tree'); }
     const under = shown.filter(u => cover.has(u.id)), over = shown.filter(u => !cover.has(u.id)).sort((a, b) => (a.alt || 0) - (b.alt || 0));   // helicopters in the air over everything
@@ -638,6 +633,7 @@ export function makeRenderer(canvas, map, assets = {}) {
       ctx.setLineDash([]);
     }
     for (const u of over) drawUnit(u);
+    tracers.draw(cam.zoom, FOREST?.night);
     drawGuide(state, visible);
     for (const drawGesture of gestures) drawGesture();
     function drawUnit(u) {
@@ -1298,6 +1294,7 @@ export function makeRenderer(canvas, map, assets = {}) {
     }
   }
   // Night ground: faint squares, and darkness closing in at the top and bottom of the map.
+  const tracers = createTracers(ctx);
   function drawNight() {
     const B = map.bounds; ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.lineWidth = 1 / cam.zoom; ctx.beginPath();
     for (let x = B.minX + 15; x < B.maxX; x += 20) { ctx.moveTo(x, B.minY); ctx.lineTo(x, B.maxY); } for (let y = B.minY + 10; y < B.maxY; y += 20) { ctx.moveTo(B.minX, y); ctx.lineTo(B.maxX, y); } ctx.stroke();
@@ -1306,11 +1303,11 @@ export function makeRenderer(canvas, map, assets = {}) {
   // A lesson's marks: what to shoot at (red), where to go and which way (yellow), how close is close enough to kill, and who is who.
   const KILL_RANGE = SMOKE.range, SHORT = { 'Squad Leader': 'SL', 'Team Leader': 'TL', 'Automatic Rifleman': 'AR', Grenadier: 'GR', Rifleman: 'RM', 'Rifleman (marksman)': 'RM', 'Machine gunner': 'MG' };
   function drawGuide(state, visible) {
-    const S = state.scenario; if (!S?.guide) return;
+    const S = state.scenario; if (!S) return;
     const k = 1 / cam.zoom; ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     const words = (t, x, y, col, size = 12) => { ctx.font = `bold ${size * k}px system-ui`; ctx.lineWidth = 3.5 * k; ctx.strokeStyle = 'rgba(6,14,12,.9)'; ctx.strokeText(t, x, y); ctx.fillStyle = col; ctx.fillText(t, x, y); };
     const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 300);
-    for (const g of S.guide) {
+    for (const g of S.guide || []) {
       if (g.kind === 'way') {
         ctx.strokeStyle = 'rgba(255,210,58,.85)'; ctx.lineWidth = 3 * k; ctx.setLineDash([9 * k, 7 * k]); ctx.beginPath(); g.line.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.setLineDash([]);
         const [[ax, ay], [bx, by]] = g.line.slice(-2), a = Math.atan2(by - ay, bx - ax), L = 11 * k; ctx.fillStyle = '#ffd23a';
@@ -1325,18 +1322,21 @@ export function makeRenderer(canvas, map, assets = {}) {
     // a filled tag on the left of a man: you, and the enemy
     const tag = (t, x, y, bg, col) => { ctx.font = `bold ${11 * k}px system-ui`; const w = ctx.measureText(t).width + 12 * k, h = 18 * k, x1 = x - r - 3 * k - w; ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x1, y - h / 2, w, h, 3 * k); ctx.fill(); ctx.fillStyle = col; ctx.fillText(t, x1 + w / 2, y + 0.5 * k); };
     // each fire team: a bracket down its left side with its name
-    for (const q of state.squads) if (q.team === 'blue') for (const t of q.teams || []) {
-      const m = men.filter(u => t.unitIds.includes(u.id) && u.role !== 'Squad Leader'); if (!m.length) continue;
-      const x = Math.min(...m.map(u => u.x)) - r - 30 * k, y0 = Math.min(...m.map(u => u.y)) - r - 5 * k, y1 = Math.max(...m.map(u => u.y)) + r + 5 * k;
-      ctx.strokeStyle = '#5b9fe0'; ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.moveTo(x + 6 * k, y0); ctx.lineTo(x, y0); ctx.lineTo(x, y1); ctx.lineTo(x + 6 * k, y1); ctx.stroke();
-      words(t.name.toUpperCase(), x - 30 * k, (y0 + y1) / 2, '#6fb2f2', 13);
+    const roomy = S.guide || cam.zoom >= 4.5;   // (zoomed out there is only room for the squads' names)
+    for (const q of state.squads) if (q.team === 'blue') for (const t of roomy ? q.teams || [] : [q]) {
+      const m = men.filter(u => t.unitIds.includes(u.id) && (t === q || u.role !== 'Squad Leader')); if (!m.length) continue;
+      const f = m.find(u => u.focus)?.focus, side = !S.guide && f && f.x < m[0].x ? 1 : -1;   // on the side away from where they are to shoot
+      const x = (side < 0 ? Math.min : Math.max)(...m.map(u => u.x)) + side * (r + (roomy ? 30 : 8) * k), y0 = Math.min(...m.map(u => u.y)) - r - 5 * k, y1 = Math.max(...m.map(u => u.y)) + r + 5 * k;
+      ctx.strokeStyle = '#5b9fe0'; ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.moveTo(x - side * 6 * k, y0); ctx.lineTo(x, y0); ctx.lineTo(x, y1); ctx.lineTo(x - side * 6 * k, y1); ctx.stroke();
+      const role = S.roles?.[t.key]; ctx.textAlign = side < 0 ? 'right' : 'left'; words(t.name.toUpperCase(), x + side * 6 * k, (y0 + y1) / 2 - (role ? 8 * k : 0), '#6fb2f2', 13);
+      if (role) words(role === 'pin' ? 'PINNING' : 'ASSAULT', x - 6 * k, (y0 + y1) / 2 + 8 * k, role === 'pin' ? '#ff9d86' : '#ffd23a', 11); ctx.textAlign = 'center';
     }
-    for (const u of men) {
-      if (u.role === 'Squad Leader') { tag('YOU (SL)', u.x, u.y, '#d9a934', '#14130c'); continue; }
+    for (const u of roomy ? men : []) {
+      if (S.guide && u.role === 'Squad Leader') { tag('YOU (SL)', u.x, u.y, '#d9a934', '#14130c'); continue; }
       const mates = men.filter(o => o !== u && o.fireteam === u.fireteam), right = mates.length && u.x > mates.reduce((a, o) => a + o.x, 0) / mates.length;
       words(SHORT[u.role], u.x + (right ? 1 : -1) * (r + 11 * k), u.y, '#fff', 10);
     }
-    for (const u of state.units) if (u.alive && u.team === 'red') tag(u.role.toUpperCase(), u.x, u.y, '#a8281c', '#fff');
+    for (const u of state.units) if (roomy && u.alive && u.team === 'red' && !u.kind && !u.mounted && (S.guide || visible.has(u.id))) tag(u.role.toUpperCase(), u.x, u.y, '#a8281c', '#fff');
     if (S.step === 0) words('ROAD · NIGHT', (map.bounds.minX + map.bounds.maxX) / 2, map.bounds.maxY - 26, '#f4f1e8', 34);
     ctx.restore();
   }

@@ -1060,7 +1060,7 @@ export function applyCommand(state, ctx, cmd, assaultId=null) {
     return;
   }
   if (cmd.type === 'replaceCrew' || cmd.type === 'replaceTruck') return replaceTeam(state, ctx, cmd);
-  if (state.scenario && scenarioCommand(state, cmd)) return;
+  if (state.scenario && scenarioCommand(state, cmd, ctx)) return;
   if (cmd.type === 'beginScenario') { if (state.scenario && inPrep(state)) { state.scenario.prep = state.time; state.paused = false; } return; }   // ready early
   if (cmd.type === 'pause') {
     if (!cmd.paused && !state.invasion?.prep && openingDeployment(state) && state.musters?.red && !state.ai && !state.units.some(u=>u.team==='red')) {
@@ -2116,7 +2116,7 @@ function fireAt(state, ctx, u, tgt, W, range, d, alive) {
   if (!u.kind) p*=0.8*(1-0.38*(u.pressure||0));
   const hit = rng(state) < Math.min(0.72,p) && (isVehicle(tgt) || canKill(state,u,tgt));
   const bx = tgt.x + (hit ? 0 : (rng(state) - 0.5) * 6), by = tgt.y + (hit ? 0 : (rng(state) - 0.5) * 6);
-  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit, team: u.team, src: u.door ? u.vehicle : u.id, snd: W.snd, ttl: 0.15 });
+  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit, team: u.team, src: u.door ? u.vehicle : u.id, snd: W.snd, n: W.burst, ttl: 0.15 });
   u.lastImpact={x:bx,y:by}; tgt.shotAt = state.time; if (state.scenario && !hit) strayRounds(state, ctx, u, W, bx, by, alive);
   notifySquad(state,alive,tgt,u);
   // Suppression: the target feels every round, even misses; others near the impact feel it too.
@@ -2471,7 +2471,7 @@ function suppressiveFire(state, ctx, u, W, alive, dt, memory=null) {
       [u.building,buildingAt(ctx.terrain,bx,by)].filter(b=>b!=null)).clear) { u.noAngle=state.time; return; }
   if (u.kind !== 'tank' && friendInLine(alive, u, bx, by)) { u.cooldown = 0.4; u.blocked = state.time; return; }   // a friend in the way
   u.cooldown = W.interval * (1.1 + rng(state) * 0.4); u.ammo = Math.max(0, u.ammo - spend(u,W.burst)); u.lastShot = state.time; markShot(state, u, W.burst > 3 ? 2 : 1);
-  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit: false, team: u.team, src: u.door ? u.vehicle : u.id, snd: W.snd, ttl: 0.15 });
+  state.effects.push({ id: state.nextEffect = (state.nextEffect || 0) + 1, kind: 'shot', ax: u.x, ay: u.y, bx, by, hit: false, team: u.team, src: u.door ? u.vehicle : u.id, snd: W.snd, n: W.burst, ttl: 0.15 });
   u.lastImpact={x:bx,y:by}; if (state.scenario) strayRounds(state, ctx, u, W, bx, by, alive);
   if (memory) u.areaUntil=state.time+1.6;
   for (const o of alive) {
